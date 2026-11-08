@@ -12,6 +12,7 @@ import {
 import { formatUtcDateTime as formatDate } from "../../utils/dates";
 import { MCP_TOOL_LABELS, groupAuditEntries } from "../../utils/mcpAudit";
 import { setDailySuccessesEnabled } from "../../api/dailySuccesses";
+import { ChevronIcon } from "../../components/icons";
 
 const SCOPE_NAMES = {
   "planner:read": "Чтение планировщика и статистики",
@@ -180,7 +181,7 @@ export default function ExperimentalFeaturesPage({ user, onUserUpdate }) {
       <div className="app experimental-app">
         <header className="app-header">
           <div className="app-header-left">
-            <Link to="/" className="back-link">←</Link>
+            <Link to="/" className="back-link" aria-label="На главную"><ChevronIcon direction="left" size={18} /></Link>
           </div>
           <div className="app-header-center">ЭКСПЕРИМЕНТАЛЬНЫЕ ФУНКЦИИ</div>
           <div className="app-header-right" />
@@ -188,17 +189,20 @@ export default function ExperimentalFeaturesPage({ user, onUserUpdate }) {
 
         <main className="day-page-main experimental-main">
           <div className="experimental-shell">
-            <header className="experimental-hero">
-              <h1>Экспериментальные функции</h1>
-              <p>Попробуй новые возможности планировщика.</p>
-            </header>
+            <p className="experimental-lead">Новые возможности планировщика, которые ещё обкатываются.</p>
 
             <section className="experimental-card daily-successes-setting">
               <div className="experimental-card-title-row">
-                <div><h2>Успехи за день</h2><p>Записывай, что получилось, в плане дня и возвращайся к результатам по категориям в статистике.</p></div>
-                <label className="successes-toggle"><input type="checkbox" aria-label="Успехи за день" checked={Boolean(user?.daily_successes_enabled)} disabled={successesSaving} onChange={toggleDailySuccesses} /><span>{user?.daily_successes_enabled ? "Включено" : "Выключено"}</span></label>
+                <div>
+                  <h2>Успехи за день</h2>
+                  <p>Записывай, что получилось, в плане дня и смотри результаты по категориям в статистике. При выключении записи сохраняются.</p>
+                </div>
+                <label className="exp-switch">
+                  <input type="checkbox" aria-label="Успехи за день" checked={Boolean(user?.daily_successes_enabled)} disabled={successesSaving} onChange={toggleDailySuccesses} />
+                  <span className="exp-switch-track" aria-hidden="true"><span className="exp-switch-thumb" /></span>
+                  <span className="exp-switch-label">{user?.daily_successes_enabled ? "Включено" : "Выключено"}</span>
+                </label>
               </div>
-              <p className="successes-setting-hint">При отключении записи сохраняются.</p>
               {successesError && <p role="alert" className="successes-error">{successesError}</p>}
             </section>
 
@@ -210,7 +214,7 @@ export default function ExperimentalFeaturesPage({ user, onUserUpdate }) {
                 <div className="experimental-card-title-row">
                   <div>
                     <h2>MCP для вашего аккаунта</h2>
-                    <p>Авторизация подключения обновляется автоматически. Срок одного токена — {status.access_token_minutes} минут.</p>
+                    <p>Подключи ИИ-ассистента к своему плану. Токен живёт {status.access_token_minutes} мин и обновляется сам.</p>
                   </div>
                   <span className={`experimental-status ${status.enabled ? "is-on" : "is-off"}`}>
                     {status.enabled ? "Доступ разрешён" : "Доступ не разрешён"}
@@ -233,7 +237,7 @@ export default function ExperimentalFeaturesPage({ user, onUserUpdate }) {
 
             {!loading && (
               <section className="experimental-card">
-                <h2>Подключённые AI-клиенты</h2>
+                <h2>Подключённые ИИ-клиенты</h2>
                 {connections.length === 0 ? (
                   <p className="experimental-empty">Активных и отозванных подключений пока нет.</p>
                 ) : (
@@ -243,13 +247,20 @@ export default function ExperimentalFeaturesPage({ user, onUserUpdate }) {
                         <div>
                           <strong>{connection.client_name}</strong>
                           <div className="experimental-meta">
-                            Создано: {formatDate(connection.created_at)} · Последний вызов: {formatDate(connection.last_used_at)}
+                            Подключено {formatDate(connection.created_at)}
+                            {connection.last_used_at ? ` · последний вызов ${formatDate(connection.last_used_at)}` : " · вызовов ещё не было"}
                           </div>
-                          <div className="experimental-scope-list">
-                            {connection.scopes.map((scope) => (
-                              <span key={scope}>{SCOPE_NAMES[scope] || scope}</span>
-                            ))}
-                          </div>
+                          <details className="exp-scopes">
+                            <summary>
+                              Разрешения: {connection.scopes.length}
+                              <ChevronIcon direction="down" size={12} className="exp-scopes-chevron" />
+                            </summary>
+                            <div className="experimental-scope-list">
+                              {connection.scopes.map((scope) => (
+                                <span key={scope}>{SCOPE_NAMES[scope] || scope}</span>
+                              ))}
+                            </div>
+                          </details>
                         </div>
                         {connection.revoked_at ? (
                           <span className="experimental-status is-off">Отозвано</span>
@@ -343,8 +354,18 @@ export default function ExperimentalFeaturesPage({ user, onUserUpdate }) {
 
             {!loading && (
               <section className="experimental-card">
-                <div className="ui-modal-heading"><h2>Последние действия ИИ</h2><button type="button" className="secondary-btn" disabled={refreshingAudit} onClick={refreshAudit}>{refreshingAudit ? "Загружаем…" : "Обновить"}</button></div>
-                <div className="ui-toolbar"><label>Результат<select value={auditFilter} onChange={event => setAuditFilter(event.target.value)}><option value="all">Все действия</option><option value="success">Выполненные</option><option value="error">С ошибкой</option></select></label><small className="ui-field-hint">Последние 50 вызовов. Повторы в течение двух минут объединены.</small></div>
+                <div className="ui-modal-heading">
+                  <div>
+                    <h2>Последние действия ИИ</h2>
+                    <p className="experimental-meta">50 последних вызовов, повторы в пределах двух минут объединены.</p>
+                  </div>
+                  <button type="button" className="secondary-btn" disabled={refreshingAudit} onClick={refreshAudit}>{refreshingAudit ? "Загружаем…" : "Обновить"}</button>
+                </div>
+                <div className="ui-segmented exp-audit-filter" role="group" aria-label="Результат">
+                  {[["all", "Все"], ["success", "Выполненные"], ["error", "С ошибкой"]].map(([value, label]) => (
+                    <button key={value} type="button" aria-pressed={auditFilter === value} onClick={() => setAuditFilter(value)}>{label}</button>
+                  ))}
+                </div>
                 {auditGroups.length === 0 ? (
                   <p className="experimental-empty">Действий с таким результатом пока нет.</p>
                 ) : (

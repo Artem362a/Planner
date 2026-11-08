@@ -31,6 +31,7 @@ import InboxPage from "./pages/inbox/InboxPage";
 import LandingPage from "./pages/landing/LandingPage";
 import ExperimentalFeaturesPage from "./pages/experimental/ExperimentalFeaturesPage";
 import OAuthConsentPage from "./pages/experimental/OAuthConsentPage";
+import { ArrowIcon } from "./components/icons";
 
 function applyTheme(theme) {
   // 'system' was removed from the UI; legacy localStorage values fall back to light.
@@ -137,7 +138,7 @@ const Home = ({ user, onLogout }) => {
             onClick={() => setMenuOpen(false)}
             aria-label="Закрыть меню"
           >
-            ←
+            <ArrowIcon direction="left" size={20} />
           </button>
         </div>
 

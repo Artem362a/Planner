@@ -229,3 +229,26 @@
     font-size: 12px;
   }
 }
+
+/* Списки плана дня резервируют 80px снизу под плавающую кнопку «+». Во
+   входящих два списка подряд (активные и выполненные), и этот запас давал
+   пустую полосу между задачами и «Выполнено». Запас под кнопку — один раз,
+   в конце всей страницы. */
+.inbox-tasks-wrapper {
+  gap: 0;
+  padding-bottom: 72px;
+}
+
+.inbox-tasks-wrapper .day-tasks-list {
+  padding-bottom: 4px;
+}
+
+.inbox-tasks-wrapper .inbox-section-divider {
+  margin-top: 18px;
+}
+
+@media (max-width: 700px) {
+  .inbox-tasks-wrapper .day-tasks-list {
+    padding-bottom: 4px;
+  }
+}

@@ -60,6 +60,7 @@ from schemas import (
     InboxTaskUpdateIn,
     ReminderIn,
     ReminderSnoozeIn,
+    VolumeLogIn,
     RescheduleIn,
     SubTask,
     TaskIn,
@@ -315,12 +316,24 @@ def list_goals() -> list[dict[str, Any]]:
 
 
 @mcp.tool(title="Get planner statistics", annotations=READ_ONLY)
-def get_statistics(period_days: int = 30) -> dict[str, Any]:
-    """Return task and goal statistics for 7 to 365 days."""
+def get_statistics(
+    period_days: Annotated[int, Field(ge=7, le=365)] = 30,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> dict[str, Any]:
+    """Return task and goal statistics.
+
+    By default covers the last period_days (7–365) up to today. Pass start_date
+    and end_date (YYYY-MM-DD, end not in the future) for a custom range.
+    """
+    # Роутер FastAPI вызывается напрямую: параметры, которые не передать явно,
+    # остаются объектами Query(...) вместо None и ломают сравнение дат.
     return _execute(
-        "planner:read", "get_statistics", {"period_days": period_days},
+        "planner:read", "get_statistics",
+        {"period_days": period_days, "start_date": start_date, "end_date": end_date},
         lambda db, user: statistics_router.get_statistics(
-            period_days=period_days, db=db, current_user=user
+            period_days=period_days, start_date=start_date, end_date=end_date,
+            all_time=False, db=db, current_user=user,
         ),
     )
 
@@ -627,6 +640,26 @@ def complete_day_task(day: str, task_id: int, completed: bool = True) -> dict[st
     return _execute("tasks:edit", "complete_day_task", arguments, operation)
 
 
+@mcp.tool(title="Log volume progress", annotations=IDEMPOTENT_WRITE)
+def log_day_task_volume(
+    day: str,
+    task_id: int,
+    done: Annotated[int, Field(ge=0, le=1_000_000)],
+) -> dict[str, Any]:
+    """Set how much of a volume week task was done on YYYY-MM-DD.
+
+    `done` is the absolute amount for that day (not an increment). The day task
+    must come from a week task with task_type "volume"; reaching the target
+    completes it. The result's `volume` field shows target, unit and totals.
+    """
+    return _execute(
+        "tasks:edit", "log_day_task_volume", {"day": day, "task_id": task_id, "done": done},
+        lambda db, user: day_router.log_task_volume(
+            day=day, task_id=task_id, body=VolumeLogIn(done=done), db=db, current_user=user
+        ),
+    )
+
+
 @mcp.tool(title="Reschedule day task", annotations=IDEMPOTENT_WRITE)
 def reschedule_day_task(task_id: int, new_date: date) -> dict[str, Any]:
     """Move an owned day task to another date."""
@@ -659,19 +692,26 @@ def create_week_task(
     task_type: str = "normal",
     repeat_days: list[int] | None = None,
     volume_value: int | None = None,
+    volume_unit: str | None = None,
     subtasks: list[WeekSubTask] | None = None,
 ) -> dict[str, Any]:
-    """Create a normal or recurring week task."""
+    """Create a week task.
+
+    task_type: "normal" (one task over start_date..end_date), "recurring"
+    (repeat_days 0=Mon..6=Sun) or "volume" (a target amount such as 100 pages:
+    volume_value is the target, volume_unit a short unit like "стр.").
+    """
     arguments = locals().copy()
-    body = WeekTaskIn(
-        name=name, start_date=start_date, end_date=end_date, category=category,
-        important=important, task_type=task_type, repeat_days=repeat_days or [],
-        volume_value=volume_value, subtasks=subtasks or [],
-    )
-    return _execute(
-        "tasks:create", "create_week_task", arguments,
-        lambda db, user: week_router.api_create_week_task(body=body, db=db, current_user=user),
-    )
+
+    def operation(db, user):
+        body = WeekTaskIn(
+            name=name, start_date=start_date, end_date=end_date, category=category,
+            important=important, task_type=task_type, repeat_days=repeat_days or [],
+            volume_value=volume_value, volume_unit=volume_unit, subtasks=subtasks or [],
+        )
+        return week_router.api_create_week_task(body=body, db=db, current_user=user)
+
+    return _execute("tasks:create", "create_week_task", arguments, operation)
 
 
 @mcp.tool(title="Edit week task", annotations=IDEMPOTENT_WRITE)
@@ -686,6 +726,7 @@ def edit_week_task(
     task_type: str | None = None,
     repeat_days: list[int] | None = None,
     volume_value: int | None = None,
+    volume_unit: str | None = None,
     subtasks: list[WeekSubTask] | None = None,
 ) -> dict[str, Any]:
     """Edit an owned week task and synchronize its pending day instances."""
@@ -707,6 +748,7 @@ def edit_week_task(
             task_type=task_type if task_type is not None else row.task_type,
             repeat_days=repeat_days if repeat_days is not None else (row.repeat_days or []),
             volume_value=volume_value if volume_value is not None else row.volume_value,
+            volume_unit=volume_unit if volume_unit is not None else row.volume_unit,
             subtasks=(
                 subtasks if subtasks is not None
                 else [WeekSubTask(**item) for item in (row.subtasks or [])]

@@ -5,6 +5,7 @@ import {
   saveScheduleSubscription,
   syncScheduleNow,
 } from "../../api/schedule";
+import { ArrowIcon } from "../icons";
 
 function formatDateTime(value) {
   if (!value) return "ещё не выполнялась";
@@ -130,7 +131,7 @@ export default function ScheduleSettings() {
           проверка университетской почты не требуется.
         </span>
         <a href="https://web.telegram.org/k/#@l9_stud_bot" target="_blank" rel="noreferrer">
-          Где взять ссылку →
+          Где взять ссылку <ArrowIcon direction="right" size={14} />
         </a>
       </div>
 

@@ -7,6 +7,7 @@ import {
   toggleGoalDayItem,
 } from "../../api/goals";
 import { summarizeStages } from "../../utils/goalStages";
+import { ChevronIcon } from "../icons";
 
 function formatShortDate(dateStr) {
   if (!dateStr) return "";
@@ -291,7 +292,7 @@ export default function DayGoalsPanel({ selectedDay }) {
               "day-goals-chevron" + (collapsed ? "" : " day-goals-chevron--open")
             }
           >
-            ▸
+            <ChevronIcon direction="right" size={14} />
           </span>
           <span className="day-goals-collapse-title">Цели</span>
           {collapsed && goals.length > 0 && (

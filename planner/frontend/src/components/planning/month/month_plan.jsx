@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChevronIcon } from "../../icons";
 
 const MonthPlan = () => {
   const days = Array.from({ length: 21 }, (_, i) => i + 1);
@@ -10,7 +11,7 @@ const MonthPlan = () => {
         <div className="month-name">Январь</div>
       </div>
       <div className="month-body">
-        <div className="month-arrow">‹</div>
+        <div className="month-arrow"><ChevronIcon direction="left" size={16} /></div>
         <div className="month-grid">
           {days.map((d) => (
             <div
@@ -34,7 +35,7 @@ const MonthPlan = () => {
             </div>
           ))}
         </div>
-        <div className="month-arrow">›</div>
+        <div className="month-arrow"><ChevronIcon direction="right" size={16} /></div>
       </div>
     </>
   );

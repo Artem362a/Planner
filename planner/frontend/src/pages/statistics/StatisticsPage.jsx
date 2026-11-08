@@ -15,6 +15,7 @@ import {
 import { fetchStatistics } from "../../api/statistics";
 import "../../styles/pages/statistics.css";
 import SuccessesHistory from "./SuccessesHistory";
+import { ChevronIcon } from "../../components/icons";
 
 const PERIOD_OPTIONS = [
   { label: "7 дней", value: 7 },
@@ -229,12 +230,6 @@ export default function StatisticsPage({ user }) {
     ? customRange.end >= todayIso()
     : windowEnd >= todayIso();
 
-  const highTotal = data?.tasks?.by_priority?.high?.total ?? 0;
-  const medTotal = data?.tasks?.by_priority?.medium?.total ?? 0;
-  const prioritySum = highTotal + medTotal;
-  const highPct =
-    prioritySum > 0 ? Math.round((highTotal / prioritySum) * 100) : 0;
-
   const categoryTotalKey = catMetric === "time" ? "planned_min" : "total";
   const categoryCompletedKey = catMetric === "time" ? "completed_min" : "completed";
   const categories = Array.isArray(data?.tasks?.by_category)
@@ -293,8 +288,8 @@ export default function StatisticsPage({ user }) {
       <div className="app">
         <header className="app-header">
           <div className="app-header-left">
-            <Link to="/" className="feedback-back-link">
-              ← Назад
+            <Link to="/" className="back-link" aria-label="На главную">
+              <ChevronIcon direction="left" size={18} />
             </Link>
           </div>
           <div className="app-header-center">СТАТИСТИКА</div>
@@ -660,33 +655,6 @@ export default function StatisticsPage({ user }) {
                         })}
                       </div>
                     )}
-                  </div>
-                )}
-
-                {/* Priority */}
-                {prioritySum > 0 && (
-                  <div className="stats-section">
-                    <h3 className="stats-section-title">По приоритету</h3>
-                    <div className="stats-priority-bar">
-                      <div
-                        className="stats-priority-seg--high"
-                        style={{ width: `${highPct}%` }}
-                      />
-                      <div
-                        className="stats-priority-seg--medium"
-                        style={{ width: `${100 - highPct}%` }}
-                      />
-                    </div>
-                    <div className="stats-priority-legend">
-                      <span className="stats-priority-item">
-                        <span className="stats-pdot stats-pdot--high" />
-                        Высокий — {highTotal} ({highPct}%)
-                      </span>
-                      <span className="stats-priority-item">
-                        <span className="stats-pdot stats-pdot--medium" />
-                        Средний — {medTotal} ({100 - highPct}%)
-                      </span>
-                    </div>
                   </div>
                 )}
 

@@ -1,5 +1,6 @@
 // frontend/src/components/MonthCalendar.jsx
 import React, { useMemo, useEffect, useState } from "react";
+import { ChevronIcon } from "../../icons";
 
 const WEEK_DAYS = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
 
@@ -60,12 +61,12 @@ export default function MonthCalendar({ selectedDate, onDateChange }) {
   return (
     <div className="custom-month-calendar">
       <div className="custom-month-header">
-        <button type="button" onClick={goPrevMonth}>
-          ‹
+        <button type="button" onClick={goPrevMonth} aria-label="Предыдущий месяц">
+          <ChevronIcon direction="left" size={16} />
         </button>
         <span className="custom-month-title">{monthLabel}</span>
-        <button type="button" onClick={goNextMonth}>
-          ›
+        <button type="button" onClick={goNextMonth} aria-label="Следующий месяц">
+          <ChevronIcon direction="right" size={16} />
         </button>
       </div>
 

@@ -250,6 +250,22 @@ class TaskIn(BaseModel):
     remind_anchor_time: str | None = None
     remind_anchor_day_offset: int | None = None
 
+class VolumeProgressOut(BaseModel):
+    """Прогресс объёмной недельной задачи, к которой относится дневная."""
+    week_task_id: int
+    target: int | None = None
+    unit: str | None = None
+    done_total: int = 0
+    done_today: int = 0
+    # "task" — цель на весь период задачи, "week" — на каждую неделю (повтор).
+    period: Literal["task", "week"] = "task"
+
+
+class VolumeLogIn(BaseModel):
+    # Сколько сделано в этот день (абсолютное значение за день, не прибавка).
+    done: int = Field(ge=0, le=1_000_000)
+
+
 class TaskOut(TaskIn):
     id: int
     day: date
@@ -257,6 +273,7 @@ class TaskOut(TaskIn):
     order_index: int = 0
     dismissed: bool = False
     schedule_lesson_type: Literal["lecture", "practice", "lab", "other"] | None = None
+    volume: VolumeProgressOut | None = None
 
 
 class DayTaskReorderIn(BaseModel):
@@ -314,12 +331,17 @@ class WeekTaskIn(BaseModel):
     task_type: str = "normal"
     repeat_days: list[int] = []
     volume_value: int | None = None
+    volume_unit: str | None = Field(default=None, max_length=24)
     subtasks: list[WeekSubTask] = []
 
 
 class WeekTaskOut(WeekTaskIn):
     id: int
     order_index: int = 0
+    # Только для объёмных: сколько сделано (у повторяющихся — за эту неделю)
+    # и сколько в каждый день недели ("YYYY-MM-DD" -> количество).
+    volume_done: int = 0
+    day_volume: dict[str, int] = {}
     # Только для recurring: статус реального DayTask на каждый день недели
     # ("YYYY-MM-DD" -> 0|1). Даты без записи ещё не созданы (см. week.py).
     day_status: dict[str, int] = {}
@@ -327,6 +349,12 @@ class WeekTaskOut(WeekTaskIn):
 
 class WeekTaskReorderIn(BaseModel):
     ordered_ids: list[int]
+
+
+class WeekTaskVolumeIn(BaseModel):
+    """Отметка объёма из плана недели: сколько сделано в конкретный день."""
+    day: date
+    done: int = Field(ge=0, le=1_000_000)
 
 
 class WeekTaskWeekStatusIn(BaseModel):
@@ -376,6 +404,7 @@ class WeekTemplateTaskIn(BaseModel):
     task_type: str = "normal"
     repeat_days: list[int] = []
     volume_value: int | None = None
+    volume_unit: str | None = None
     start_offset: int = 0
     end_offset: int = 0
     subtasks: list[WeekSubTask] = []

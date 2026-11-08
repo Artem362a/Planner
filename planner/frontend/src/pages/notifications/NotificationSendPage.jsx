@@ -4,6 +4,7 @@ import {
   fetchUsersForNotifications,
   sendNotification,
 } from "../../api/notifications";
+import { ChevronIcon } from "../../components/icons";
 
 function getAudienceLabel(audienceType) {
   if (audienceType === "single") return "Одному пользователю";
@@ -148,8 +149,8 @@ export default function NotificationSendPage() {
       <div className="app">
         <header className="app-header">
           <div className="app-header-left">
-            <Link to="/" className="back-link">
-              ←
+            <Link to="/" className="back-link" aria-label="На главную">
+              <ChevronIcon direction="left" size={18} />
             </Link>
           </div>
 

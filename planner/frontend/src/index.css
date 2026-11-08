@@ -38,3 +38,7 @@
 @import "./styles/components/daily-successes.css";
 @import "./styles/components/category-picker.css";
 @import "./styles/components/duration-input.css";
+@import "./styles/shared/icons.css";
+@import "./styles/pages/feedback-admin.css";
+@import "./styles/components/volume.css";
+@import "./styles/pages/week-grid-modes.css";

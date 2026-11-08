@@ -21,6 +21,7 @@ import { fetchCategories } from "../../api/tasks";
 import CategoryManagerModal from "../../components/categories/CategoryManagerModal";
 import { formatUtcDateTime } from "../../utils/dates";
 import ScheduleSettings from "../../components/schedule/ScheduleSettings";
+import { ChevronIcon } from "../../components/icons";
 
 const MAX_AVATAR_SIZE = 2 * 1024 * 1024;
 
@@ -513,8 +514,8 @@ function AccountPage({ user, onUserUpdate }) {
       <div className="app">
         <header className="app-header">
           <div className="app-header-left">
-            <Link to="/" className="back-link">
-              ←
+            <Link to="/" className="back-link" aria-label="На главную">
+              <ChevronIcon direction="left" size={18} />
             </Link>
           </div>
 

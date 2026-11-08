@@ -645,6 +645,9 @@ class DayTask(Base):
     schedule_event_key = Column(String, nullable=True, index=True)
     schedule_lesson_type = Column(String, nullable=True)
     dismissed = Column(Boolean, default=False, nullable=False)
+    # Объёмная недельная задача: сколько сделано в этот день (сумма по дням —
+    # прогресс недельной задачи, см. volume_progress.py).
+    volume_done = Column(Integer, nullable=True)
     # За сколько минут до начала напомнить (null = не напоминать).
     # Связанный Reminder(kind='task') синхронизирует routers/day.py.
     remind_lead_min = Column(Integer, nullable=True)
@@ -714,6 +717,7 @@ class WeekTask(Base):
     task_type = Column(String, default="normal")
     repeat_days = Column(JSON, nullable=True)
     volume_value = Column(Integer, nullable=True)
+    volume_unit = Column(String(24), nullable=True)
 
 
 class InboxTask(Base):

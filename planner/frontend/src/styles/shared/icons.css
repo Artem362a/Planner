@@ -1,0 +1,87 @@
+/* =========================
+   SVG-стрелки (components/icons/ArrowIcons.jsx)
+   ========================= */
+
+.ui-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.ui-icon-chevron,
+.ui-icon-arrow {
+  transition: transform 0.15s ease;
+}
+
+/* Кнопки-кружки со стрелками: иконка строго по центру */
+.custom-month-header button,
+.month-arrow,
+.schedule-week-navigation button,
+.side-menu-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.side-menu-close {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+}
+
+.side-menu-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.custom-month-header button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+}
+
+.custom-month-header button:hover {
+  background: rgba(124, 92, 252, 0.1);
+}
+
+/* Текстовые ссылки/кнопки со стрелкой рядом с подписью */
+.feedback-back-link,
+.about-card a,
+.schedule-settings a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Стрелки раскрытия внутри текстовых кнопок */
+.inbox-desc-toggle,
+.subtasks-count-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.priority-select-arrow,
+.category-icon-picker-arrow,
+.day-overview-sg-toggle,
+.important-toggle-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.day-goals-chevron {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+}
+
+.goal-timeline-distribute-caret {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  line-height: 0;
+}

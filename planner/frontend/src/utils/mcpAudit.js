@@ -5,7 +5,7 @@ export const MCP_TOOL_LABELS = {
   list_inbox: "Просмотр входящих", list_goals: "Просмотр целей", get_statistics: "Просмотр статистики",
   get_day_note: "Просмотр заметки дня", list_categories: "Просмотр категорий", list_reminders: "Просмотр напоминаний",
   get_university_schedule: "Просмотр расписания занятий", list_user_feedback: "Просмотр обращений", list_templates: "Просмотр шаблонов",
-  create_day_task: "Создание задачи дня", edit_day_task: "Изменение задачи дня", complete_day_task: "Изменение выполнения задачи дня",
+  create_day_task: "Создание задачи дня", edit_day_task: "Изменение задачи дня", complete_day_task: "Изменение выполнения задачи дня", log_day_task_volume: "Отметка объёма за день",
   reschedule_day_task: "Перенос задачи дня", delete_day_task: "Удаление задачи дня",
   create_week_task: "Создание задачи недели", edit_week_task: "Изменение задачи недели", delete_week_task: "Удаление задачи недели",
   create_inbox_item: "Добавление во входящие", edit_inbox_item: "Изменение входящей задачи", delete_inbox_item: "Удаление входящей задачи",

@@ -1,0 +1,362 @@
+/* =========================
+   Обращения (FeedbackInboxPage) — упрощённая раскладка
+   Подключается последним, поэтому перекрывает старые admin-* правила.
+   ========================= */
+
+.fb-admin {
+  width: min(980px, calc(100% - 32px));
+  padding: 22px 24px;
+  border-radius: 22px;
+}
+
+.fb-admin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.fb-admin-tabs {
+  margin: 0;
+}
+
+.fb-admin .ui-segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.fb-admin-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(127, 93, 255, 0.1);
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-admin-chip,
+.fb-admin-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.fb-admin-chip:hover,
+.fb-admin-refresh:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text-main);
+}
+
+.fb-admin-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-main);
+}
+
+.fb-admin-refresh {
+  margin-left: auto;
+}
+
+.fb-admin-refresh:disabled,
+.fb-admin-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.fb-admin-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px 150px;
+  gap: 10px;
+  margin: 14px 0 6px;
+}
+
+.fb-admin-search,
+.fb-admin-type {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-input, var(--card-bg));
+  color: var(--text-main);
+  font: inherit;
+  font-size: 14px;
+}
+
+.fb-admin-search::placeholder {
+  color: var(--text-muted);
+}
+
+.fb-admin-search:focus,
+.fb-admin-type:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.fb-admin-filter-category {
+  min-width: 0;
+}
+
+.fb-admin-filter-category .category-picker-trigger {
+  min-height: 40px;
+}
+
+/* Строка над списком: счётчик/выбор слева, сортировка справа */
+.fb-admin .admin-list-toolbar,
+.fb-admin .admin-bulk-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 40px;
+  margin: 6px 0 10px;
+  padding: 0 4px 0 17px;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.fb-admin .admin-bulk-toolbar {
+  padding: 6px 8px 6px 17px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--text-main);
+}
+
+.fb-admin .admin-list-toolbar .ui-checkbox,
+.fb-admin .admin-bulk-toolbar .ui-checkbox {
+  min-height: 0;
+  gap: 12px;
+}
+
+.fb-admin-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.fb-admin-bulk-actions .secondary-btn,
+.fb-item-status-actions .secondary-btn {
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+
+.fb-admin-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 4px 6px;
+  background: none;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.fb-admin-link-btn:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+/* Карточка обращения */
+.fb-admin .admin-feedback-item {
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+}
+
+.fb-admin .admin-item-select {
+  margin-top: 2px;
+}
+
+.fb-item-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.fb-item-top .admin-item-number {
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-item-status {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fb-item-status--new {
+  background: #e3f6e7;
+  color: #2f8a46;
+}
+
+.fb-item-status--progress {
+  background: #fff3cf;
+  color: #8a6500;
+}
+
+.fb-item-status--resolved {
+  background: #e6eefb;
+  color: #3c67a8;
+}
+
+.fb-item-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-soft);
+}
+
+.fb-item-replied {
+  white-space: nowrap;
+  color: var(--accent);
+}
+
+.fb-item-top .feedback-inbox-date {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.fb-item-chevron {
+  color: var(--text-muted);
+}
+
+.admin-feedback-item details[open] .fb-item-chevron {
+  transform: rotate(270deg) !important;
+}
+
+.fb-admin .admin-message-preview {
+  margin: 6px 0 4px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.fb-admin .admin-item-byline {
+  font-size: 12px;
+}
+
+/* В раскрытом виде полный текст ниже — превью не дублируем */
+.admin-feedback-item details[open] .admin-message-preview {
+  display: none;
+}
+
+.fb-admin .admin-feedback-item details[open] > summary {
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+}
+
+.fb-admin .feedback-inbox-message {
+  padding: 12px 14px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.fb-admin .feedback-reply-block {
+  margin-top: 12px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.fb-admin .feedback-reply-textarea {
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+.fb-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.fb-item-actions .primary-btn {
+  min-height: 34px;
+  padding: 6px 16px;
+  font-size: 14px;
+  border-radius: 10px;
+}
+
+.fb-item-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fb-admin .ui-pagination {
+  padding-top: 12px;
+}
+
+/* Тёмная тема */
+:root[data-theme="dark"] .fb-admin-count {
+  background: rgba(154, 134, 255, 0.16);
+}
+
+:root[data-theme="dark"] .fb-item-status--new {
+  background: #182a1f;
+  color: var(--success);
+}
+
+:root[data-theme="dark"] .fb-item-status--progress {
+  background: #342b16;
+  color: #ffd866;
+}
+
+:root[data-theme="dark"] .fb-item-status--resolved {
+  background: #182231;
+  color: #8fb8ef;
+}
+
+@media (max-width: 760px) {
+  .fb-admin {
+    width: calc(100% - 16px);
+    padding: 16px 14px;
+  }
+
+  .fb-admin-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .fb-admin-search {
+    grid-column: 1 / -1;
+  }
+
+  .fb-admin-refresh {
+    margin-left: 0;
+  }
+
+  .fb-item-meta {
+    display: none;
+  }
+}

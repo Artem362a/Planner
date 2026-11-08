@@ -377,7 +377,8 @@ def test_streamable_http_requires_and_accepts_oauth_token(
         )
         assert listed.status_code == 200, listed.text
         tool_names = {tool["name"] for tool in listed.json()["result"]["tools"]}
-        assert len(tool_names) == 44
+        assert len(tool_names) == 45
+        assert "log_day_task_volume" in tool_names
         assert {"create_day_task", "edit_day_task", "delete_day_task", "get_statistics"} <= tool_names
         assert {"list_daily_successes", "get_daily_successes_summary", "create_daily_success", "edit_daily_success", "delete_daily_success"} <= tool_names
         tools = {tool["name"]: tool for tool in listed.json()["result"]["tools"]}

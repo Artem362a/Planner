@@ -1,5 +1,7 @@
 import React from "react";
 
+export { ArrowIcon, ChevronIcon, DisclosureIcon } from "./ArrowIcons";
+
 const iconProps = {
   width: 18,
   height: 18,

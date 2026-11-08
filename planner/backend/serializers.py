@@ -187,7 +187,10 @@ def _week_template_to_out(tmpl: WeekTemplateRow) -> WeekTemplateOut:
 
 
 def _week_task_model_to_out(
-    row: Any, day_status: dict[str, int] | None = None
+    row: Any,
+    day_status: dict[str, int] | None = None,
+    volume_done: int = 0,
+    day_volume: dict[str, int] | None = None,
 ) -> WeekTaskOut:
     subtasks_raw = cast(list[dict[str, Any]] | None, row.subtasks) or []
     repeat_days_raw = cast(list[int] | None, row.repeat_days) or []
@@ -203,6 +206,9 @@ def _week_task_model_to_out(
         task_type=row.task_type or "normal",
         repeat_days=repeat_days_raw,
         volume_value=row.volume_value,
+        volume_unit=getattr(row, "volume_unit", None),
+        volume_done=volume_done,
+        day_volume=day_volume or {},
         order_index=row.order_index,
         subtasks=[
             WeekSubTask(

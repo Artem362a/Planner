@@ -1,4 +1,5 @@
 import React from "react";
+import { DisclosureIcon } from "../icons";
 
 const PRIORITY_OPTIONS = [
   {
@@ -57,7 +58,7 @@ function PrioritySelect({ value, onChange }) {
           <span>{selected.label}</span>
         </div>
 
-        <span className="priority-select-arrow">{open ? "▲" : "▼"}</span>
+        <span className="priority-select-arrow"><DisclosureIcon open={open} /></span>
       </button>
 
       {open && (

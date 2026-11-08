@@ -11,7 +11,7 @@ import {
   toggleGoalFocus,
 } from "../../api/goals";
 import { fetchCategories } from "../../api/tasks";
-import { CategoryIcon, PlusIcon } from "../../components/icons";
+import { CategoryIcon, PlusIcon, ChevronIcon } from "../../components/icons";
 import CategorySelect from "../../components/forms/CategorySelect";
 import CategoryManagerModal from "../../components/categories/CategoryManagerModal";
 import GoalStagesEditor from "../../components/goals/GoalStagesEditor";
@@ -403,8 +403,8 @@ export default function GoalsPage() {
       <div className="app">
         <header className="app-header">
           <div className="app-header-left">
-            <Link to="/" className="feedback-back-link">
-              ← Назад
+            <Link to="/" className="back-link" aria-label="На главную">
+              <ChevronIcon direction="left" size={18} />
             </Link>
           </div>
 

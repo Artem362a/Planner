@@ -48,6 +48,19 @@ export async function updateDayTask(dayString, taskId, task) {
   return data;
 }
 
+// Сколько сделано в этот день по объёмной задаче недели (абсолютное значение за день).
+export async function logDayTaskVolume(dayString, taskId, done) {
+  const res = await fetch(`${API_URL}/day/${dayString}/tasks/${taskId}/volume`, {
+    method: "PUT",
+    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ done }),
+  });
+
+  const data = await handleResponse(res, "Failed to save progress");
+  notifyDayTasksChanged(dayString);
+  return data;
+}
+
 export async function deleteDayTask(dayString, taskId) {
   const res = await fetch(`${API_URL}/day/${dayString}/tasks/${taskId}`, {
     method: "DELETE",
@@ -320,6 +333,19 @@ export async function setWeekTaskWeekStatus(taskId, weekStart, status) {
   });
 
   return await handleResponse(res, "Failed to set week task week status");
+}
+
+// Отметка объёма из плана недели: сколько сделано в день `day` (абсолютное значение).
+export async function logWeekTaskVolume(taskId, day, done) {
+  const res = await fetch(`${API_URL}/week-tasks/${taskId}/volume`, {
+    method: "PUT",
+    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ day, done }),
+  });
+
+  const data = await handleResponse(res, "Failed to save progress");
+  notifyDayTasksChanged(day);
+  return data;
 }
 
 export async function fetchOverdueTasks() {

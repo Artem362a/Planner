@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ChevronIcon } from "../icons";
 
 // Единый редактор этапов цели: используется и при создании, и при
 // редактировании. Показывает этапы вертикальным таймлайном, позволяет
@@ -205,7 +206,7 @@ export default function GoalStagesEditor({ stages, onChange, targetDate, title }
                 onClick={() => setMenuOpen((o) => !o)}
               >
                 Распределить дедлайны
-                <span className="goal-timeline-distribute-caret">▾</span>
+                <span className="goal-timeline-distribute-caret"><ChevronIcon direction="down" size={12} /></span>
               </button>
 
               {menuOpen && (

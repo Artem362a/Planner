@@ -5,7 +5,8 @@ import TemplateColorPicker from "../../components/planning/TemplateColorPicker";
 import { formatPlanDate } from "../../utils/dates";
 import CategorySelect from "../../components/forms/CategorySelect";
 import CategoryManagerModal from "../../components/categories/CategoryManagerModal";
-import { CategoryIcon, PlusIcon } from "../../components/icons";
+import { CategoryIcon, PlusIcon, ChevronIcon } from "../../components/icons";
+import { VOLUME_UNIT_SUGGESTIONS } from "../../utils/volume";
 import WeekScheduleModal from "../../components/schedule/WeekScheduleModal";
 import { fetchScheduleSubscription } from "../../api/schedule";
 import {
@@ -26,7 +27,9 @@ import {
   deleteWeekTask,
   reorderWeekTasks,
   setWeekTaskWeekStatus,
+  logWeekTaskVolume,
 } from "../../api/tasks";
+import WeekVolumePopover from "../../components/planning/week/WeekVolumePopover";
 
 
 function formatLocalDate(date) {
@@ -121,10 +124,19 @@ function isWeekTaskDone(task, weekDays) {
 
 // PATCH /week-tasks не возвращает day_status — подхватываем его из прежнего
 // состояния, иначе выполненные дни recurring-задачи «гаснут» до перезагрузки.
+// Объём повторяющейся задачи сервер считает по неделе её start_date, а не по
+// открытой неделе, — поэтому прогресс тоже берём из прежнего состояния.
 function mergeSavedWeekTask(prevTask, saved) {
   if (!saved || !prevTask) return saved;
-  if (saved.day_status && Object.keys(saved.day_status).length > 0) return saved;
-  return { ...saved, day_status: prevTask.day_status || {} };
+  const merged = { ...saved };
+  if (!saved.day_status || Object.keys(saved.day_status).length === 0) {
+    merged.day_status = prevTask.day_status || {};
+  }
+  if ((saved.task_type || "") === "recurring") {
+    merged.day_volume = prevTask.day_volume || {};
+    merged.volume_done = prevTask.volume_done || 0;
+  }
+  return merged;
 }
 
 function WeekPlannerPage() {
@@ -158,12 +170,19 @@ function WeekPlannerPage() {
     taskType: "normal",
     repeatDays: [],
     volumeValue: "",
+    volumeUnit: "",
+    isVolume: false,
     subtasks: [],
   });
 
+  // Режим календаря недели: "view" — смотреть и отмечать выполненное,
+  // "edit" — перетаскивать строки, править и удалять задачи.
+  const [gridMode, setGridMode] = useState("view");
+  const isEditMode = gridMode === "edit";
+
   const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
-  const [expandedTaskId, setExpandedTaskId] = useState(null);
-  const [inlineSubtaskTitles, setInlineSubtaskTitles] = useState({});
+  // Окошко отметки объёма: { task, dayIndex, anchor } или null.
+  const [volumeEdit, setVolumeEdit] = useState(null);
 
   const [isSaveTemplateOpen, setIsSaveTemplateOpen] = useState(false);
   const [isApplyTemplateOpen, setIsApplyTemplateOpen] = useState(false);
@@ -418,6 +437,7 @@ function WeekPlannerPage() {
           task_type: task.task_type || "normal",
           repeat_days: Array.isArray(task.repeat_days) ? task.repeat_days : [],
           volume_value: task.volume_value ?? null,
+          volume_unit: task.volume_unit ?? null,
           start_offset: Math.max(0, Math.min(6, startOffset)),
           end_offset: Math.max(0, Math.min(6, endOffset)),
           subtasks: task.subtasks || [],
@@ -483,6 +503,7 @@ function WeekPlannerPage() {
       task_type: t.task_type || "normal",
       repeat_days: Array.isArray(t.repeat_days) ? t.repeat_days : [],
       volume_value: t.volume_value ?? null,
+      volume_unit: t.volume_unit ?? null,
       subtasks: Array.isArray(t.subtasks) ? t.subtasks : [],
       start_date: offsetToDateStr(startOffset),
       end_date: offsetToDateStr(endOffset),
@@ -497,7 +518,6 @@ function WeekPlannerPage() {
     setEditTplColor(template.color || TEMPLATE_COLORS[0]);
     setTasks((template.tasks || []).map(mapTemplateTaskToWeek));
     setIsApplyTemplateOpen(false);
-    setExpandedTaskId(null);
   }
 
   function exitTemplateEdit() {
@@ -524,6 +544,7 @@ function WeekPlannerPage() {
         task_type: task.task_type || "normal",
         repeat_days: Array.isArray(task.repeat_days) ? task.repeat_days : [],
         volume_value: task.volume_value ?? null,
+        volume_unit: task.volume_unit ?? null,
         start_offset: Math.max(0, Math.min(6, startOffset)),
         end_offset: Math.max(0, Math.min(6, endOffset)),
         subtasks: task.subtasks || [],
@@ -628,6 +649,8 @@ function WeekPlannerPage() {
       taskType: "normal",
       repeatDays: [],
       volumeValue: "",
+      volumeUnit: "",
+      isVolume: false,
       subtasks: [],
     });
     setNewSubtaskTitle("");
@@ -653,9 +676,13 @@ function WeekPlannerPage() {
       startOffset: Math.max(0, Math.min(6, startOffset)),
       endOffset: Math.max(0, Math.min(6, endOffset)),
       rangeAnchor: null,
-      taskType: task.task_type || "normal",
+      // Объём — флажок поверх типа: «volume» = обычная задача с объёмом,
+      // повторяющаяся с объёмом остаётся recurring с volume_value.
+      taskType: task.task_type === "volume" ? "normal" : task.task_type || "normal",
+      isVolume: task.task_type === "volume" || task.volume_value != null,
       repeatDays: task.repeat_days || [],
       volumeValue: task.volume_value ?? "",
+      volumeUnit: task.volume_unit ?? "",
       subtasks: task.subtasks || [],
     });
     setNewSubtaskTitle("");
@@ -766,13 +793,18 @@ function WeekPlannerPage() {
       category: form.category || null,
       important: form.important,
       status: editingTask?.status ?? 0,
-      task_type: form.taskType,
+      task_type: form.isVolume && form.taskType === "normal" ? "volume" : form.taskType,
       repeat_days: form.taskType === "recurring" ? form.repeatDays : [],
       volume_value:
-        form.taskType === "volume" && form.volumeValue !== ""
+        form.isVolume && form.volumeValue !== ""
           ? Number(form.volumeValue)
           : null,
-      subtasks: form.subtasks,
+      volume_unit:
+        form.isVolume && form.volumeUnit.trim()
+          ? form.volumeUnit.trim()
+          : null,
+      // У объёмной задачи прогресс — сам объём, подзадач у неё нет.
+      subtasks: form.isVolume ? [] : form.subtasks,
     };
 
     try {
@@ -790,6 +822,9 @@ function WeekPlannerPage() {
             t.id === editingTask.id ? mergeSavedWeekTask(t, updated) : t
           )
         );
+        // Прогресс по дням (day_status / day_volume) считается для недели —
+        // перечитываем её, чтобы календарь не показал устаревшую заливку.
+        if (!isTemplateMode) loadTasks(weekStart);
       }
 
       closeModal();
@@ -809,76 +844,55 @@ function WeekPlannerPage() {
     }
   }
 
-  function setInlineTitle(taskId, value) {
-    setInlineSubtaskTitles((prev) => ({ ...prev, [taskId]: value }));
+  // Дни этой недели, в которые можно отметить объём задачи.
+  function volumeDayIndexes(task) {
+    const repeat = new Set((task.repeat_days || []).map(Number));
+    return weekDays
+      .map((day, index) => ({ ...day, index }))
+      .filter(({ str, index }) => {
+        if (str < task.start_date || str > task.end_date) return false;
+        if (task.task_type === "recurring" && repeat.size > 0) return repeat.has(index);
+        return true;
+      })
+      .map(({ index }) => index);
   }
 
-  async function addSubtaskInline(task, title) {
-    const trimmed = title.trim();
-    if (!trimmed) return;
+  // Клик по полоске — день под курсором, по названию — сегодня (или ближайший день задачи).
+  function openVolumeEdit(task, event, fromBar) {
+    const track = event.currentTarget
+      .closest(".week-grid-row")
+      ?.querySelector(".week-grid-days-track");
+    const allowed = volumeDayIndexes(task);
+    if (!track || allowed.length === 0) return;
 
-    const newSub = {
-      id: Date.now(),
-      title: trimmed,
-      done: false,
-    };
+    const rect = track.getBoundingClientRect();
+    const columnWidth = rect.width / 7;
+    const todayIndex = weekDays.findIndex(({ str }) => str === todayString);
+    const wanted = fromBar
+      ? Math.floor((event.clientX - rect.left) / columnWidth)
+      : todayIndex >= 0 ? todayIndex : allowed[0];
+    const dayIndex = allowed.reduce((best, index) =>
+      Math.abs(index - wanted) < Math.abs(best - wanted) ? index : best
+    );
 
-    const updatedTask = {
-      ...task,
-      name: task.name,
-      start_date: task.start_date,
-      end_date: task.end_date,
-      category: task.category,
-      important: task.important,
-      status: task.status ?? 0,
-      task_type: task.task_type || "normal",
-      repeat_days: task.repeat_days || [],
-      volume_value: task.volume_value ?? null,
-      subtasks: [...(task.subtasks || []), newSub],
-    };
-
-    try {
-      const saved = await persistUpdate(task.id, updatedTask);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? mergeSavedWeekTask(t, saved) : t)));
-    } catch (e) {
-      console.error(e);
-    }
+    setVolumeEdit({
+      task,
+      dayIndex,
+      anchor: {
+        left: rect.left + dayIndex * columnWidth,
+        width: columnWidth,
+        top: rect.top,
+        bottom: rect.bottom,
+      },
+    });
   }
 
-  async function removeSubtaskInline(task, subtaskId) {
-    const updatedTask = {
-      ...task,
-      subtasks: (task.subtasks || []).filter((s) => s.id !== subtaskId),
-    };
-
-    try {
-      const saved = await persistUpdate(task.id, updatedTask);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? mergeSavedWeekTask(t, saved) : t)));
-    } catch (e) {
-      console.error(e);
-    }
+  async function saveVolumeEdit(amount) {
+    const { task, dayIndex } = volumeEdit;
+    await logWeekTaskVolume(task.id, weekDays[dayIndex].str, amount);
+    await loadTasks(weekStart);
   }
 
-  async function toggleSubtask(task, subtask) {
-    const updatedSub = { ...subtask, done: !subtask.done };
-    const updatedTask = {
-      ...task,
-      subtasks: (task.subtasks || []).map((s) =>
-        s.id === subtask.id ? updatedSub : s
-      ),
-    };
-
-    try {
-      const saved = await persistUpdate(task.id, updatedTask);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? mergeSavedWeekTask(t, saved) : t)));
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
-  function toggleExpandedTask(taskId) {
-    setExpandedTaskId((prev) => (prev === taskId ? null : taskId));
-  }
 
 function getTaskProgressMeta(task) {
   const subtasks = Array.isArray(task.subtasks) ? task.subtasks : [];
@@ -901,10 +915,13 @@ function renderWeekTaskBar(
   width,
   color,
   overdue = false,
-  extraKey = ""
+  extraKey = "",
+  onClick = undefined
 ) {
   const { total, done, progress, hasSubtasks, isDone } =
     getTaskProgressMeta(task);
+  const barKey = `${task.id}-${extraKey}`;
+  const clickable = onClick ? " is-clickable" : "";
 
   const baseClass =
     "week-grid-task-bar " +
@@ -912,49 +929,52 @@ function renderWeekTaskBar(
       ? "week-grid-task-bar--important"
       : "week-grid-task-bar--normal") +
     (isDone ? " week-grid-task-bar--done" : "") +
-    (overdue ? " week-grid-task-bar--overdue" : "");
+    (overdue ? " week-grid-task-bar--overdue" : "") +
+    clickable;
 
   if (isDone) {
     return (
       <div
-        key={`${task.id}-${extraKey}`}
+        key={barKey}
         className={baseClass}
-        style={{
-          left,
-          width,
-          backgroundColor: color,
-        }}
+        style={{ left, width, backgroundColor: color }}
+        onClick={onClick}
         title="Задача выполнена"
       />
     );
   }
 
-  if (!hasSubtasks) {
+  // Объёмная — та же полоска, что у подзадач: закрашена доля сделанного объёма.
+  const isVolume = task.task_type === "volume" && !!task.volume_value;
+  const volumeDone = Number(task.volume_done) || 0;
+  const fill = isVolume ? Math.max(0, Math.min(1, volumeDone / task.volume_value)) : progress;
+
+  if (!hasSubtasks && !isVolume) {
     return (
       <div
-        key={`${task.id}-${extraKey}`}
+        key={barKey}
         className={baseClass}
-        style={{
-          left,
-          width,
-          backgroundColor: color,
-        }}
+        style={{ left, width, backgroundColor: color }}
+        onClick={onClick}
       />
     );
   }
 
   return (
     <div
-      key={`${task.id}-${extraKey}`}
+      key={barKey}
       className={
         "week-grid-task-progress" +
-        (overdue ? " week-grid-task-progress--overdue" : "")
+        (overdue ? " week-grid-task-progress--overdue" : "") +
+            clickable
       }
-      style={{
-        left,
-        width,
-      }}
-      title={`Выполнено ${done} из ${total} подзадач`}
+      style={{ left, width }}
+      onClick={onClick}
+      title={
+        isVolume
+          ? `Сделано ${volumeDone} из ${task.volume_value}${task.volume_unit ? ` ${task.volume_unit}` : ""}`
+          : `Выполнено ${done} из ${total} подзадач`
+      }
     >
       <div
         className="week-grid-task-progress-track"
@@ -967,11 +987,11 @@ function renderWeekTaskBar(
             : hexToRgba(color, 0.34),
         }}
       />
-      {progress > 0 && (
+      {fill > 0 && (
         <div
           className="week-grid-task-progress-fill"
           style={{
-            width: `${progress * 100}%`,
+            width: `${fill * 100}%`,
             backgroundColor: overdue ? "#d46a6a" : color,
           }}
         />
@@ -1006,10 +1026,11 @@ function hexToRgba(hex, alpha = 1) {
 }
 
 // Каждый день recurring-задачи выполняется независимо (см. day.py), поэтому
-// красим сегменты по факту конкретного дня (task.day_status), а не по общему
-// прогрессу подзадач шаблона. Соседние дни недели объединяем в один бар,
-// только если у них совпадает статус "выполнено/нет".
-function renderRecurringTaskBar(task, color, weekDays = []) {
+// красим сегменты по факту конкретного дня (task.day_status). Соседние дни
+// объединяем в один бар, только если у них совпадает статус.
+// С объёмом каждый день повтора — отдельная клетка, закрашенная на долю
+// недельной цели, которую он внёс (цель 5, три дня → «норма» дня = 5/3).
+function renderRecurringTaskBar(task, color, weekDays = [], onClick = undefined) {
   const repeatDays = [...new Set((task.repeat_days || []).map(Number))]
     .filter((n) => !Number.isNaN(n))
     .sort((a, b) => a - b);
@@ -1020,6 +1041,44 @@ function renderRecurringTaskBar(task, color, weekDays = []) {
   // (архивирована, больше не генерирует дни) — красим как выполненную целиком.
   const isArchived = Number(task.status) === 1;
   const dayStatus = task.day_status || {};
+  const clickable = onClick ? " is-clickable" : "";
+  const barPosition = (start, end) => ({
+    left: `calc(${start} * (100% / 7) + 6px)`,
+    width: `calc(${end - start + 1} * (100% / 7) - 12px)`,
+  });
+
+  if (task.volume_value) {
+    const dayVolume = task.day_volume || {};
+    const tracked = repeatDays.filter((i) => {
+      const str = weekDays[i]?.str;
+      return str && (Object.keys(dayStatus).length === 0 || str in dayStatus);
+    });
+    const share = task.volume_value / Math.max(1, tracked.length || repeatDays.length);
+
+    return repeatDays.map((dayIndex) => {
+      const str = weekDays[dayIndex]?.str;
+      const amount = Number(dayVolume[str]) || 0;
+      const done = isArchived || dayStatus[str] === 1;
+      const ratio = done && amount === 0 ? 1 : Math.max(0, Math.min(1, amount / share));
+      return (
+        <div
+          key={`${task.id}-recurring-volume-${dayIndex}`}
+          className={"week-grid-task-progress" + clickable}
+          style={barPosition(dayIndex, dayIndex)}
+          onClick={onClick}
+          title={`${amount}${task.volume_unit ? ` ${task.volume_unit}` : ""} в этот день · за неделю ${task.volume_done || 0} из ${task.volume_value}`}
+        >
+          <div
+            className="week-grid-task-progress-track"
+            style={{ backgroundColor: hexToRgba(color, 0.22), borderColor: hexToRgba(color, 0.34) }}
+          />
+          {ratio > 0 && (
+            <div className="week-grid-task-progress-fill" style={{ width: `${ratio * 100}%`, backgroundColor: color }} />
+          )}
+        </div>
+      );
+    });
+  }
 
   const segments = [];
   let current = null;
@@ -1045,13 +1104,11 @@ function renderRecurringTaskBar(task, color, weekDays = []) {
         (task.important
           ? "week-grid-task-bar--important"
           : "week-grid-task-bar--normal") +
-        (seg.done ? " week-grid-task-bar--done" : "")
+        (seg.done ? " week-grid-task-bar--done" : "") +
+            clickable
       }
-      style={{
-        left: `calc(${seg.start} * (100% / 7) + 6px)`,
-        width: `calc(${seg.end - seg.start + 1} * (100% / 7) - 12px)`,
-        backgroundColor: color,
-      }}
+      style={{ ...barPosition(seg.start, seg.end), backgroundColor: color }}
+      onClick={onClick}
       title={seg.done ? "Выполнено в этот день" : undefined}
     />
   ));
@@ -1061,67 +1118,38 @@ function handleDragStart(taskId) {
   setDragTaskId(taskId);
 }
 
+// Порядок строк задаёт sortedTasks: выполненные вниз, важные вверх, затем
+// категория. Перетаскивание меняет order_index только внутри такой группы —
+// между группами строка всё равно вернулась бы на место.
+function weekRowGroupKey(task) {
+  return [isWeekTaskDone(task, weekDays), !!task.important, task.category || ""].join("|");
+}
+
 function handleDragOver(e, overTaskId) {
   e.preventDefault();
 
   if (dragTaskId === null || dragTaskId === overTaskId) return;
 
-  setTasks((prev) => {
-    const ordered = [...prev].sort((a, b) => {
-      const aDone = Number(a.status) === 1;
-      const bDone = Number(b.status) === 1;
+  const ordered = [...sortedTasks];
+  const fromIndex = ordered.findIndex((t) => t.id === dragTaskId);
+  const toIndex = ordered.findIndex((t) => t.id === overTaskId);
+  if (fromIndex === -1 || toIndex === -1) return;
+  if (weekRowGroupKey(ordered[fromIndex]) !== weekRowGroupKey(ordered[toIndex])) return;
 
-      if (aDone !== bDone) {
-        return aDone ? 1 : -1;
-      }
+  const [moved] = ordered.splice(fromIndex, 1);
+  ordered.splice(toIndex, 0, moved);
+  const nextOrder = new Map(ordered.map((task, index) => [task.id, index]));
 
-      if (!!a.important !== !!b.important) {
-        return a.important ? -1 : 1;
-      }
-
-      return (a.order_index ?? 0) - (b.order_index ?? 0);
-    });
-
-    const fromIndex = ordered.findIndex((t) => t.id === dragTaskId);
-    const toIndex = ordered.findIndex((t) => t.id === overTaskId);
-
-    if (fromIndex === -1 || toIndex === -1) return prev;
-
-    const next = [...ordered];
-    const [moved] = next.splice(fromIndex, 1);
-    next.splice(toIndex, 0, moved);
-
-    return next.map((task, index) => ({
-      ...task,
-      order_index: index,
-    }));
-  });
-
-  setDragTaskId(overTaskId);
+  setTasks((prev) =>
+    prev.map((task) => ({ ...task, order_index: nextOrder.get(task.id) ?? task.order_index }))
+  );
 }
 
 async function handleDragEnd() {
   setDragTaskId(null);
 
   try {
-    const orderedIds = [...tasks]
-      .sort((a, b) => {
-        const aDone = Number(a.status) === 1;
-        const bDone = Number(b.status) === 1;
-
-        if (aDone !== bDone) {
-          return aDone ? 1 : -1;
-        }
-
-        if (!!a.important !== !!b.important) {
-          return a.important ? -1 : 1;
-        }
-
-        return (a.order_index ?? 0) - (b.order_index ?? 0);
-      })
-      .map((t) => t.id);
-
-    await persistReorder(orderedIds);
+    await persistReorder(sortedTasks.map((t) => t.id));
   } catch (e) {
     console.error(e);
   }
@@ -1132,8 +1160,8 @@ async function handleDragEnd() {
       <div className="app">
         <header className="app-header">
           <div className="app-header-left">
-            <Link to="/" className="back-link">
-              ←
+            <Link to="/" className="back-link" aria-label="На главную">
+              <ChevronIcon direction="left" size={18} />
             </Link>
           </div>
 
@@ -1196,7 +1224,7 @@ async function handleDragEnd() {
                     disabled={isTemplateMode}
                     aria-label="Предыдущая неделя"
                   >
-                    ←
+                    <ChevronIcon direction="left" size={18} />
                   </button>
 
                   <h2 className="week-period-label">{weekLabel}</h2>
@@ -1208,7 +1236,7 @@ async function handleDragEnd() {
                     disabled={isTemplateMode}
                     aria-label="Следующая неделя"
                   >
-                    →
+                    <ChevronIcon direction="right" size={18} />
                   </button>
                 </div>
 
@@ -1249,6 +1277,15 @@ async function handleDragEnd() {
                       Расписание
                     </button>
                   )}
+
+                  <div className="ui-segmented week-mode-toggle" role="group" aria-label="Режим календаря">
+                    <button type="button" aria-pressed={!isEditMode} onClick={() => setGridMode("view")}>
+                      Просмотр
+                    </button>
+                    <button type="button" aria-pressed={isEditMode} onClick={() => setGridMode("edit")}>
+                      Редактирование
+                    </button>
+                  </div>
                 </div>
 
                 <div className="week-grid-excel">
@@ -1272,6 +1309,12 @@ async function handleDragEnd() {
                   </div>
 
                   <div className="week-grid-body">
+                    {sortedTasks.length === 0 && !loading && (
+                      <div className="week-grid-empty">
+                        Пока нет задач на эту неделю — добавь первую кнопкой «+»
+                      </div>
+                    )}
+
                     {sortedTasks.map((t) => {
                       const startIndex = weekDays.findIndex(
                         ({ str }) => str === t.start_date
@@ -1285,10 +1328,30 @@ async function handleDragEnd() {
                       const color = categories[t.category]?.color || "#dcdcff";
                       const overdue = !isTemplateMode && isTaskOverdue(t);
                       const done = isWeekTaskDone(t, weekDays);
+                      const hasVolume = !!t.volume_value && (t.task_type === "volume" || t.task_type === "recurring");
+                      // Просмотр: клик по карточке отмечает выполнение, у объёмной —
+                      // открывает отметку «сколько сделал» за день под курсором.
+                      // Редактирование (и шаблон): клик открывает окно правки.
+                      const onRowOpen = (fromBar) => (event) => {
+                        if (isEditMode || isTemplateMode) return openEditModal(t);
+                        if (hasVolume) return openVolumeEdit(t, event, fromBar);
+                        return toggleWeekTaskStatus(t);
+                      };
 
                       return (
                         <div
                           key={t.id}
+                          className={
+                            "week-grid-row-wrap" +
+                            (isEditMode ? " is-edit" : "") +
+                            (dragTaskId === t.id ? " is-dragging" : "")
+                          }
+                          draggable={isEditMode}
+                          onDragStart={isEditMode ? () => handleDragStart(t.id) : undefined}
+                          onDragOver={isEditMode ? (e) => handleDragOver(e, t.id) : undefined}
+                          onDragEnd={isEditMode ? handleDragEnd : undefined}
+                        >
+                        <div
                           className={
                             "week-grid-row" +
                             (done ? " week-grid-row--done" : "") +
@@ -1303,6 +1366,10 @@ async function handleDragEnd() {
                               (overdue ? " week-grid-cell--task-name-overdue" : "")
                             }
                           >
+                            {isEditMode && (
+                              <span className="week-row-drag" aria-hidden="true">⋮⋮</span>
+                            )}
+
                             <span
                               className="week-task-category-icon"
                               style={{
@@ -1313,10 +1380,35 @@ async function handleDragEnd() {
                               <CategoryIcon name={categories[t.category]?.icon || "tag"} />
                             </span>
 
-                            <span className="week-task-name-text">
-                              {done ? "✓ " : ""}
-                              {t.name}
-                            </span>
+                            <button type="button" className="week-row-title" onClick={onRowOpen(false)}>
+                              <span className="week-task-name-text">
+                                {done ? "✓ " : ""}
+                                {t.name}
+                              </span>
+                            </button>
+
+                            {isEditMode && (
+                              <span className="week-row-actions">
+                                <button
+                                  type="button"
+                                  className="week-row-action"
+                                  aria-label={`Изменить «${t.name}»`}
+                                  onClick={() => openEditModal(t)}
+                                >
+                                  ✎
+                                </button>
+                                <button
+                                  type="button"
+                                  className="week-row-action week-row-action--danger"
+                                  aria-label={`Удалить «${t.name}»`}
+                                  onClick={() => {
+                                    if (window.confirm(`Удалить задачу «${t.name}»?`)) handleDelete(t);
+                                  }}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            )}
                           </div>
 
                           <div className="week-grid-days-track">
@@ -1328,16 +1420,19 @@ async function handleDragEnd() {
                             ))}
 
                             {t.task_type === "recurring"
-                            ? renderRecurringTaskBar(t, color, weekDays)
+                            ? renderRecurringTaskBar(t, color, weekDays, onRowOpen(true))
                             : renderWeekTaskBar(
                                 t,
                                 `calc(${safeStart} * (100% / 7) + 6px)`,
                                 `calc(${safeEnd - safeStart + 1} * (100% / 7) - 12px)`,
                                 color,
                                 overdue,
-                                "range"
+                                "range",
+                                onRowOpen(true)
                               )}
                           </div>
+                        </div>
+
                         </div>
                       );
                     })}
@@ -1447,225 +1542,27 @@ async function handleDragEnd() {
 
                 {loading && <div className="week-loading">Загрузка...</div>}
 
-                <ul className="day-tasks-list">
-                  {sortedTasks.map((t) => (
-                    <li
-                      key={t.id}
-                      className={
-                        "day-task-item" +
-                        (isWeekTaskDone(t, weekDays) ? " done" : "")
-                      }
-                      style={{
-                        "--task-list-tint": hexToRgba(
-                          categories[t.category]?.color || "#BBBBBB",
-                          isWeekTaskDone(t, weekDays) ? 0.08 : 0.15
-                        ),
-                      }}
-                      draggable
-                      onDragStart={() => handleDragStart(t.id)}
-                      onDragOver={(e) => handleDragOver(e, t.id)}
-                      onDragEnd={handleDragEnd}
-                    >
-                      <div className="day-task-drag-handle">⋮⋮</div>
-
-                      <label className="day-task-checkbox">
-                        <input
-                          type="checkbox"
-                          checked={isWeekTaskDone(t, weekDays)}
-                          onChange={() => toggleWeekTaskStatus(t)}
-                        />
-                        <span />
-                      </label>
-
-                      <div className="day-task-content">
-                        <div className="day-task-title">{t.name}</div>
-
-                        <div className="day-task-meta">
-                          {t.category && (
-                            <span className="week-task-meta-category">
-                              <span
-                                className="week-task-meta-icon"
-                                style={{
-                                  color:
-                                    categories[t.category]?.color || "#BBBBBB",
-                                  backgroundColor: hexToRgba(
-                                    categories[t.category]?.color || "#BBBBBB",
-                                    0.14
-                                  ),
-                                }}
-                              >
-                                <CategoryIcon
-                                  name={categories[t.category]?.icon || "tag"}
-                                />
-                              </span>
-                              #{categories[t.category]?.title || t.category}
-                            </span>
-                          )}
-
-                          <span>
-                            {formatPlanDate(t.start_date)}{t.start_date !== t.end_date ? ` – ${formatPlanDate(t.end_date)}` : ""}
-                          </span>
-
-                          {t.task_type === "recurring" && (
-                            <span className="tag tag-light">повтор</span>
-                          )}
-
-                          {t.task_type === "volume" && (
-                            <span className="tag tag-light">
-                              объём
-                              {t.volume_value != null
-                                ? `: ${t.volume_value}`
-                                : ""}
-                            </span>
-                          )}
-
-                          {t.subtasks && t.subtasks.length > 0 && (
-                            <button
-                              type="button"
-                              className="subtasks-count-btn"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleExpandedTask(t.id);
-                              }}
-                            >
-                              {t.subtasks.length} подзадач
-                              {expandedTaskId === t.id ? " ▲" : " ▼"}
-                            </button>
-                          )}
-
-                          {t.important && (
-                            <span className="tag tag-important">важно</span>
-                          )}
-                        </div>
-
-                        {expandedTaskId === t.id && (
-                          <div className="subtasks-inline-block">
-                            {t.task_type === "recurring" && (
-                              <div className="subtasks-template-hint">
-                                Это чек-лист шаблона — применяется к новым дням.
-                                Факт выполнения смотри в плане на день.
-                              </div>
-                            )}
-
-                            {t.subtasks && t.subtasks.length > 0 && (
-                              <ul className="subtasks-list">
-                                {t.subtasks.map((s) => (
-                                  <li key={s.id} className="subtask-item">
-                                    <label
-                                      className={
-                                        t.task_type === "recurring"
-                                          ? "subtask-item--readonly"
-                                          : undefined
-                                      }
-                                    >
-                                      <input
-                                        type="checkbox"
-                                        checked={!!s.done}
-                                        disabled={t.task_type === "recurring"}
-                                        onChange={(e) => {
-                                          e.stopPropagation();
-                                          toggleSubtask(t, s);
-                                        }}
-                                      />
-                                      <span>{s.title}</span>
-                                    </label>
-
-                                    <button
-                                      type="button"
-                                      className="subtask-remove-btn"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        removeSubtaskInline(t, s.id);
-                                      }}
-                                    >
-                                      ×
-                                    </button>
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-
-                            <div className="subtask-inline-add-row">
-                              <input
-                                type="text"
-                                placeholder="Новая подзадача"
-                                value={inlineSubtaskTitles[t.id] || ""}
-                                onChange={(e) => {
-                                  e.stopPropagation();
-                                  setInlineTitle(t.id, e.target.value);
-                                }}
-                                onClick={(e) => e.stopPropagation()}
-                                onKeyDown={async (e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-
-                                    await addSubtaskInline(
-                                      t,
-                                      inlineSubtaskTitles[t.id] || ""
-                                    );
-
-                                    setInlineTitle(t.id, "");
-                                  }
-                                }}
-                              />
-
-                              <button
-                                type="button"
-                                onClick={async (e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-
-                                  await addSubtaskInline(
-                                    t,
-                                    inlineSubtaskTitles[t.id] || ""
-                                  );
-
-                                  setInlineTitle(t.id, "");
-                                }}
-                              >
-                                +
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      <div
-                        className="day-task-color"
-                        style={{
-                          backgroundColor:
-                            categories[t.category]?.color || "#BBBBBB",
-                        }}
-                      />
-
-                      <div className="day-task-actions">
-                        <button
-                          type="button"
-                          className="day-task-delete"
-                          onClick={() => handleDelete(t)}
-                        >
-                          ×
-                        </button>
-
-                        <button
-                          type="button"
-                          className="day-task-edit"
-                          onClick={() => openEditModal(t)}
-                        >
-                          ✎
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-
-                  {tasks.length === 0 && !loading && (
-                    <li className="day-task-empty">
-                      Пока нет задач на эту неделю
-                    </li>
-                  )}
-                </ul>
               </div>
+
+              {volumeEdit && (() => {
+                const task = volumeEdit.task;
+                const day = weekDays[volumeEdit.dayIndex];
+                const unit = task.volume_unit ? ` ${task.volume_unit}` : "";
+                return (
+                  <WeekVolumePopover
+                    key={`${task.id}-${day.str}`}
+                    anchor={volumeEdit.anchor}
+                    dayLabel={day.date.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "numeric" })}
+                    initialValue={String(task.day_volume?.[day.str] ?? "")}
+                    unit={task.volume_unit}
+                    progressLabel={`${task.task_type === "recurring" ? "За неделю" : "Всего"}: ${task.volume_done || 0} из ${task.volume_value}${unit}`}
+                    isDone={isWeekTaskDone(task, weekDays)}
+                    onSave={saveVolumeEdit}
+                    onToggleDone={() => toggleWeekTaskStatus(task)}
+                    onClose={() => setVolumeEdit(null)}
+                  />
+                );
+              })()}
 
               <button
                 type="button"
@@ -1757,15 +1654,13 @@ async function handleDragEnd() {
 
                         <label className="week-task-type-option">
                           <input
-                            type="radio"
-                            name="taskType"
-                            value="volume"
-                            checked={form.taskType === "volume"}
+                            type="checkbox"
+                            name="isVolume"
+                            checked={form.isVolume}
                             onChange={(e) =>
                               setForm((prev) => ({
                                 ...prev,
-                                taskType: e.target.value,
-                                rangeAnchor: null,
+                                isVolume: e.target.checked,
                               }))
                             }
                           />
@@ -1859,13 +1754,22 @@ async function handleDragEnd() {
                       </div>
                     )}
 
-                    {form.taskType === "volume" && (
+                    {form.isVolume && (
                       <div className="week-volume-block">
-                        <label>
-                          Объём задачи
+                        <div className="week-repeat-title">
+                          {form.taskType === "recurring"
+                            ? "Сколько нужно сделать за неделю"
+                            : "Сколько нужно сделать за эти дни"}
+                        </div>
+                        <div className="week-volume-row">
                           <input
                             type="number"
                             min="1"
+                            max="1000000"
+                            step="1"
+                            inputMode="numeric"
+                            required
+                            aria-label="Объём"
                             value={form.volumeValue}
                             onChange={(e) =>
                               setForm((prev) => ({
@@ -1873,12 +1777,37 @@ async function handleDragEnd() {
                                 volumeValue: e.target.value,
                               }))
                             }
-                            placeholder="Например, 10"
+                            placeholder="100"
                           />
-                        </label>
+                          <input
+                            type="text"
+                            list="week-volume-units"
+                            maxLength={24}
+                            aria-label="Единица"
+                            value={form.volumeUnit}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                volumeUnit: e.target.value,
+                              }))
+                            }
+                            placeholder="стр., км, мин…"
+                          />
+                          <datalist id="week-volume-units">
+                            {VOLUME_UNIT_SUGGESTIONS.map((unit) => (
+                              <option key={unit} value={unit} />
+                            ))}
+                          </datalist>
+                        </div>
+                        <p className="week-volume-hint">
+                          {form.taskType === "recurring"
+                            ? "В плане дня отмечай, сколько сделал. Каждую неделю счёт начинается заново."
+                            : "В плане дня отмечай, сколько сделал. Задача закроется сама, когда наберётся весь объём."}
+                        </p>
                       </div>
                     )}
 
+                    {!form.isVolume && (
                     <div className="subtasks-form-block">
                       <div className="subtasks-form-title">Подзадачи</div>
 
@@ -1922,6 +1851,7 @@ async function handleDragEnd() {
                         </ul>
                       )}
                     </div>
+                    )}
 
                     <div className="modal-buttons">
                       <button

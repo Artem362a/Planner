@@ -5,7 +5,7 @@ import {
   updateCategory,
   deleteCategory,
 } from "../../api/tasks";
-import { CategoryIcon } from "../icons";
+import { CategoryIcon, DisclosureIcon } from "../icons";
 import { CATEGORY_ICONS } from "../icons/categoryIcons";
 
 const CATEGORY_TITLE_MAX_LENGTH = 50;
@@ -116,7 +116,7 @@ function CategoryIconPicker({ value, onChange }) {
           <CategoryIcon name={selected.key} />
         </span>
         <span>{selected.label}</span>
-        <span className="category-icon-picker-arrow">{isOpen ? "▲" : "▼"}</span>
+        <span className="category-icon-picker-arrow"><DisclosureIcon open={isOpen} /></span>
       </button>
 
       {isOpen && (

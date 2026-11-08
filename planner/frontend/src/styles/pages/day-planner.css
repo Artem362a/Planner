@@ -390,8 +390,8 @@
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
-  color: transparent;
-  font-size: 0;
+  color: rgba(255, 255, 255, 0.88);
+  line-height: 0;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -399,24 +399,12 @@
   transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
 
-.day-header-nav-btn::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  border-top: 2px solid rgba(255, 255, 255, 0.88);
-  border-right: 2px solid rgba(255, 255, 255, 0.88);
-  transform-origin: center;
+.day-header-nav-btn--prev .ui-icon-chevron {
+  margin-left: -1px;
 }
 
-.day-header-nav-btn--prev::before {
-  transform: translate(-42%, -50%) rotate(-135deg);
-}
-
-.day-header-nav-btn--next::before {
-  transform: translate(-58%, -50%) rotate(45deg);
+.day-header-nav-btn--next .ui-icon-chevron {
+  margin-left: 1px;
 }
 
 .day-header-nav-btn:hover,

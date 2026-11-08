@@ -17,14 +17,16 @@ import {
   updateDayTemplate,
   fetchDayNote,
   saveDayNote,
+  logDayTaskVolume,
 } from "../../../api/tasks";
+import { VolumeLogControl } from "../VolumeProgress";
 import TemplatePreview from "../TemplatePreview";
 import TemplateColorPicker from "../TemplateColorPicker";
 import PrioritySelect from "../../forms/PrioritySelect";
 import CategorySelect from "../../forms/CategorySelect";
 import DurationInput from "../../forms/DurationInput";
 import CategoryManagerModal from "../../categories/CategoryManagerModal";
-import { CategoryIcon, PlusIcon } from "../../icons";
+import { CategoryIcon, PlusIcon, DisclosureIcon } from "../../icons";
 import {
   addMinutesToTime,
   clockAndDayOffsetToMinutes,
@@ -2088,6 +2090,12 @@ const overdueImportCandidates = useMemo(
             </span>
           )}
         </span>
+        {!isTemplateMode && task.volume && (
+          <VolumeLogControl
+            volume={task.volume}
+            onSave={(done) => logDayTaskVolume(dayString, task.id, done)}
+          />
+        )}
         <em>
           {formatPlanTime(task.computed_start_time)}
           {task.duration_min ? ` – ${formatPlanTime(task.computed_end_time)}` : ""}
@@ -2116,7 +2124,7 @@ const overdueImportCandidates = useMemo(
             <em>
               {formatPlanTime(item.computed_start_time)} – {formatPlanTime(item.computed_end_time)}
             </em>
-            <strong>{isExpanded ? "▲" : "▼"}</strong>
+            <strong><DisclosureIcon open={isExpanded} /></strong>
           </button>
 
           {isExpanded && (
@@ -2464,6 +2472,13 @@ const overdueImportCandidates = useMemo(
                         </span>
                       )}
 
+                      {!isTemplateMode && t.volume && (
+                        <VolumeLogControl
+                          volume={t.volume}
+                          onSave={(done) => logDayTaskVolume(dayString, t.id, done)}
+                        />
+                      )}
+
                       {t.subtasks && t.subtasks.length > 0 && (
                         <button
                           type="button"
@@ -2474,7 +2489,7 @@ const overdueImportCandidates = useMemo(
                           }}
                         >
                           {t.subtasks.length} подзадач
-                          {expandedTaskId === t.id ? " ▲" : " ▼"}
+                          <DisclosureIcon open={expandedTaskId === t.id} size={11} />
                         </button>
                       )}
                     </div>
@@ -2722,7 +2737,7 @@ const overdueImportCandidates = useMemo(
                           }
                           aria-label="Показать короткие задачи"
                         >
-                          {isExpanded ? "▲" : "▼"}
+                          <DisclosureIcon open={isExpanded} />
                         </button>
 
                         <div className="day-timeline-task-content">
@@ -2817,6 +2832,12 @@ const overdueImportCandidates = useMemo(
                             >
                               <BellIcon size={11} strokeWidth={2.2} />
                             </span>
+                          )}
+                          {!isTemplateMode && task.volume && (
+                            <VolumeLogControl
+                              volume={task.volume}
+                              onSave={(done) => logDayTaskVolume(dayString, task.id, done)}
+                            />
                           )}
                           {task.subtasks?.length > 0 && (
                             <button

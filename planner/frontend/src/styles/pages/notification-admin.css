@@ -1,29 +1,24 @@
-/* Стрелка нарисована псевдоэлементом (как у кнопок листания дней в шапке):
-   текстовый глиф "←" в кружке вставал не по центру из-за метрик шрифта. */
+/* Стрелка — SVG-иконка (ChevronIcon), центрируется флексом: текстовый глиф
+   и повёрнутый псевдоэлемент вставали не по центру кружка. */
 .back-link {
-  position: relative;
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 34px;
   height: 34px;
+  padding: 0;
   border-radius: 50%;
   text-decoration: none;
   border: 1px solid rgba(255, 255, 255, 0.2);
   background: rgba(255, 255, 255, 0.14);
-  color: transparent;
-  font-size: 0;
+  color: rgba(255, 255, 255, 0.92);
+  line-height: 0;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-.back-link::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  border-top: 2px solid rgba(255, 255, 255, 0.92);
-  border-right: 2px solid rgba(255, 255, 255, 0.92);
-  transform: translate(-42%, -50%) rotate(-135deg);
+/* Шеврон «‹» визуально тяжелее справа — сдвиг на 1px влево к оптическому центру. */
+.back-link .ui-icon-chevron {
+  margin-left: -1px;
 }
 
 .back-link:hover {

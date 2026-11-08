@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { ArrowIcon, ChevronIcon } from "../../components/icons";
 
 function AboutIllustration() {
   return (
@@ -104,8 +105,8 @@ function AboutPage() {
       <div className="app">
         <header className="app-header">
           <div className="app-header-left">
-            <Link to="/" className="back-link">
-              ←
+            <Link to="/" className="back-link" aria-label="На главную">
+              <ChevronIcon direction="left" size={18} />
             </Link>
           </div>
 
@@ -149,7 +150,7 @@ function AboutPage() {
                 <article className="about-card">
                   <div className="about-card-icon">📅</div>
                   <h3>План на день</h3>
-                  <Link to="/day-plan">Открыть план →</Link>
+                  <Link to="/day-plan">Открыть план <ArrowIcon direction="right" size={14} /></Link>
                   <p>
                     Удобное расписание, задачи по времени, категории и понятная
                     структура на каждый день.
@@ -159,7 +160,7 @@ function AboutPage() {
                 <article className="about-card">
                   <div className="about-card-icon">🗓️</div>
                   <h3>План на неделю</h3>
-                  <Link to="/week-plan">Открыть неделю →</Link>
+                  <Link to="/week-plan">Открыть неделю <ArrowIcon direction="right" size={14} /></Link>
                   <p>
                     Смотри на всю неделю сразу, распределяй нагрузку и держи в
                     голове общую картину.
@@ -169,7 +170,7 @@ function AboutPage() {
                 <article className="about-card">
                   <div className="about-card-icon">🎯</div>
                   <h3>Цели и фокус</h3>
-                  <Link to="/goals">Перейти к целям →</Link>
+                  <Link to="/goals">Перейти к целям <ArrowIcon direction="right" size={14} /></Link>
                   <p>
                     Не только список дел, но и понимание, ради чего всё это
                     делается.

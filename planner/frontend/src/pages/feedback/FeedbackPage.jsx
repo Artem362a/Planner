@@ -5,6 +5,7 @@ import CategoryPicker from "../../components/forms/CategoryPicker";
 
 import { FEEDBACK_CATEGORIES, FEEDBACK_TYPES, FEEDBACK_STATUSES, filterFeedback } from "../../utils/feedback";
 import { formatUtcDateTime } from "../../utils/dates";
+import { ArrowIcon } from "../../components/icons";
 
 const MAX_SCREENSHOTS = 5;
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -158,7 +159,7 @@ export default function FeedbackPage({ user }) {
           <div className="feedback-page-card">
             <div className="feedback-page-header">
               <div className="feedback-page-topline">
-                <Link to="/" className="feedback-back-link">← Назад</Link>
+                <Link to="/" className="feedback-back-link"><ArrowIcon direction="left" size={16} />Назад</Link>
                 <span className="feedback-badge">Обратная связь</span>
               </div>
 

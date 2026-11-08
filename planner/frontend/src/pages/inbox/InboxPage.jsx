@@ -12,7 +12,7 @@ import { fetchCategories } from "../../api/tasks";
 import CategorySelect from "../../components/forms/CategorySelect";
 import CategoryManagerModal from "../../components/categories/CategoryManagerModal";
 import PrioritySelect from "../../components/forms/PrioritySelect";
-import { PlusIcon } from "../../components/icons";
+import { PlusIcon, ChevronIcon, DisclosureIcon } from "../../components/icons";
 
 function formatLocalDate(date) {
   const y = date.getFullYear();
@@ -215,7 +215,7 @@ export default function InboxPage() {
       <div className="app">
         <header className="app-header">
           <div className="app-header-left">
-            <Link to="/" className="back-link">←</Link>
+            <Link to="/" className="back-link" aria-label="На главную"><ChevronIcon direction="left" size={18} /></Link>
           </div>
           <div className="app-header-center">ВХОДЯЩИЕ</div>
           <div className="app-header-right" />
@@ -229,7 +229,7 @@ export default function InboxPage() {
                 <label className="ui-search">Поиск задач<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Название или описание" /></label>
                 <label>Категория<CategorySelect label="Фильтр по категории" value={categoryFilter} categories={categories} includeAll onChange={setCategoryFilter} /></label>
               </div>
-              <div className="page-tasks-wrapper">
+              <div className="page-tasks-wrapper inbox-tasks-wrapper">
                 {loading ? (
                   <div className="inbox-empty">Загрузка…</div>
                 ) : tasks.length === 0 ? (
@@ -309,7 +309,7 @@ export default function InboxPage() {
                                 className="inbox-desc-toggle"
                                 onClick={() => toggleDesc(task.id)}
                               >
-                                описание {expandedDesc.has(task.id) ? "▲" : "▼"}
+                                описание <DisclosureIcon open={expandedDesc.has(task.id)} size={11} />
                               </button>
                             )}
 

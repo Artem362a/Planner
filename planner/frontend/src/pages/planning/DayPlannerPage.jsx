@@ -4,7 +4,7 @@ import DayPlanFull from "../../components/planning/day/DayPlanFull";
 import OverdueModal from "../../components/planning/day/OverdueModal";
 import { fetchOverdueTasks } from "../../api/tasks";
 import { formatPlanDate } from "../../utils/dates";
-import { PlusIcon } from "../../components/icons";
+import { PlusIcon, ChevronIcon } from "../../components/icons";
 
 function parseLocalDate(dateStr) {
   const [year, month, day] = dateStr.split("-").map(Number);
@@ -73,8 +73,8 @@ function DayPlannerPage({ user }) {
       <div className="app">
         <header className="app-header">
           <div className="app-header-left">
-            <Link to="/" className="back-link">
-              ←
+            <Link to="/" className="back-link" aria-label="На главную">
+              <ChevronIcon direction="left" size={18} />
             </Link>
           </div>
 
@@ -88,7 +88,7 @@ function DayPlannerPage({ user }) {
                 aria-label={`Предыдущий день, ${previousDay}`}
                 title={`Предыдущий день: ${previousDay}`}
               >
-                ‹
+                <ChevronIcon direction="left" size={16} />
               </button>
 
               <span className="day-header-title">
@@ -117,7 +117,7 @@ function DayPlannerPage({ user }) {
                 aria-label={`Следующий день, ${nextDay}`}
                 title={`Следующий день: ${nextDay}`}
               >
-                ›
+                <ChevronIcon direction="right" size={16} />
               </button>
             </div>
           </div>

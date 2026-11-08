@@ -17,6 +17,7 @@ from db import (
 from dependencies import get_current_user, get_db
 from schedule_sync import lock_day_plan
 from task_progress import sync_task_progress, sync_task_reminder
+from volume_progress import day_tasks_to_out, set_day_volume
 from schemas import *
 from serializers import *
 
@@ -139,7 +140,7 @@ def get_day(
         .all()
     )
 
-    return [_task_to_out(cast(DayTaskRow, t)) for t in tasks]
+    return day_tasks_to_out(db, current_user_row.id, tasks)
 
 
 @router.get("/day/{day}/settings")
@@ -412,7 +413,42 @@ def update_task(
     db.commit()
     db.refresh(db_task)
 
-    return _task_to_out(cast(DayTaskRow, db_task))
+    return day_tasks_to_out(db, current_user_row.id, [db_task])[0]
+
+
+@router.put("/day/{day}/tasks/{task_id}/volume", response_model=TaskOut)
+def log_task_volume(
+    day: str,
+    task_id: int,
+    body: VolumeLogIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Сколько сделано в этот день по объёмной задаче недели.
+
+    Значение за день абсолютное (повторная отправка не удваивает прогресс).
+    При достижении цели задача закрывается обычным каскадом.
+    """
+    current_user_row = cast(Any, current_user)
+    try:
+        d = date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(400, "Bad date format, use YYYY-MM-DD")
+
+    db_task = (
+        db.query(DayTask)
+        .filter(DayTask.id == task_id, DayTask.day == d, DayTask.user_id == current_user_row.id)
+        .first()
+    )
+    if db_task is None:
+        raise HTTPException(404, "Task not found")
+
+    lock_day_plan(db, current_user_row.id, d)
+    set_day_volume(db, current_user_row.id, db_task, body.done)
+    sync_task_reminder(db, current_user_row.id, cast(Any, db_task))
+    db.commit()
+    db.refresh(db_task)
+    return day_tasks_to_out(db, current_user_row.id, [db_task])[0]
 
 
 @router.post("/day/{day}/reorder")
@@ -681,6 +717,13 @@ def _moved_task_row(user_id: int, t: Any, new_date: date, order_index: int) -> D
     )
 
 
+def _add_volume(target: Any, amount: int | None) -> None:
+    """Перенести сделанный объём с удаляемого экземпляра, чтобы прогресс
+    объёмной недельной задачи не «откатился» при переносе."""
+    if amount:
+        target.volume_done = int(getattr(target, "volume_done", None) or 0) + int(amount)
+
+
 @router.post("/day/{day}/carry-over")
 def carry_over_unfinished(
     day: str,
@@ -732,14 +775,21 @@ def carry_over_unfinished(
         t = cast(Any, task)
         # Недельная задача уже стоит на завтрашней дате по расписанию — не плодим
         # дубль: просто убираем сегодняшний незакрытый инстанс.
-        if t.source_week_task_id is not None and _week_instance_exists(
-            db, current_user_row.id, t.source_week_task_id, target, exclude_id=t.id
-        ):
+        existing = (
+            _week_instance_exists(
+                db, current_user_row.id, t.source_week_task_id, target, exclude_id=t.id
+            )
+            if t.source_week_task_id is not None
+            else None
+        )
+        if existing is not None:
+            _add_volume(existing, t.volume_done)
             db.delete(task)
             skipped += 1
             continue
 
         new_task = _moved_task_row(current_user_row.id, t, target, next_order)
+        _add_volume(new_task, t.volume_done)
         next_order += 1
         db.add(new_task)
         db.flush()
@@ -781,13 +831,16 @@ def reschedule_task(
     lock_day_plan(db, current_user_row.id, t.day)
     lock_day_plan(db, current_user_row.id, body.new_date)
 
+    carried_volume = 0
     if t.source_week_task_id is not None:
-        db.query(DayTask).filter(
+        stale = db.query(DayTask).filter(
             DayTask.user_id == current_user_row.id,
             DayTask.source_week_task_id == t.source_week_task_id,
             DayTask.day < today,
             DayTask.status == 0,
-        ).delete(synchronize_session=False)
+        )
+        carried_volume = sum(int(row.volume_done or 0) for row in stale.all())
+        stale.delete(synchronize_session=False)
     else:
         db.delete(task)
 
@@ -804,6 +857,7 @@ def reschedule_task(
         body.new_date,
         (max_order[0] + 1) if max_order else 0,
     )
+    _add_volume(new_task, carried_volume)
 
     db.add(new_task)
     db.flush()

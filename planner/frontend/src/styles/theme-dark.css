@@ -2157,10 +2157,14 @@
   border-color: var(--accent) !important;
 }
 
-/* Week range block (volumetric task) */
-:root[data-theme="dark"] .week-range-block {
-  background: var(--surface-input) !important;
+/* Блоки дней в модалке недельной задачи: «Дни выполнения», «Повторять по
+   дням недели», объём. Повторяющийся блок раньше оставался светлым. */
+:root[data-theme="dark"] .week-range-block,
+:root[data-theme="dark"] .week-repeat-block,
+:root[data-theme="dark"] .week-volume-block {
+  background: rgba(255, 255, 255, 0.03) !important;
   border-color: var(--line) !important;
+  box-shadow: none !important;
 }
 
 /* Day-of-week pills (Пн / Вт / ...) */

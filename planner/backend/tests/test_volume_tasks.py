@@ -1,0 +1,221 @@
+"""Объёмные недельные задачи: цель, единица и прогресс по дням."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+from db import DayTask, WeekTask
+
+MONDAY = date(2025, 6, 2)
+WEDNESDAY = date(2025, 6, 4)
+
+
+def _create(client, headers, **overrides):
+    payload = {
+        "name": "Прочитать книгу",
+        "start_date": MONDAY.isoformat(),
+        "end_date": WEDNESDAY.isoformat(),
+        "task_type": "volume",
+        "volume_value": 100,
+        "volume_unit": "  стр.  ",
+        "repeat_days": [],
+        "subtasks": [],
+    }
+    payload.update(overrides)
+    return client.post("/week-tasks", headers=headers, json=payload)
+
+
+def _instances(db, user, week_id):
+    return {
+        t.day: t
+        for t in db.query(DayTask).filter(DayTask.user_id == user.id, DayTask.source_week_task_id == week_id)
+    }
+
+
+def _log(client, headers, day, task_id, done):
+    return client.put(f"/day/{day.isoformat()}/tasks/{task_id}/volume", headers=headers, json={"done": done})
+
+
+def test_volume_task_keeps_unit_and_reports_zero_progress(client, auth_headers):
+    created = _create(client, auth_headers)
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body["volume_value"] == 100
+    assert body["volume_unit"] == "стр."
+    assert body["volume_done"] == 0
+
+    week = client.get("/week-tasks", headers=auth_headers, params={"week_start": MONDAY.isoformat()}).json()
+    assert [(w["volume_unit"], w["volume_done"]) for w in week] == [("стр.", 0)]
+
+    day = client.get(f"/day/{MONDAY.isoformat()}", headers=auth_headers).json()
+    assert day[0]["volume"] == {
+        "week_task_id": body["id"], "target": 100, "unit": "стр.", "done_total": 0, "done_today": 0,
+        "period": "task",
+    }
+
+
+def test_logging_progress_is_absolute_per_day_and_summed_across_days(client, db, user, auth_headers):
+    week_id = _create(client, auth_headers).json()["id"]
+    monday = _instances(db, user, week_id)[MONDAY]
+
+    first = _log(client, auth_headers, MONDAY, monday.id, 30)
+    assert first.status_code == 200, first.text
+    assert first.json()["volume"]["done_total"] == 30
+    # Повторная отправка того же значения не удваивает прогресс.
+    again = _log(client, auth_headers, MONDAY, monday.id, 30).json()
+    assert again["volume"]["done_total"] == 30
+    assert again["status"] == 0
+
+    week = client.get("/week-tasks", headers=auth_headers, params={"week_start": MONDAY.isoformat()}).json()
+    assert week[0]["volume_done"] == 30
+
+
+def test_reaching_target_completes_the_week_task(client, db, user, auth_headers):
+    week_id = _create(client, auth_headers).json()["id"]
+    instances = _instances(db, user, week_id)
+    assert len(instances) == 3
+
+    _log(client, auth_headers, MONDAY, instances[MONDAY].id, 40)
+    tuesday = date(2025, 6, 3)
+    done = _log(client, auth_headers, tuesday, instances[tuesday].id, 60).json()
+    assert done["status"] == 1
+    assert done["volume"]["done_total"] == 100
+
+    db.expire_all()
+    assert db.get(WeekTask, week_id).status == 1
+    remaining = _instances(db, user, week_id)
+    assert remaining[MONDAY].status == 1
+    # Будущий незакрытый экземпляр убирается, как у обычной задачи.
+    assert WEDNESDAY not in remaining
+
+
+def test_progress_survives_rescheduling(client, db, user, auth_headers):
+    start = date.today() + timedelta(days=7 - date.today().weekday())  # следующий понедельник
+    week_id = _create(
+        client, auth_headers, start_date=start.isoformat(), end_date=(start + timedelta(days=2)).isoformat()
+    ).json()["id"]
+    first = _instances(db, user, week_id)[start]
+    _log(client, auth_headers, start, first.id, 25)
+    moved = client.post(
+        f"/day-tasks/{first.id}/reschedule", headers=auth_headers,
+        json={"new_date": (start + timedelta(days=5)).isoformat()},
+    )
+    assert moved.status_code == 200, moved.text
+    week = client.get("/week-tasks", headers=auth_headers, params={"week_start": start.isoformat()}).json()
+    assert week[0]["volume_done"] == 25
+
+
+def test_progress_only_for_volume_tasks(client, db, user, auth_headers):
+    week_id = _create(client, auth_headers, task_type="normal", volume_unit="км").json()["id"]
+    row = db.get(WeekTask, week_id)
+    assert row.volume_value is None and row.volume_unit is None
+
+    monday = _instances(db, user, week_id)[MONDAY]
+    rejected = _log(client, auth_headers, MONDAY, monday.id, 5)
+    assert rejected.status_code == 400
+
+    day = client.get(f"/day/{MONDAY.isoformat()}", headers=auth_headers).json()
+    assert day[0]["volume"] is None
+
+
+def test_volume_target_is_validated(client, auth_headers):
+    assert _create(client, auth_headers, volume_value=0).status_code == 422
+    assert _create(client, auth_headers, volume_unit="x" * 25).status_code == 422
+
+
+def test_cannot_log_progress_for_someone_elses_task(client, db, user, auth_headers, other_auth_headers):
+    week_id = _create(client, auth_headers).json()["id"]
+    monday = _instances(db, user, week_id)[MONDAY]
+    assert _log(client, other_auth_headers, MONDAY, monday.id, 10).status_code == 404
+    assert _log(client, auth_headers, MONDAY, monday.id, -1).status_code == 422
+
+
+def test_volume_task_drops_subtasks(client, auth_headers):
+    body = _create(client, auth_headers, subtasks=[{"title": "глава 1", "done": False}]).json()
+    assert body["subtasks"] == []
+
+
+def _recurring(client, headers, **overrides):
+    payload = {
+        "name": "Утренняя прогулка", "task_type": "recurring", "repeat_days": [0, 2, 4],
+        "start_date": MONDAY.isoformat(), "end_date": (MONDAY + timedelta(days=13)).isoformat(),
+        "volume_value": 5, "volume_unit": "раз",
+    }
+    payload.update(overrides)
+    return _create(client, headers, **payload)
+
+
+def _week(client, headers, start):
+    return client.get("/week-tasks", headers=headers, params={"week_start": start.isoformat()}).json()
+
+
+def test_recurring_volume_counts_per_week_and_closes_the_week(client, db, user, auth_headers):
+    week_id = _recurring(client, auth_headers).json()["id"]
+    first_week = _week(client, auth_headers, MONDAY)  # создаёт дни повтора этой недели
+    assert first_week[0]["volume_value"] == 5 and first_week[0]["volume_done"] == 0
+
+    friday = MONDAY + timedelta(days=4)
+    days = {d: t for d, t in _instances(db, user, week_id).items() if d <= friday}
+    assert sorted(days) == [MONDAY, WEDNESDAY, friday]
+
+    monday_out = _log(client, auth_headers, MONDAY, days[MONDAY].id, 2).json()
+    assert monday_out["volume"]["period"] == "week"
+    assert monday_out["volume"]["done_total"] == 2
+    assert monday_out["status"] == 0
+
+    done = _log(client, auth_headers, WEDNESDAY, days[WEDNESDAY].id, 3).json()
+    assert done["volume"]["done_total"] == 5
+
+    db.expire_all()
+    statuses = {t.day: t.status for t in _instances(db, user, week_id).values() if t.day <= friday}
+    # Цель недели набрана — закрыты все дни повтора этой недели, сама задача живёт дальше.
+    assert statuses == {MONDAY: 1, WEDNESDAY: 1, friday: 1}
+    assert db.get(WeekTask, week_id).status == 0
+
+    week = _week(client, auth_headers, MONDAY)[0]
+    assert week["volume_done"] == 5
+    assert week["day_volume"] == {MONDAY.isoformat(): 2, WEDNESDAY.isoformat(): 3}
+
+    # Следующая неделя — счётчик с нуля.
+    next_monday = MONDAY + timedelta(days=7)
+    next_week = _week(client, auth_headers, next_monday)[0]
+    assert next_week["volume_done"] == 0 and next_week["day_volume"] == {}
+    next_day = _instances(db, user, week_id)[next_monday]
+    assert _log(client, auth_headers, next_monday, next_day.id, 1).json()["volume"]["done_total"] == 1
+
+
+def test_recurring_without_volume_stays_plain(client, db, user, auth_headers):
+    week_id = _recurring(client, auth_headers, volume_value=None).json()["id"]
+    row = db.get(WeekTask, week_id)
+    assert row.volume_value is None and row.volume_unit is None
+    _week(client, auth_headers, MONDAY)
+    monday = _instances(db, user, week_id)[MONDAY]
+    assert _log(client, auth_headers, MONDAY, monday.id, 1).status_code == 400
+
+
+def test_logging_volume_from_the_week_plan(client, db, user, auth_headers):
+    week_id = _create(client, auth_headers).json()["id"]
+    tuesday = date(2025, 6, 3)
+    # Экземпляр вторника убрали из плана дня — отметка из недели создаст его заново.
+    db.query(DayTask).filter(DayTask.source_week_task_id == week_id, DayTask.day == tuesday).delete()
+    db.commit()
+
+    r = client.put(f"/week-tasks/{week_id}/volume", headers=auth_headers, json={"day": tuesday.isoformat(), "done": 30})
+    assert r.status_code == 200, r.text
+    assert r.json()["volume_done"] == 30
+    assert r.json()["day_volume"] == {tuesday.isoformat(): 30}
+    assert _instances(db, user, week_id)[tuesday].volume_done == 30
+
+    outside = client.put(f"/week-tasks/{week_id}/volume", headers=auth_headers, json={"day": "2025-06-08", "done": 1})
+    assert outside.status_code == 400
+
+    done = client.put(f"/week-tasks/{week_id}/volume", headers=auth_headers, json={"day": MONDAY.isoformat(), "done": 70}).json()
+    assert done["volume_done"] == 100 and done["status"] == 1
+
+
+def test_week_volume_rejects_non_repeat_day_and_foreign_task(client, db, user, auth_headers, other_auth_headers):
+    week_id = _recurring(client, auth_headers).json()["id"]
+    tuesday = date(2025, 6, 3)
+    assert client.put(f"/week-tasks/{week_id}/volume", headers=auth_headers, json={"day": tuesday.isoformat(), "done": 1}).status_code == 400
+    assert client.put(f"/week-tasks/{week_id}/volume", headers=other_auth_headers, json={"day": MONDAY.isoformat(), "done": 1}).status_code == 404
+    ok = client.put(f"/week-tasks/{week_id}/volume", headers=auth_headers, json={"day": MONDAY.isoformat(), "done": 2}).json()
+    assert ok["volume_done"] == 2

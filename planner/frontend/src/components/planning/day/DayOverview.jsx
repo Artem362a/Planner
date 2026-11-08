@@ -5,7 +5,7 @@ import {
   fetchDaySettings,
   updateDayTask,
 } from "../../../api/tasks";
-import { CategoryIcon } from "../../icons";
+import { CategoryIcon, DisclosureIcon } from "../../icons";
 import {
   addMinutesToTime,
   clockAndDayOffsetToMinutes,
@@ -601,7 +601,7 @@ function ImportantToday({ selectedDay }) {
                               className="day-overview-sg-toggle"
                               onClick={(e) => { e.stopPropagation(); setExpandedGroupId((prev) => prev === t.id ? null : t.id); }}
                             >
-                              {expandedGroupId === t.id ? "▲" : "▼"}
+                              <DisclosureIcon open={expandedGroupId === t.id} />
                             </button>
                           </div>
                           <div className="day-overview-timeline-meta">
@@ -770,7 +770,7 @@ function ImportantToday({ selectedDay }) {
                           className="important-toggle-icon"
                           onClick={() => toggleExpanded(t.id)}
                         >
-                          {isExpanded ? "▲" : "▼"}
+                          <DisclosureIcon open={isExpanded} />
                         </button>
                       )}
 

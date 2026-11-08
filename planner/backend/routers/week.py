@@ -14,6 +14,8 @@ from db import (
 )
 from dependencies import get_current_user, get_db
 from task_progress import sync_task_reminder
+from volume_progress import is_volume_task, normalize_volume_fields, set_day_volume, week_volume_summary
+from schedule_sync import lock_day_plan
 from schemas import *
 from serializers import *
 
@@ -193,8 +195,15 @@ def api_list_week_tasks(
         for source_id, day, status in day_rows:
             day_status_by_task.setdefault(source_id, {})[day.isoformat()] = int(status)
 
+    volume_done, day_volume = week_volume_summary(db, current_user_row.id, rows, week_start)
+
     return [
-        _week_task_model_to_out(row, day_status_by_task.get(cast(Any, row).id))
+        _week_task_model_to_out(
+            row,
+            day_status_by_task.get(cast(Any, row).id),
+            volume_done.get(cast(Any, row).id, 0),
+            day_volume.get(cast(Any, row).id),
+        )
         for row in rows
     ]
 
@@ -385,6 +394,9 @@ def api_create_week_task(
     current_user: User = Depends(get_current_user),
 ):
     current_user_row = cast(Any, current_user)
+    volume_value, volume_unit = normalize_volume_fields(
+        body.task_type, body.volume_value, body.volume_unit
+    )
 
     max_order = (
         db.query(func.max(WeekTask.order_index))
@@ -403,8 +415,10 @@ def api_create_week_task(
         status=body.status,
         task_type=body.task_type,
         repeat_days=body.repeat_days,
-        volume_value=body.volume_value,
-        subtasks=[s.dict() for s in body.subtasks],
+        volume_value=volume_value,
+        volume_unit=volume_unit,
+        # У объёмной задачи прогресс — сам объём, подзадачи ей не нужны.
+        subtasks=[] if volume_value is not None or body.task_type == "volume" else [s.dict() for s in body.subtasks],
         order_index=next_order,
     )
 
@@ -448,8 +462,11 @@ def api_update_week_task(
     row.status = body.status
     row.task_type = body.task_type
     row.repeat_days = body.repeat_days
-    row.volume_value = body.volume_value
-    row.subtasks = [s.dict() for s in body.subtasks]
+    row.volume_value, row.volume_unit = normalize_volume_fields(
+        body.task_type, body.volume_value, body.volume_unit
+    )
+    is_volume = row.volume_value is not None or body.task_type == "volume"
+    row.subtasks = [] if is_volume else [s.dict() for s in body.subtasks]
 
     db.commit()
     db.refresh(db_row)
@@ -518,7 +535,11 @@ def api_update_week_task(
 
     db.commit()
 
-    return _week_task_model_to_out(db_row)
+    summary_week = body.start_date - timedelta(days=body.start_date.weekday())
+    volume_done, day_volume = week_volume_summary(db, current_user_row.id, [db_row], summary_week)
+    return _week_task_model_to_out(
+        db_row, volume_done=volume_done.get(task_id, 0), day_volume=day_volume.get(task_id)
+    )
 
 
 @router.delete("/week-tasks/{task_id}")
@@ -556,3 +577,71 @@ def api_delete_week_task(
     db.delete(row)
     db.commit()
     return {"ok": True}
+
+
+@router.put("/week-tasks/{task_id}/volume", response_model=WeekTaskOut)
+def api_log_week_task_volume(
+    task_id: int,
+    body: WeekTaskVolumeIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Сколько сделано в день body.day по объёмной задаче — прямо из плана недели.
+
+    Если дневного экземпляра на этот день нет (например, его убрали из плана),
+    он создаётся. Значение за день абсолютное, как и в плане дня.
+    """
+    current_user_row = cast(Any, current_user)
+    row = (
+        db.query(WeekTask)
+        .filter(WeekTask.id == task_id, WeekTask.user_id == current_user_row.id)
+        .first()
+    )
+    if row is None:
+        raise HTTPException(404, "Week task not found")
+    week_row = cast(Any, row)
+    if not is_volume_task(week_row):
+        raise HTTPException(400, "Объём можно отмечать только у объёмной задачи")
+    if not (week_row.start_date <= body.day <= week_row.end_date):
+        raise HTTPException(400, "Этот день вне дат задачи")
+    repeat_days = {int(d) for d in (week_row.repeat_days or []) if str(d).lstrip("-").isdigit()}
+    if (week_row.task_type or "") == "recurring" and repeat_days and body.day.weekday() not in repeat_days:
+        raise HTTPException(400, "В этот день задача не повторяется")
+
+    day_task = (
+        db.query(DayTask)
+        .filter(
+            DayTask.user_id == current_user_row.id,
+            DayTask.source_week_task_id == week_row.id,
+            DayTask.day == body.day,
+        )
+        .order_by(DayTask.id.asc())
+        .first()
+    )
+    if day_task is None:
+        day_task = DayTask(
+            user_id=current_user_row.id,
+            day=body.day,
+            title=week_row.name,
+            duration_min=None,
+            priority="high" if week_row.important else "medium",
+            category=week_row.category,
+            status=0,
+            subtasks=[],
+            source_week_task_id=week_row.id,
+            order_index=_get_next_day_order(db, current_user_row.id, body.day),
+        )
+        db.add(day_task)
+        db.flush()
+
+    lock_day_plan(db, current_user_row.id, body.day)
+    set_day_volume(db, current_user_row.id, day_task, body.done)
+    sync_task_reminder(db, current_user_row.id, cast(Any, day_task))
+    db.commit()
+    db.refresh(row)
+
+    week_start = body.day - timedelta(days=body.day.weekday())
+    volume_done, day_volume = week_volume_summary(db, current_user_row.id, [row], week_start)
+    return _week_task_model_to_out(
+        row, volume_done=volume_done.get(task_id, 0), day_volume=day_volume.get(task_id)
+    )

@@ -1,0 +1,194 @@
+/* =========================
+   Объёмные задачи: прогресс и отметка за день
+   ========================= */
+
+.volume-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(127, 93, 255, 0.1);
+  color: #5b478f;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.volume-badge-bar {
+  position: relative;
+  display: block;
+  width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(127, 93, 255, 0.18);
+  overflow: hidden;
+}
+
+.volume-badge-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+.volume-badge.is-complete {
+  background: rgba(46, 160, 90, 0.12);
+  color: #2f8a46;
+}
+
+.volume-badge.is-complete .volume-badge-bar > span {
+  background: #3fae62;
+}
+
+.volume-log {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.volume-log-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: text;
+}
+
+.volume-log-field input {
+  width: 54px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface-input, #fff);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.volume-log-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(127, 93, 255, 0.14);
+}
+
+.volume-log-error {
+  color: var(--danger);
+  font-size: 11px;
+}
+
+/* Форма недельной задачи */
+.week-volume-row {
+  display: grid;
+  grid-template-columns: minmax(0, 120px) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.week-volume-block .week-volume-row input {
+  width: 100%;
+  margin-top: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #ddd6f8;
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+}
+
+.week-volume-hint {
+  margin: 8px 0 0;
+  color: #857da8;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* Тёмная тема */
+:root[data-theme="dark"] .volume-badge {
+  background: rgba(154, 134, 255, 0.14);
+  color: #c8beff;
+}
+
+:root[data-theme="dark"] .volume-badge-bar {
+  background: rgba(154, 134, 255, 0.22);
+}
+
+:root[data-theme="dark"] .volume-badge.is-complete {
+  background: #182a1f;
+  color: var(--success);
+}
+
+:root[data-theme="dark"] .week-volume-block .week-volume-row input {
+  background: var(--surface-input);
+  border-color: var(--line-strong);
+  color: var(--text-main);
+}
+
+:root[data-theme="dark"] .week-volume-hint {
+  color: var(--text-muted);
+}
+
+/* Таймлайн: в строке «небольших задач» отметка сжимается, время уходит вправо */
+.day-timeline-attached-task .volume-log {
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.day-timeline-attached-task .volume-log-field input {
+  width: 46px;
+  height: 22px;
+}
+
+/* Карточка таймлайна высотой с длительность задачи: отметка объёма должна
+   уместиться в строку времени, иначе вылезает за нижний край карточки. */
+.day-timeline-time-row .volume-log {
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+  margin-left: 4px;
+  line-height: 1;
+}
+
+.day-timeline-time-row .volume-log-field {
+  gap: 4px;
+  font-size: 11px;
+}
+
+.day-timeline-time-row .volume-log-field > span:first-child {
+  display: none;
+}
+
+.day-timeline-time-row .volume-log-field input {
+  width: 38px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  font-size: 11px;
+}
+
+.day-timeline-time-row .volume-badge {
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.day-timeline-time-row .volume-badge-bar {
+  width: 32px;
+  height: 3px;
+}
+
+.day-timeline-attached-task .volume-badge {
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 1.4;
+}

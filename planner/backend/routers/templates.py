@@ -377,6 +377,7 @@ def apply_week_template(
             task_type=t.get("task_type", "normal"),
             repeat_days=t.get("repeat_days") or [],
             volume_value=t.get("volume_value"),
+            volume_unit=t.get("volume_unit"),
             subtasks=t.get("subtasks") or [],
             order_index=next_order + idx,
         )

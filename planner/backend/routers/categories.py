@@ -11,6 +11,7 @@ from db import (
     User,
     WeekTask,
 )
+from bootstrap import DEFAULT_CATEGORIES
 from dependencies import get_current_user, get_db
 from schemas import *
 from serializers import *
@@ -129,7 +130,12 @@ def delete_category(
         .first()
     )
     if not other_db:
-        raise HTTPException(500, "Fallback category 'other' not found")
+        # У старых аккаунтов (или созданных без стандартного набора) «Другое»
+        # может отсутствовать — создаём его, а не падаем с 500.
+        fallback = next(item for item in DEFAULT_CATEGORIES if item["key"] == "other")
+        other_db = TaskCategory(user_id=current_user_row.id, **fallback)
+        db.add(other_db)
+        db.flush()
 
     other = cast(TaskCategoryRow, other_db)
 

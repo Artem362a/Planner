@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchScheduleWeek } from "../../api/schedule";
+import { ChevronIcon } from "../icons";
 
 const TYPE_LABELS = {
   lecture: "Лекция",
@@ -147,7 +148,7 @@ export default function WeekScheduleModal({ weekStart, onClose }) {
                 onClick={() => moveWeek(-7)}
                 aria-label="Предыдущая неделя"
               >
-                ‹
+                <ChevronIcon direction="left" size={16} />
               </button>
               <span>{rangeDateLabel(days[0])} — {rangeDateLabel(days[6])}</span>
               <button
@@ -155,7 +156,7 @@ export default function WeekScheduleModal({ weekStart, onClose }) {
                 onClick={() => moveWeek(7)}
                 aria-label="Следующая неделя"
               >
-                ›
+                <ChevronIcon direction="right" size={16} />
               </button>
             </div>
           </div>

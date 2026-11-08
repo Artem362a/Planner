@@ -13,7 +13,7 @@ export default function TemplatePreview({ template }) {
             {task.duration_min != null && <small>{task.duration_min} мин</small>}
             {task.start_time && <small>{formatPlanTime(clockAndDayOffsetToMinutes(task.start_time, task.start_day_offset || 0))}</small>}
             {task.task_type === "recurring" && <small>Повторяется</small>}
-            {task.task_type === "volume" && <small>Объём: {task.volume_value ?? "—"}</small>}
+            {task.task_type === "volume" && <small>Объём: {task.volume_value ?? "—"}{task.volume_unit ? ` ${task.volume_unit}` : ""}</small>}
             {task.start_offset != null && <small>{["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"][task.start_offset]}{task.end_offset !== task.start_offset ? `–${["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"][task.end_offset]}` : ""}</small>}
             {!!task.subtasks?.length && <small>Подзадач: {task.subtasks.length}</small>}
           </li>
