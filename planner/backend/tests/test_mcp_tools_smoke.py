@@ -146,7 +146,11 @@ def test_every_mcp_tool_succeeds_over_the_protocol(mcp_access, db):
             await call("list_goals")
             if goal:
                 await call("edit_goal", goal_id=goal["id"], title="Цель 2", description="d")
-                stage = await call("create_goal_stage", goal_id=goal["id"], title="Этап", planned_date=d)
+                # create_goal_stage возвращает цель целиком — этап ищем в её stages.
+                with_stage = await call("create_goal_stage", goal_id=goal["id"], title="Этап", planned_date=d)
+                stage = next((st for st in (with_stage or {}).get("stages", []) if st.get("title") == "Этап"), None)
+                if with_stage and stage is None:
+                    failures.append("create_goal_stage: created stage not found in the returned goal")
                 if stage:
                     await call("edit_goal_stage", goal_id=goal["id"], stage_id=stage["id"], done=True)
                     await call("delete_goal_stage", goal_id=goal["id"], stage_id=stage["id"])
