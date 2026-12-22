@@ -1,6 +1,6 @@
 """Правила повторяющихся напоминаний.
 
-Общая логика для backend (routers/notifications.py) и бота (bot/bot.py):
+Общая логика для backend (services/reminders.py) и бота (bot/bot.py):
 оба перепланируют повторяющееся напоминание на следующее срабатывание.
 """
 
@@ -61,7 +61,7 @@ def latest_occurrence(remind_at: datetime, every: int, unit: str, now: datetime)
 
 def reschedule_recurring(reminder: Any, now: datetime) -> None:
     """Перевести повторяющееся напоминание в pending на следующее срабатывание."""
-    _set_pending(
+    reschedule(
         reminder,
         next_occurrence(reminder.remind_at, reminder.recur_every, reminder.recur_unit, now),
     )
@@ -70,13 +70,14 @@ def reschedule_recurring(reminder: Any, now: datetime) -> None:
 def catch_up_recurring(reminder: Any, now: datetime) -> None:
     """Вернуть напоминание без ответа в pending на уже наступившее срабатывание,
     чтобы оно было доставлено, а не пропущено."""
-    _set_pending(
+    reschedule(
         reminder,
         latest_occurrence(reminder.remind_at, reminder.recur_every, reminder.recur_unit, now),
     )
 
 
-def _set_pending(reminder: Any, remind_at: datetime) -> None:
+def reschedule(reminder: Any, remind_at: datetime) -> None:
+    """Перенести напоминание и вернуть его в очередь доставки."""
     reminder.remind_at = remind_at
     reminder.sent = False
     reminder.sent_at = None
