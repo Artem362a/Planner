@@ -5,12 +5,18 @@ These helpers mutate the caller's transaction; committing remains its responsibi
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from typing import Any, cast
+from typing import Any, Iterator, cast
 
 from sqlalchemy.orm import Session
 
 from db import DayTask, InboxTask, Reminder, WeekTask
 from schedule_sync import lock_day_plan
+
+
+def date_range(start: date, end: date) -> Iterator[date]:
+    """Дни с start по end включительно; не выходит за date.max, как d += 1 день."""
+    for offset in range((end - start).days + 1):
+        yield start + timedelta(days=offset)
 
 
 def sync_task_reminder(db: Session, user_id: int, task: Any) -> None:
@@ -183,7 +189,6 @@ def sync_task_progress(
                         pending = [row for row in siblings if row.day != d and row.status == 0]
                         _close_pending_days(db, user_id, pending, d)
                     elif task.status == 0:
-                        restore_day = d + timedelta(days=1)
                         raw_rd = cast(list[Any] | None, getattr(week_task_row, "repeat_days", None)) or []
                         restore_repeat_days: set[int] = set()
                         for rd in raw_rd:
@@ -191,9 +196,10 @@ def sync_task_progress(
                                 restore_repeat_days.add(int(rd))
                             except (TypeError, ValueError):
                                 pass
-                        while restore_day <= week_task_row.end_date:
+                        for restore_day in date_range(d, week_task_row.end_date):
+                            if restore_day == d:
+                                continue
                             if restore_repeat_days and restore_day.weekday() not in restore_repeat_days:
-                                restore_day += timedelta(days=1)
                                 continue
                             exists = (
                                 db.query(DayTask)
@@ -223,7 +229,6 @@ def sync_task_progress(
                                     source_week_task_id=task.source_week_task_id,
                                     order_index=(max_ord[0] + 1) if max_ord else 0,
                                 ))
-                            restore_day += timedelta(days=1)
 
     # Если задача из Inbox и только что выполнена — фиксируем completed_at
     if old_status != task.status and task.status == 1:

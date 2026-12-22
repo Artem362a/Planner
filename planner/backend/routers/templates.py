@@ -357,8 +357,11 @@ def apply_week_template(
         if end_offset < start_offset:
             end_offset = start_offset
 
-        start_date = body.week_start + timedelta(days=start_offset)
-        end_date = body.week_start + timedelta(days=end_offset)
+        try:
+            start_date = body.week_start + timedelta(days=start_offset)
+            end_date = body.week_start + timedelta(days=end_offset)
+        except OverflowError:
+            raise HTTPException(400, "Дни задачи в шаблоне выходят за пределы календаря")
 
         row = WeekTask(
             user_id=current_user_row.id,

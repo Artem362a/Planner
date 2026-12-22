@@ -13,8 +13,19 @@ from db import (
     WeekTask,
 )
 from dependencies import get_current_user, get_db
-from task_progress import complete_week_task_days, reopen_week_task_day, sync_task_reminder
-from volume_progress import is_volume_task, normalize_volume_fields, set_day_volume, week_volume_summary
+from task_progress import (
+    complete_week_task_days,
+    date_range,
+    reopen_week_task_day,
+    sync_task_reminder,
+)
+from volume_progress import (
+    is_volume_task,
+    normalize_volume_fields,
+    set_day_volume,
+    week_last_day,
+    week_volume_summary,
+)
 from schedule_sync import lock_day_plan
 from schemas import *
 from serializers import *
@@ -60,10 +71,8 @@ def _sync_day_tasks_for_week_task(
     """
     in_schedule = _schedule_check(week_task)
 
-    d = week_task.start_date
-    while d <= week_task.end_date:
+    for d in date_range(week_task.start_date, week_task.end_date):
         if not in_schedule(d) or (wanted is not None and not wanted(d)):
-            d += timedelta(days=1)
             continue
 
         existing = (
@@ -88,7 +97,6 @@ def _sync_day_tasks_for_week_task(
                 source_week_task_id=week_task.id,
                 order_index=_get_next_day_order(db, user_id, d),
             ))
-        d += timedelta(days=1)
 
 def _repeat_days_in_week(row: Any, week_start: date, week_end: date) -> list[date]:
     """Даты повторяемых дней recurring-задачи, попадающие в неделю
@@ -100,14 +108,11 @@ def _repeat_days_in_week(row: Any, week_start: date, week_end: date) -> list[dat
         except (TypeError, ValueError):
             pass
 
-    days: list[date] = []
-    d = max(row.start_date, week_start)
-    end = min(row.end_date, week_end)
-    while d <= end:
-        if not repeat_set or d.weekday() in repeat_set:
-            days.append(d)
-        d += timedelta(days=1)
-    return days
+    return [
+        d
+        for d in date_range(max(row.start_date, week_start), min(row.end_date, week_end))
+        if not repeat_set or d.weekday() in repeat_set
+    ]
 
 
 @router.get("/week-tasks", response_model=list[WeekTaskOut])
@@ -118,7 +123,7 @@ def api_list_week_tasks(
 ):
     current_user_row = cast(Any, current_user)
 
-    week_end = week_start + timedelta(days=6)
+    week_end = week_last_day(week_start)
 
     rows = (
         db.query(WeekTask)
@@ -155,10 +160,8 @@ def api_list_week_tasks(
                     repeat_set.add(int(rd))
                 except (TypeError, ValueError):
                     pass
-            d = week_range_start
-            while d <= week_range_end:
+            for d in date_range(week_range_start, week_range_end):
                 if repeat_set and d.weekday() not in repeat_set:
-                    d += timedelta(days=1)
                     continue
                 exists = (
                     db.query(DayTask)
@@ -189,7 +192,6 @@ def api_list_week_tasks(
                         order_index=(max_ord[0] + 1) if max_ord else 0,
                     ))
                     any_created = True
-                d += timedelta(days=1)
     if any_created:
         db.commit()
 
@@ -235,7 +237,7 @@ def api_list_important_week_tasks(
 ):
     current_user_row = cast(Any, current_user)
 
-    week_end = week_start + timedelta(days=6)
+    week_end = week_last_day(week_start)
 
     query = (
         db.query(WeekTask)
@@ -329,7 +331,7 @@ def api_set_week_task_week_status(
         raise HTTPException(400, "Week status is only for recurring tasks")
 
     new_status = 1 if body.status else 0
-    week_end = body.week_start + timedelta(days=6)
+    week_end = week_last_day(body.week_start)
 
     for d in _repeat_days_in_week(row, body.week_start, week_end):
         day_task = (

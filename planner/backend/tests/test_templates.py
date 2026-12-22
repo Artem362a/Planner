@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, time
 
+import pytest
 from sqlalchemy.orm import Session
 
 from dependencies import get_db
@@ -387,6 +388,25 @@ class TestApplyWeekTemplate:
         # start_offset=3 -> Thursday, end clamped to start.
         assert out[0]["start_date"] == "2025-06-05"
         assert out[0]["end_date"] == "2025-06-05"
+
+    @pytest.mark.parametrize("offset", [10**7, 10**10])
+    def test_apply_rejects_offsets_beyond_the_calendar(self, client, db, user, auth_headers, offset):
+        from db import WeekTask
+
+        tpl = client.post("/week-templates", headers=auth_headers, json={
+            "name": "tpl",
+            "tasks": [
+                {"name": "ok", "start_offset": 0, "end_offset": 0},
+                {"name": "far", "start_offset": offset, "end_offset": offset},
+            ],
+        }).json()
+        r = client.post(
+            f"/week-templates/{tpl['id']}/apply",
+            headers=auth_headers,
+            json={"week_start": MONDAY.isoformat()},
+        )
+        assert r.status_code == 400
+        assert db.query(WeekTask).filter(WeekTask.user_id == user.id).count() == 0
 
     def test_apply_404_for_unknown_template(self, client, auth_headers):
         r = client.post(

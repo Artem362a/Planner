@@ -120,6 +120,50 @@ class TestInvertedRange:
         assert [t["name"] for t in r.json()] == ["old"]
 
 
+class TestLastRepresentableDay:
+    LAST = "9999-12-31"
+
+    @pytest.mark.parametrize("overrides", [
+        {}, {"task_type": "recurring"}, {"task_type": "volume", "volume_value": 10},
+    ], ids=["normal", "recurring", "volume"])
+    def test_week_task_works(self, client, auth_headers, overrides):
+        start = "9999-12-30"
+        payload = {"start_date": start, "end_date": self.LAST, **overrides}
+        created = _create_week_task(client, auth_headers, **payload)
+        assert created.status_code == 200, created.text
+        url = f"/week-tasks/{created.json()['id']}"
+        assert client.patch(url, headers=auth_headers, json={"name": "w", **payload}).status_code == 200
+
+        listed = client.get("/week-tasks", headers=auth_headers, params={"week_start": "9999-12-27"})
+        assert [t["id"] for t in listed.json()] == [created.json()["id"]]
+        important = client.get(
+            "/week-tasks/important", headers=auth_headers,
+            params={"week_start": "9999-12-27", "fallback_to_pending": True},
+        )
+        assert important.status_code == 200
+        for day in (start, self.LAST):
+            assert len(client.get(f"/day/{day}", headers=auth_headers).json()) == 1
+
+        if overrides.get("task_type") == "recurring":
+            r = client.put(
+                f"{url}/week-status", headers=auth_headers, json={"week_start": "9999-12-27", "status": 1}
+            )
+            assert set(r.json()["day_status"].values()) == {1}
+        if overrides.get("task_type") == "volume":
+            r = client.put(f"{url}/volume", headers=auth_headers, json={"day": self.LAST, "done": 3})
+            assert r.json()["volume_done"] == 3
+
+    def test_day_can_be_completed_and_reopened(self, client, auth_headers):
+        _create_week_task(client, auth_headers, start_date="9999-12-30", end_date=self.LAST)
+        for day in ("9999-12-30", self.LAST):
+            task = client.get(f"/day/{day}", headers=auth_headers).json()[0]
+            for status in (1, 0):
+                r = client.patch(
+                    f"/day/{day}/tasks/{task['id']}", headers=auth_headers, json={**task, "status": status}
+                )
+                assert (r.status_code, r.json()["status"]) == (200, status)
+
+
 class TestFailedDaySyncSavesNothing:
     @pytest.fixture
     def failing_sync(self, client, monkeypatch):

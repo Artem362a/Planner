@@ -28,9 +28,13 @@ MAX_VOLUME = 1_000_000
 MAX_UNIT_LENGTH = 24
 
 
+def week_last_day(week_start: date) -> date:
+    return week_start + min(timedelta(days=6), date.max - week_start)
+
+
 def week_bounds(day: date) -> tuple[date, date]:
     monday = day - timedelta(days=day.weekday())
-    return monday, monday + timedelta(days=6)
+    return monday, week_last_day(monday)
 
 
 def is_volume_task(row: Any) -> bool:
@@ -90,11 +94,11 @@ def week_volume_summary(
     volume_rows = [row for row in rows if is_volume_task(row)]
     if not volume_rows:
         return {}, {}
-    week_end = week_start + timedelta(days=6)
+    last_day = week_last_day(week_start)
     weekly_ids = [row.id for row in volume_rows if is_weekly_volume(row)]
     overall_ids = [row.id for row in volume_rows if not is_weekly_volume(row)]
     totals = volume_totals(db, user_id, overall_ids)
-    totals.update(volume_totals(db, user_id, weekly_ids, week_start, week_end))
+    totals.update(volume_totals(db, user_id, weekly_ids, week_start, last_day))
 
     per_day: dict[int, dict[str, int]] = {}
     day_rows = (
@@ -103,7 +107,7 @@ def week_volume_summary(
             DayTask.user_id == user_id,
             DayTask.source_week_task_id.in_([row.id for row in volume_rows]),
             DayTask.day >= week_start,
-            DayTask.day <= week_end,
+            DayTask.day <= last_day,
             DayTask.volume_done.isnot(None),
         )
         .group_by(DayTask.source_week_task_id, DayTask.day)
