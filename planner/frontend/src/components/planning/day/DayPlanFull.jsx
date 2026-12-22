@@ -15,8 +15,6 @@ import {
   fetchWeekImportCandidates,
   importWeekTasksToDay,
   updateDayTemplate,
-  fetchDayNote,
-  saveDayNote,
   logDayTaskVolume,
 } from "../../../api/tasks";
 import { VolumeLogControl } from "../VolumeProgress";
@@ -39,6 +37,7 @@ import { moveTaskGroup } from "../../../utils/dayTaskDrag";
 
 import DayGoalsPanel from "../../goals/DayGoalsPanel";
 import DailySuccessesButton from "./DailySuccessesButton";
+import DayNotes from "./DayNotes";
 
 const PRIORITIES = [
   { value: "high", label: "Важный" },
@@ -220,7 +219,6 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const [viewMode, setViewMode] = useState("timeline");
   // Режим «🔔»: на задачах с временем показываются свичи напоминаний.
   const [remindMode, setRemindMode] = useState(false);
-  const [dayNotes, setDayNotes] = useState("");
   const [expandedTimelineGroupId, setExpandedTimelineGroupId] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [dragIndex, setDragIndex] = useState(null);
@@ -313,7 +311,6 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
 
   const dayString = formatLocalDate(selectedDate);
   const nextDayString = formatLocalDate(addLocalDays(selectedDate, 1));
-  const notesSaveTimerRef = useRef(null);
   const selectedTaskIdSet = useMemo(() => new Set(selectedTaskIds), [selectedTaskIds]);
 
   const taskItemRefs = useRef(new Map());
@@ -460,13 +457,6 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
       });
   }, [nextDayString, isTemplateMode]);
 
-  useEffect(() => {
-    if (isTemplateMode) return;
-    fetchDayNote(dayString)
-      .then((data) => setDayNotes(data.text || ""))
-      .catch(() => setDayNotes(""));
-  }, [dayString, isTemplateMode]);
-
   // ===== Режим редактирования шаблона: вход/выход/сохранение + локальные CRUD =====
   const mapTemplateTaskToDay = (t, i) => ({
     id: templateTaskIdRef.current--,
@@ -505,9 +495,6 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     fetchDaySettings(dayString)
       .then((data) => setDayStartTime(data?.start_time || "06:00"))
       .catch(() => setDayStartTime("06:00"));
-    fetchDayNote(dayString)
-      .then((d) => setDayNotes(d.text || ""))
-      .catch(() => setDayNotes(""));
   };
 
   const saveTemplateEdit = async () => {
@@ -1045,14 +1032,6 @@ const overdueImportCandidates = useMemo(
 
     return result;
   }, [tasksWithComputedTime, minuteToTimelineY, getSmallGroupHeight]);
-
-  const saveDayNotes = (value) => {
-    setDayNotes(value);
-    if (notesSaveTimerRef.current) clearTimeout(notesSaveTimerRef.current);
-    notesSaveTimerRef.current = setTimeout(() => {
-      saveDayNote(dayString, value).catch(console.error);
-    }, 800);
-  };
 
   const buildTemplateFromTasks = () =>
     tasksWithComputedTime.map((t) => ({
@@ -2145,18 +2124,7 @@ const overdueImportCandidates = useMemo(
         "day-side-panel" + (isTemplateMode ? " is-template-disabled" : "")
       }
     >
-      <section className="day-side-section">
-        <div className="day-side-title-row">
-          <h3>Заметки дня</h3>
-        </div>
-
-        <textarea
-          value={dayNotes}
-          disabled={isTemplateMode}
-          onChange={(e) => saveDayNotes(e.target.value)}
-          placeholder="Мысли, итоги, важные детали..."
-        />
-      </section>
+      <DayNotes key={dayString} day={dayString} disabled={isTemplateMode} />
 
       <DayGoalsPanel selectedDay={dayString} />
     </aside>
