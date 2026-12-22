@@ -285,6 +285,33 @@ class TestTaskReminderSync:
         assert self._task_reminder(db, r.json()["id"]) is None
 
 
+class TestReminderLeadLimit:
+    @pytest.mark.parametrize("lead", [525_601, 2 * 10**9, 10**12])
+    def test_rejects_unreasonable_lead(self, client, auth_headers, lead):
+        day = (date.today() + timedelta(days=1)).isoformat()
+        body = {"title": "Созвон", "start_time": "12:00"}
+        created = client.post(f"/day/{day}/tasks", headers=auth_headers, json=body).json()
+        body["remind_lead_min"] = lead
+        assert client.post(f"/day/{day}/tasks", headers=auth_headers, json=body).status_code == 422
+        r = client.patch(f"/day/{day}/tasks/{created['id']}", headers=auth_headers, json=body)
+        assert r.status_code == 422
+
+    @pytest.mark.parametrize("lead, saved", [(-1440, None), (0, 0), (525_600, 525_600)])
+    def test_accepts_the_rest(self, client, auth_headers, lead, saved):
+        day = (date.today() + timedelta(days=1)).isoformat()
+        body = {"title": "Созвон", "start_time": "12:00", "remind_lead_min": lead}
+        r = client.post(f"/day/{day}/tasks", headers=auth_headers, json=body)
+        assert r.status_code == 200
+        assert r.json()["remind_lead_min"] == saved
+
+    def test_day_with_a_larger_saved_lead_still_opens(self, client, db, user, auth_headers):
+        db.add(DayTask(user_id=user.id, day=date.today(), title="t", remind_lead_min=10**6))
+        db.commit()
+        r = client.get(f"/day/{date.today().isoformat()}", headers=auth_headers)
+        assert r.status_code == 200
+        assert r.json()[0]["remind_lead_min"] == 10**6
+
+
 class TestTaskReminderAnchor:
     """Напоминание у задачи без фиксированного времени (режим «Длительность») —
     якорь передаётся фронтом отдельным полем remind_anchor_time."""

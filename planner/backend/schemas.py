@@ -243,8 +243,9 @@ class TaskIn(BaseModel):
     insert_before_id: int | None = None
     source_week_task_id: int | None = None
     # Напомнить за N минут до начала. None = не менять (в PATCH),
-    # отрицательное значение = снять напоминание.
-    remind_lead_min: int | None = None
+    # отрицательное значение = снять напоминание. Не больше года: дальше время
+    # напоминания выходит за пределы календаря и колонки.
+    remind_lead_min: int | None = Field(default=None, le=525_600)
     # Якорь для задач без start_time (режим «Длительность»): "HH:MM",
     # снимок текущего computed_start_time с фронта. None = не менять.
     remind_anchor_time: str | None = None
@@ -270,6 +271,8 @@ class TaskOut(TaskIn):
     id: int
     day: date
     start_day_offset: int = 0
+    # Без ограничения из TaskIn: ранее сохранённое значение не должно мешать открыть день.
+    remind_lead_min: int | None = None
     order_index: int = 0
     dismissed: bool = False
     schedule_lesson_type: Literal["lecture", "practice", "lab", "other"] | None = None
