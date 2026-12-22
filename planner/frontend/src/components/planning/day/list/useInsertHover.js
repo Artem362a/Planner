@@ -6,11 +6,14 @@ const NOTHING = { taskId: null, side: null };
 export function useInsertHover() {
   const [hover, setHover] = useState(NOTHING);
   const hide = () => setHover(NOTHING);
+  // Движение мыши внутри той же зоны не должно перерисовывать план.
+  const show = (taskId, side = null) =>
+    setHover((prev) => (prev.taskId === taskId && prev.side === side ? prev : { taskId, side }));
 
   return {
     taskId: hover.taskId,
     side: hover.side,
-    show: (taskId, side = null) => setHover({ taskId, side }),
+    show,
     hide,
     followPointer: (e, taskId) => {
       const rect = e.currentTarget.getBoundingClientRect();
@@ -18,7 +21,7 @@ export function useInsertHover() {
       let side = null;
       if (y <= rect.height * 0.2) side = "top";
       else if (y >= rect.height * 0.8) side = "bottom";
-      setHover({ taskId, side });
+      show(taskId, side);
     },
     handleLeave: (e) => {
       const next = e.relatedTarget;

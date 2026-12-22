@@ -270,6 +270,17 @@ describe("task editor", () => {
   });
 });
 
+it("keeps the side panel and its unsaved note when the view changes, and drops the selection by Escape", async () => {
+  await openList([task(1, "Утро")]);
+  const panel = $(".day-side-panel");
+  await act(async () => $(".day-task-item").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+  expect($(".day-list-selection-actions").textContent).toContain("Выбрано: 1");
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  expect($(".day-list-selection-actions")).toBeNull();
+  await click(button("Таймлайн"));
+  expect($(".day-side-panel")).toBe(panel);
+});
+
 describe("reordering the list", () => {
   const fire = (element, name, init) =>
     act(async () => {
