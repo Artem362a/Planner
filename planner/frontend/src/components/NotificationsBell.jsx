@@ -458,7 +458,10 @@ export default function NotificationsBell() {
       saveVirtualDeletedIds(deleted);
     } else {
       try {
-        await deleteNotification(item.id);
+        await deleteNotification(item.id).catch((error) => {
+          // Уже удалено в другой вкладке.
+          if (error.status !== 404) throw error;
+        });
       } catch (error) {
         console.error(error);
         return;

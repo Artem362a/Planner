@@ -99,6 +99,16 @@ it("keeps a server notification when deletion fails, then removes it on retry", 
   expect(container.textContent).not.toContain("Ответ на отзыв");
 });
 
+it("removes a server notification that is already deleted elsewhere", async () => {
+  fetchMyNotifications.mockResolvedValue([
+    { id: 5, title: "Ответ на отзыв", message: "Спасибо", created_at: "2026-09-07T10:00:00", is_read: true },
+  ]);
+  await openBell();
+  deleteNotification.mockRejectedValueOnce(Object.assign(new Error("Notification not found"), { status: 404 }));
+  await click('[aria-label="Удалить уведомление"]');
+  expect(container.textContent).not.toContain("Ответ на отзыв");
+});
+
 it("dismisses a locally built notification at once and remembers it", async () => {
   fetchOverdueTasks.mockResolvedValue([{ id: 1 }]);
   await openBell();
