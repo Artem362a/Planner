@@ -119,6 +119,24 @@ class TestInvertedRange:
         r = client.get("/week-tasks", headers=auth_headers, params={"week_start": MONDAY.isoformat()})
         assert [t["name"] for t in r.json()] == ["old"]
 
+    def test_stored_inverted_task_can_be_ticked_and_renamed(self, client, db, user, auth_headers):
+        from db import WeekTask
+
+        row = WeekTask(
+            user_id=user.id, name="old", start_date=date(2025, 6, 4), end_date=MONDAY,
+            task_type="normal", status=0,
+        )
+        db.add(row)
+        db.commit()
+        body = {"name": "old", "start_date": "2025-06-04", "end_date": MONDAY.isoformat()}
+        for change in ({"status": 1}, {"status": 0}, {"name": "new"}):
+            r = client.patch(f"/week-tasks/{row.id}", headers=auth_headers, json={**body, **change})
+            assert r.status_code == 200, r.text
+        r = client.patch(
+            f"/week-tasks/{row.id}", headers=auth_headers, json={**body, "end_date": "2025-06-03"}
+        )
+        assert r.status_code == 400
+
 
 class TestLastRepresentableDay:
     LAST = "9999-12-31"

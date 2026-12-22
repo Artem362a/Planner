@@ -481,9 +481,12 @@ def api_update_week_task(
     )
     if db_row is None:
         raise HTTPException(404, "Week task not found")
-    _validate_range(body)
 
     row = cast(Any, db_row)
+    # Клиент присылает задачу целиком: сохранённую раньше с такими датами
+    # всё равно можно отметить или переименовать.
+    if (body.start_date, body.end_date) != (row.start_date, row.end_date):
+        _validate_range(body)
     was_scheduled = _schedule_check(row)
     old_status = row.status
     was_volume = is_volume_task(row)
