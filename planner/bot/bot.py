@@ -14,7 +14,9 @@ MVP:
 from __future__ import annotations
 
 import html
+import logging
 import os
+import re
 import sys
 import threading
 import time as _time
@@ -64,6 +66,32 @@ if TELEGRAM_PROXY:
     apihelper.proxy = {"https": TELEGRAM_PROXY, "http": TELEGRAM_PROXY}
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
+
+
+# ---------------------------------------------------------------- logging
+
+
+def _describe_error(e: Exception) -> str:
+    """Описание ошибки для лога. str(e) сетевой ошибки содержит URL запроса,
+    а в нём — токен бота и текст сообщения."""
+    if isinstance(e, apihelper.ApiTelegramException):
+        return f"{type(e).__name__} {e.error_code}: {e.description}"
+    return type(e).__name__
+
+
+class _RedactRequestUrl(logging.Filter):
+    """Убирает токен и параметры запроса из собственных логов telebot."""
+
+    _url = re.compile(r"/bot[^/\s]+/(\w+)(\?\S*)?")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = self._url.sub(r"/bot<token>/\1", record.getMessage())
+        record.msg = message.replace(TOKEN, "<token>")
+        record.args = None
+        return True
+
+
+telebot.logger.addFilter(_RedactRequestUrl())
 
 
 # ---------------------------------------------------------------- helpers
@@ -959,7 +987,7 @@ def _send_daily_digest() -> None:
         try:
             bot.send_message(int(chat_id), _format_plan(user_id, today))
         except Exception as e:  # noqa: BLE001
-            print(f"digest send failed for {chat_id}: {e}", flush=True)
+            print(f"digest send failed for {chat_id}: {_describe_error(e)}", flush=True)
 
 
 def _send_goal_deadline_alerts() -> None:
@@ -1031,7 +1059,7 @@ def _send_goal_deadline_alerts() -> None:
         try:
             bot.send_message(chat_id, f"🎯 <b>{html.escape(message)}</b>")
         except Exception as e:  # noqa: BLE001
-            print(f"goal deadline send failed for {chat_id}: {e}", flush=True)
+            print(f"goal deadline send failed for {chat_id}: {_describe_error(e)}", flush=True)
 
 
 def _digest_loop() -> None:
@@ -1050,7 +1078,7 @@ def _digest_loop() -> None:
                 _send_goal_deadline_alerts()
                 sent_for = now.date()
         except Exception as e:  # noqa: BLE001
-            print(f"digest loop error: {e}", flush=True)
+            print(f"digest loop error: {_describe_error(e)}", flush=True)
         _time.sleep(60)
 
 
@@ -1285,7 +1313,7 @@ def _deliver_due_reminders() -> None:
                 reply_markup=_reminder_keyboard(reminder_id),
             )
         except Exception as e:  # noqa: BLE001
-            print(f"reminder send failed for {chat_id}: {e}", flush=True)
+            print(f"reminder send failed for {chat_id}: {_describe_error(e)}", flush=True)
 
 
 def _redeliver_unacked() -> None:
@@ -1348,7 +1376,7 @@ def _redeliver_unacked() -> None:
                 reply_markup=_reminder_keyboard(reminder_id),
             )
         except Exception as e:  # noqa: BLE001
-            print(f"reminder repeat failed for {chat_id}: {e}", flush=True)
+            print(f"reminder repeat failed for {chat_id}: {_describe_error(e)}", flush=True)
 
 
 def _reminders_loop() -> None:
@@ -1359,11 +1387,11 @@ def _reminders_loop() -> None:
         try:
             _deliver_due_reminders()
         except Exception as e:  # noqa: BLE001
-            print(f"reminders loop error: {e}", flush=True)
+            print(f"reminders loop error: {_describe_error(e)}", flush=True)
         try:
             _redeliver_unacked()
         except Exception as e:  # noqa: BLE001
-            print(f"redeliver loop error: {e}", flush=True)
+            print(f"redeliver loop error: {_describe_error(e)}", flush=True)
         _time.sleep(30)
 
 
@@ -1410,7 +1438,7 @@ def _deliver_schedule_alerts() -> None:
                 if row is not None:
                     row.attempts += 1
                     db.commit()
-            print(f"schedule alert send failed for {chat_id}: {exc}", flush=True)
+            print(f"schedule alert send failed for {chat_id}: {_describe_error(exc)}", flush=True)
             continue
 
         with SessionLocal() as db:
@@ -1426,7 +1454,7 @@ def _schedule_alerts_loop() -> None:
         try:
             _deliver_schedule_alerts()
         except Exception as exc:  # noqa: BLE001
-            print(f"schedule alerts loop error: {exc}", flush=True)
+            print(f"schedule alerts loop error: {_describe_error(exc)}", flush=True)
         _time.sleep(30)
 
 
@@ -1448,7 +1476,7 @@ def _set_commands() -> None:
             ]
         )
     except Exception as e:  # noqa: BLE001
-        print(f"set_my_commands failed: {e}", flush=True)
+        print(f"set_my_commands failed: {_describe_error(e)}", flush=True)
 
 
 def main() -> None:
@@ -1457,7 +1485,12 @@ def main() -> None:
     threading.Thread(target=_reminders_loop, daemon=True).start()
     threading.Thread(target=_schedule_alerts_loop, daemon=True).start()
     print("Telegram bot started (long polling)…", flush=True)
-    bot.infinity_polling(skip_pending=True, timeout=30)
+    try:
+        bot.infinity_polling(skip_pending=True, timeout=30)
+    except Exception as e:  # noqa: BLE001
+        # Без traceback: в тексте сетевой ошибки есть URL с токеном.
+        print(f"polling failed: {_describe_error(e)}", flush=True)
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":
