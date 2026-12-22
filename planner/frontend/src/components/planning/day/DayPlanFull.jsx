@@ -38,6 +38,8 @@ import { moveTaskGroup } from "../../../utils/dayTaskDrag";
 import DayGoalsPanel from "../../goals/DayGoalsPanel";
 import DailySuccessesButton from "./DailySuccessesButton";
 import DayNotes from "./DayNotes";
+import ErrorNotice from "./ErrorNotice";
+import { useTaskChanges, withSubtaskDone } from "./useTaskChanges";
 
 const PRIORITIES = [
   { value: "high", label: "Важный" },
@@ -215,7 +217,9 @@ function BellIcon({ size = 16, strokeWidth = 2, className }) {
 export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }) {
   // Дефолт «напомнить за N минут» из настроек аккаунта.
   const defaultRemindLead = user?.task_reminder_lead_min ?? 10;
-  const [tasks, setTasks] = useState([]);
+  // Строки с сервера; на экран идут tasks — с правками, которые ещё сохраняются.
+  const [taskRows, setTasks] = useState([]);
+  const { tasks, change: changeTask, enqueue } = useTaskChanges(taskRows, setTasks);
   const [viewMode, setViewMode] = useState("timeline");
   // Режим «🔔»: на задачах с временем показываются свичи напоминаний.
   const [remindMode, setRemindMode] = useState(false);
@@ -572,7 +576,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     return { ...existing, ...body, id };
   };
   const persistDelete = async (id) => {
-    if (!isTemplateMode) return await deleteDayTask(dayString, id);
+    if (!isTemplateMode) return await enqueue(id, () => deleteDayTask(dayString, id));
     return { ok: true };
   };
   const persistReorder = async (ids) => {
@@ -1629,7 +1633,7 @@ const overdueImportCandidates = useMemo(
     if (isSaving) return;
     setIsSaving(true);
     const isSameView = watchView();
-    let newTasks = tasks;
+    let newTasks = taskRows;
     let created = null;
     let pendingShift = shift;
     try {
@@ -1637,24 +1641,27 @@ const overdueImportCandidates = useMemo(
         created = await persistCreate(body);
 
         if (insertBeforeId == null) {
-          newTasks = [...tasks, created];
+          newTasks = [...taskRows, created];
         } else {
-          const index = tasks.findIndex((t) => t.id === insertBeforeId);
-          const copy = [...tasks];
+          const index = taskRows.findIndex((t) => t.id === insertBeforeId);
+          const copy = [...taskRows];
           copy.splice(index === -1 ? copy.length : index, 0, created);
           newTasks = copy;
         }
       } else {
-        const updated = await persistUpdate(editingTaskId, body);
-        newTasks = tasks.map((t) => (t.id === editingTaskId ? updated : t));
+        const updated = await enqueue(editingTaskId, () => persistUpdate(editingTaskId, body));
+        newTasks = taskRows.map((t) => (t.id === editingTaskId ? updated : t));
       }
 
       if (pendingShift) {
-        const shifted = await persistUpdate(pendingShift.task.id, {
-          ...pendingShift.task,
-          start_time: pendingShift.start,
-          start_day_offset: pendingShift.dayOffset,
-        });
+        const { task, start, dayOffset } = pendingShift;
+        const shifted = await enqueue(task.id, (row) =>
+          persistUpdate(task.id, {
+            ...(row || task),
+            start_time: start,
+            start_day_offset: dayOffset,
+          })
+        );
         newTasks = newTasks.map((t) => (t.id === shifted.id ? shifted : t));
         pendingShift = null;
       }
@@ -1935,38 +1942,37 @@ const overdueImportCandidates = useMemo(
     await doCreateOrUpdate(body, editingTaskId === null ? null : unsavedShift);
   };
 
+  // Возвращает, удалось ли сохранить. extra — поля только для запроса.
+  const saveTaskChange = async (taskId, apply, extra = {}) => {
+    setBulkActionError("");
+    try {
+      await changeTask(taskId, apply, (row) => persistUpdate(taskId, { ...row, ...extra }));
+      return true;
+    } catch (err) {
+      console.error(err);
+      setBulkActionError("Не удалось сохранить изменения задачи.");
+      return false;
+    }
+  };
+
   const toggleTaskReminder = async (task) => {
     if (task.status === 1) return;
     // Вкл — с дефолтным N из настроек, выкл — «-1» снимает напоминание.
-    const nextLead = task.remind_lead_min != null ? -1 : defaultRemindLead;
-    const body = { ...task, remind_lead_min: nextLead };
+    const nextLead = task.remind_lead_min != null ? null : defaultRemindLead;
+    const extra = { remind_lead_min: nextLead ?? -1 };
     // Без фиксированного времени (режим «Длительность») серверу нужен
     // якорь — снимок текущего вычисленного времени начала задачи.
     if (!task.start_time) {
       const normalizedAnchor = splitExtendedTime(task.computed_start_time);
-      body.remind_anchor_time = normalizedAnchor.clock;
-      body.remind_anchor_day_offset = normalizedAnchor.dayOffset;
+      extra.remind_anchor_time = normalizedAnchor.clock;
+      extra.remind_anchor_day_offset = normalizedAnchor.dayOffset;
     }
-    try {
-      const updated = await persistUpdate(task.id, body);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
-    } catch (err) {
-      console.error(err);
-    }
+    await saveTaskChange(task.id, (t) => ({ ...t, remind_lead_min: nextLead }), extra);
   };
 
   const cycleStatus = async (task) => {
     const nextStatus = task.status === 1 ? 0 : 1;
-
-    try {
-      const updated = await persistUpdate(task.id, {
-        ...task,
-        status: nextStatus,
-      });
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
-    } catch (err) {
-      console.error(err);
-    }
+    await saveTaskChange(task.id, (t) => ({ ...t, status: nextStatus }));
   };
 
   const removeTask = async (task) => {
@@ -2017,62 +2023,21 @@ const overdueImportCandidates = useMemo(
       done: false,
     };
 
-    const updatedTask = {
-      ...task,
-      subtasks: [...(task.subtasks || []), newSub],
-    };
-
-    try {
-      const saved = await persistUpdate(task.id, updatedTask);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? saved : t)));
-    } catch (e) {
-      console.error(e);
-    }
+    await saveTaskChange(task.id, (t) => {
+      const subtasks = t.subtasks || [];
+      return subtasks.some((s) => s.id === newSub.id) ? t : { ...t, subtasks: [...subtasks, newSub] };
+    });
   };
 
   const removeSubtaskInline = async (task, subtaskId) => {
-    const updatedTask = {
-      ...task,
-      subtasks: (task.subtasks || []).filter((s) => s.id !== subtaskId),
-    };
-
-    try {
-      const saved = await persistUpdate(task.id, updatedTask);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? saved : t)));
-    } catch (e) {
-      console.error(e);
-    }
+    await saveTaskChange(task.id, (t) => ({
+      ...t,
+      subtasks: (t.subtasks || []).filter((s) => s.id !== subtaskId),
+    }));
   };
 
   const toggleSubtask = async (task, subtask) => {
-    const updatedSub = { ...subtask, done: !subtask.done };
-    const updatedTask = {
-      ...task,
-      subtasks: (task.subtasks || []).map((s) =>
-        s.id === subtask.id ? updatedSub : s
-      ),
-    };
-
-    const allDone =
-      updatedTask.subtasks.length > 0 &&
-      updatedTask.subtasks.every((s) => s.done);
-
-    if (allDone) {
-      updatedTask.status = 1;
-    }
-
-    const anyNotDone = updatedTask.subtasks.some((s) => !s.done);
-
-    if (anyNotDone) {
-      updatedTask.status = 0;
-    }
-
-    try {
-      const saved = await persistUpdate(task.id, updatedTask);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? saved : t)));
-    } catch (e) {
-      console.error(e);
-    }
+    await saveTaskChange(task.id, (t) => withSubtaskDone(t, subtask.id, !subtask.done));
   };
 
   const toggleExpandedTask = (taskId) => {
@@ -2170,6 +2135,11 @@ const overdueImportCandidates = useMemo(
 
     return renderSmallTaskRow(item);
   };
+
+  const subtaskModalTask = tasksWithComputedTime.find((t) => t.id === timelineSubtaskTaskId);
+  const actionNotice = (
+    <ErrorNotice message={bulkActionError} onClose={() => setBulkActionError("")} />
+  );
 
   const sidePanel = (
     <aside
@@ -2349,6 +2319,8 @@ const overdueImportCandidates = useMemo(
           )}
         </div>
 
+        {!subtaskModalTask && actionNotice}
+
         {viewMode === "list" ? (
           <div className="day-timeline-layout">
           <div className="day-list-pane">
@@ -2366,14 +2338,6 @@ const overdueImportCandidates = useMemo(
               </div>
             )}
             <ul className={"day-tasks-list" + (dragIndex !== null ? " day-tasks-list--dragging" : "")}>
-            {bulkActionError && (
-              <li className="day-task-bulk-error" role="alert">
-                <span>{bulkActionError}</span>
-                <button type="button" onClick={() => setBulkActionError("")} aria-label="Закрыть">
-                  ×
-                </button>
-              </li>
-            )}
             {tasksWithComputedTime.map((t, index) => {
             const nextTask = tasksWithComputedTime[index + 1];
             const isHovered = hoveredTaskId === t.id;
@@ -2925,13 +2889,13 @@ const overdueImportCandidates = useMemo(
         </div>
       )}
 
-      {timelineSubtaskTaskId && (() => {
-        const stTask = tasksWithComputedTime.find(t => t.id === timelineSubtaskTaskId);
-        if (!stTask) return null;
+      {subtaskModalTask && (() => {
+        const stTask = subtaskModalTask;
         return (
           <div className="task-modal-backdrop" onClick={() => setTimelineSubtaskTaskId(null)}>
             <div className="task-modal task-modal--subtasks" onClick={(e) => e.stopPropagation()}>
               <h3>{stTask.title}</h3>
+              {actionNotice}
               <ul className="subtasks-list">
                 {stTask.subtasks.map((s) => (
                   <li key={s.id} className="subtask-item">

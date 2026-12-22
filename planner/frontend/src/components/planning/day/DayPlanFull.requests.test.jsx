@@ -188,3 +188,80 @@ it("retries the confirmed shift of a fixed task after a task was created", async
   expect(server.rows[0].start_time).toBe("07:00");
   expect(field("title")).toBeNull();
 });
+
+const SUBTASKS = ["A", "B", "C"].map((title, index) => ({ id: 11 + index, title, done: false }));
+const subtaskBoxes = () => [...container.querySelectorAll('.subtask-item input[type="checkbox"]')];
+const doneFlags = (row) => row.subtasks.map((subtask) => subtask.done);
+
+// Holds every PATCH until the test lets the next one through.
+function gateUpdates() {
+  const update = api.updateDayTask.getMockImplementation();
+  const gates = [];
+  api.updateDayTask.mockImplementation(async (...args) => {
+    const gate = deferred();
+    gates.push(gate);
+    await gate.promise;
+    return update(...args);
+  });
+  return {
+    next: () => act(async () => gates.shift().resolve()),
+    fail: () => act(async () => gates.shift().reject(new Error("502"))),
+  };
+}
+
+it("keeps both quick subtask ticks, also when the day is refetched in between", async () => {
+  const server = serveTasks(task(1, "Работа", { subtasks: SUBTASKS }));
+  const updates = gateUpdates();
+  await openList();
+  await click(container.querySelector(".subtasks-count-btn"));
+  await click(subtaskBoxes()[0]);
+  await click(subtaskBoxes()[1]);
+  expect(api.updateDayTask).toHaveBeenCalledTimes(1);
+  await tasksChanged();
+  expect(subtaskBoxes().map((box) => box.checked)).toEqual([true, true, false]);
+  await updates.next();
+  await updates.next();
+  expect(doneFlags(server.rows[0])).toEqual([true, true, false]);
+  expect(subtaskBoxes().map((box) => box.checked)).toEqual([true, true, false]);
+});
+
+it("undoes only the failed subtask tick and reports it", async () => {
+  const server = serveTasks(task(1, "Работа", { subtasks: SUBTASKS }));
+  const updates = gateUpdates();
+  await render();
+  await click(container.querySelector(".day-timeline-subtask-badge"));
+  await click(subtaskBoxes()[0]);
+  await click(subtaskBoxes()[1]);
+  await updates.fail();
+  await updates.next();
+  expect(doneFlags(server.rows[0])).toEqual([false, true, false]);
+  expect(subtaskBoxes().map((box) => box.checked)).toEqual([false, true, false]);
+  expect(container.querySelector('.task-modal--subtasks [role="alert"]').textContent).toContain("Не удалось сохранить");
+});
+
+it("completing a task does not undo a subtask change still being saved", async () => {
+  const server = serveTasks(task(1, "Работа", { subtasks: SUBTASKS }));
+  const updates = gateUpdates();
+  await openList();
+  await click(container.querySelector(".subtasks-count-btn"));
+  await click(container.querySelector(".subtask-remove-btn"));
+  await click(container.querySelector('[aria-label="Выполнить задачу: Работа"]'));
+  await updates.next();
+  await updates.next();
+  expect(server.rows[0].subtasks.map((subtask) => subtask.title)).toEqual(["B", "C"]);
+  expect(server.rows[0].status).toBe(1);
+});
+
+it("ticks subtasks of a template locally", async () => {
+  api.fetchDayTemplates.mockResolvedValue([
+    { id: 5, name: "Шаблон", color: "#9B7BE8", tasks: [{ title: "Из шаблона", duration_min: 30, subtasks: SUBTASKS }] },
+  ]);
+  await render();
+  await click(button("Применить шаблон"));
+  await click(container.querySelector(".template-edit-btn"));
+  await click(container.querySelector(".subtasks-count-btn"));
+  await click(subtaskBoxes()[0]);
+  await click(subtaskBoxes()[1]);
+  expect(subtaskBoxes().map((box) => box.checked)).toEqual([true, true, false]);
+  expect(api.updateDayTask).not.toHaveBeenCalled();
+});

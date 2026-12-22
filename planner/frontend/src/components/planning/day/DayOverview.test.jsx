@@ -51,3 +51,27 @@ it("ignores the day start of the previous day arriving last", async () => {
   await act(async () => settings[DAY].resolve({ start_time: "07:00" }));
   expect(container.querySelector(".day-overview-timeline-meta-time").textContent).toContain("09:00");
 });
+
+it("keeps both quick subtask ticks and undoes a failed one", async () => {
+  let row = task(1, "Работа", { subtasks: ["A", "B", "C"].map((title, id) => ({ id, title, done: false })) });
+  const gates = [];
+  api.fetchDayTasks.mockImplementation(async () => [row]);
+  api.updateDayTask.mockImplementation(async (_day, _id, body) => {
+    const gate = deferred();
+    gates.push(gate);
+    await gate.promise;
+    row = { ...row, status: body.status, subtasks: body.subtasks };
+    return row;
+  });
+  const boxes = () => [...container.querySelectorAll('.subtask-item input[type="checkbox"]')];
+  await render();
+  await act(async () => container.querySelector(".day-timeline-subtask-badge").click());
+  for (const index of [0, 1, 2]) await act(async () => boxes()[index].click());
+  await act(async () => gates.shift().resolve());
+  await act(async () => gates.shift().reject(new Error("502")));
+  await act(async () => gates.shift().resolve());
+  expect(row.subtasks.map((subtask) => subtask.done)).toEqual([true, false, true]);
+  expect(boxes().map((box) => box.checked)).toEqual([true, false, true]);
+  expect(row.status).toBe(0);
+  expect(container.querySelector('[role="alert"]').textContent).toContain("Не удалось сохранить");
+});

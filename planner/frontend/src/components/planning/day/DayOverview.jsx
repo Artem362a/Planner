@@ -6,6 +6,8 @@ import {
   updateDayTask,
 } from "../../../api/tasks";
 import { CategoryIcon, DisclosureIcon } from "../../icons";
+import ErrorNotice from "./ErrorNotice";
+import { useTaskChanges, withSubtaskDone } from "./useTaskChanges";
 import {
   addMinutesToTime,
   clockAndDayOffsetToMinutes,
@@ -56,7 +58,9 @@ function formatDuration(durationMin) {
 function ImportantToday({ selectedDay }) {
   const dayString = selectedDay;
 
-  const [tasks, setTasks] = useState([]);
+  const [taskRows, setTasks] = useState([]);
+  const { tasks, change: changeTask } = useTaskChanges(taskRows, setTasks);
+  const [actionError, setActionError] = useState("");
   const [categories, setCategories] = useState({});
   const [expandedId, setExpandedId] = useState(null);
   const [expandedGroupId, setExpandedGroupId] = useState(null);
@@ -67,11 +71,14 @@ function ImportantToday({ selectedDay }) {
 
   useEffect(() => {
     let cancelled = false;
+    let lastRequest = 0;
 
     const load = () => {
+      lastRequest += 1;
+      const request = lastRequest;
       fetchDayTasks(dayString)
         .then((data) => {
-          if (!cancelled) setTasks(data);
+          if (!cancelled && request === lastRequest) setTasks(data);
         })
         .catch(console.error);
     };
@@ -391,38 +398,28 @@ function ImportantToday({ selectedDay }) {
     setExpandedId((prev) => (prev === id ? null : id));
   };
 
-  const toggleStatus = async (task) => {
-    const nextStatus = Number(task.status) === 1 ? 0 : 1;
-
+  const saveTaskChange = async (taskId, apply) => {
+    setActionError("");
     try {
-      const updated = await updateDayTask(dayString, task.id, {
-        ...task,
-        status: nextStatus,
-      });
-
-      setTasks((prev) => prev.map((item) => (item.id === task.id ? updated : item)));
+      await changeTask(taskId, apply, (row) => updateDayTask(dayString, taskId, row));
     } catch (error) {
       console.error(error);
+      setActionError("Не удалось сохранить изменения задачи.");
     }
   };
 
-  const toggleSubtask = async (task, subtask) => {
-    const updatedSub = { ...subtask, done: !subtask.done };
-    const updatedTask = {
-      ...task,
-      subtasks: (task.subtasks || []).map((s) => s.id === subtask.id ? updatedSub : s),
-    };
-    const allDone = updatedTask.subtasks.length > 0 && updatedTask.subtasks.every((s) => s.done);
-    if (allDone) updatedTask.status = 1;
-    if (updatedTask.subtasks.some((s) => !s.done)) updatedTask.status = 0;
-
-    try {
-      const saved = await updateDayTask(dayString, task.id, updatedTask);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? saved : t)));
-    } catch (e) {
-      console.error(e);
-    }
+  const toggleStatus = (task) => {
+    const nextStatus = Number(task.status) === 1 ? 0 : 1;
+    return saveTaskChange(task.id, (t) => ({ ...t, status: nextStatus }));
   };
+
+  const toggleSubtask = (task, subtask) =>
+    saveTaskChange(task.id, (t) => withSubtaskDone(t, subtask.id, !subtask.done));
+
+  const subtaskModalTask = tasksWithComputedTime.find((t) => t.id === subtaskTaskId);
+  const actionNotice = (
+    <ErrorNotice message={actionError} onClose={() => setActionError("")} />
+  );
 
   const renderSwitcher = () => (
     <div className="day-overview-mode">
@@ -483,6 +480,7 @@ function ImportantToday({ selectedDay }) {
     return (
       <div className="important-card">
         {renderSwitcher()}
+        {!subtaskModalTask && actionNotice}
 
         {visibleTimelineTasks.length === 0 ? (
           <div className="important-empty">Сегодня нет задач</div>
@@ -681,13 +679,13 @@ function ImportantToday({ selectedDay }) {
           </div>
         )}
 
-        {subtaskTaskId && (() => {
-          const stTask = tasksWithComputedTime.find((t) => t.id === subtaskTaskId);
-          if (!stTask) return null;
+        {subtaskModalTask && (() => {
+          const stTask = subtaskModalTask;
           return (
             <div className="task-modal-backdrop" onClick={() => setSubtaskTaskId(null)}>
               <div className="task-modal task-modal--subtasks" onClick={(e) => e.stopPropagation()}>
                 <h3>{stTask.title}</h3>
+                {actionNotice}
                 <ul className="subtasks-list">
                   {stTask.subtasks.map((s) => (
                     <li key={s.id} className="subtask-item">
@@ -724,6 +722,7 @@ function ImportantToday({ selectedDay }) {
     return (
       <div className="important-card">
         {renderSwitcher()}
+        {actionNotice}
         <div className="important-empty">Сегодня нет важных задач</div>
       </div>
     );
@@ -732,6 +731,7 @@ function ImportantToday({ selectedDay }) {
   return (
     <div className="important-card">
       {renderSwitcher()}
+      {actionNotice}
       <div className="day-overview-scroll">
         <ul className="important-list">
           {importantTasks.map((t) => {
