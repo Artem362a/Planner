@@ -235,6 +235,28 @@ def test_schedule_change_keeps_logged_day(client, db, user, auth_headers, before
     assert db.query(Reminder).filter(Reminder.source_task_id == kept.id).count() == 0
 
 
+def test_moving_onto_a_closed_logged_day_stays_pending(client, db, user, auth_headers):
+    tuesday, wednesday = NEXT_MONDAY + timedelta(days=1), NEXT_MONDAY + timedelta(days=2)
+    week_id = _create(
+        client, auth_headers, start_date=tuesday.isoformat(), end_date=wednesday.isoformat()
+    ).json()["id"]
+    logged = _instances(db, user, week_id)[tuesday]
+    _log(client, auth_headers, tuesday, logged.id, 40)
+    client.patch(f"/week-tasks/{week_id}", headers=auth_headers, json={
+        "name": "Прочитать книгу", "start_date": wednesday.isoformat(), "end_date": wednesday.isoformat(),
+        "task_type": "volume", "volume_value": 100, "volume_unit": "стр.",
+    })
+    db.expire_all()
+    assert logged.status == 1
+
+    moved = _reschedule(client, auth_headers, _instances(db, user, week_id)[wednesday], tuesday).json()
+    assert (moved["id"] != logged.id, moved["status"]) == (True, 0)
+    db.expire_all()
+    assert (logged.volume_done, logged.status) == (40, 1)
+    volume = _log(client, auth_headers, tuesday, moved["id"], 10).json()["volume"]
+    assert volume["done_total"] == 50
+
+
 def test_schedule_change_removes_days_without_progress(client, db, user, auth_headers):
     week_id = _create(client, auth_headers).json()["id"]
     monday = _instances(db, user, week_id)[MONDAY]
