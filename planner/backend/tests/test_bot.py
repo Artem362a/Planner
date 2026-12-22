@@ -2,8 +2,10 @@
 методы Telegram подменены, а прокси указывает на закрытый локальный порт."""
 from __future__ import annotations
 
+import html
 import importlib.util
 import logging
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,9 +13,18 @@ from types import SimpleNamespace
 import pytest
 import requests
 from sqlalchemy.orm import Session
+from telebot import types
 from telebot.apihelper import ApiTelegramException
 
-from db import Goal, Notification, Reminder, ScheduleSyncAlert, TelegramLink
+from db import (
+    DayTask,
+    Goal,
+    InboxTask,
+    Notification,
+    Reminder,
+    ScheduleSyncAlert,
+    TelegramLink,
+)
 
 TOKEN = "123456:unit-test-token"
 
@@ -614,3 +625,112 @@ class TestScheduleAlerts:
         self._alert(db, user, created_at=expired)
         planner_bot._deliver_schedule_alerts()
         assert telegram.attempts == 0
+
+
+CHAT = 77
+
+
+class _Chat:
+    """Диалог через настоящий диспетчер telebot. Соблюдает лимиты Telegram:
+    4096 символов после разбора разметки и 100 инлайн-кнопок."""
+
+    def __init__(self, module, monkeypatch):
+        self.bot = module
+        self.sent, self.edits, self.answers = [], [], []
+        self._id = 1000
+        module.bot.threaded = False
+        monkeypatch.setattr(module.bot, "send_message", self._send)
+        monkeypatch.setattr(module.bot, "edit_message_text", self._edit)
+        monkeypatch.setattr(module.bot, "answer_callback_query", self._answer)
+
+    @staticmethod
+    def _check(text, markup):
+        visible = html.unescape(re.sub(r"<[^>]+>", "", text))
+        if len(visible.encode("utf-16-le")) // 2 > 4096:
+            raise _api_error(400)
+        if isinstance(markup, types.InlineKeyboardMarkup) and sum(map(len, markup.keyboard)) > 100:
+            raise _api_error(400)
+
+    def _next(self):
+        self._id += 1
+        return self._id
+
+    def _send(self, chat_id, text, reply_markup=None, **kwargs):
+        self._check(text, reply_markup)
+        message = SimpleNamespace(
+            chat=SimpleNamespace(id=chat_id), message_id=self._next(), text=text,
+            html_text=text, reply_markup=reply_markup, reply_to_message=None,
+        )
+        self.sent.append(message)
+        return message
+
+    def _edit(self, text, chat_id=None, message_id=None, reply_markup=None, **kwargs):
+        self._check(text, reply_markup)
+        self.edits.append(text)
+
+    def _answer(self, callback_query_id, text=None, **kwargs):
+        self.answers.append(text)
+
+    def say(self, text):
+        user = types.User(id=CHAT, is_bot=False, first_name="u")
+        chat = types.Chat(id=CHAT, type="private")
+        message = types.Message(self._next(), user, 0, chat, "text", {}, "")
+        message.text = text
+        self.bot.bot.process_new_messages([message])
+
+    def press(self, message, label=None, index=0):
+        buttons = [b for row in message.reply_markup.keyboard for b in row]
+        button = next(b for b in buttons if b.text == label) if label else buttons[index]
+        self.press_data(message, button.callback_data)
+
+    def press_data(self, message, data):
+        self.bot.bot.process_new_callback_query(
+            [SimpleNamespace(id="1", data=data, message=message)]
+        )
+
+
+@pytest.fixture
+def chat(planner_bot, db, user, monkeypatch):
+    _link(db, user, chat=str(CHAT))
+    return _Chat(planner_bot, monkeypatch)
+
+
+class TestMenuButtonsDuringInput:
+    """Кнопка нижнего меню во время ожидания текста — навигация, а не ввод."""
+
+    def test_inbox_prompt(self, chat, db):
+        chat.say(chat.bot.BTN_INBOX)
+        chat.say(chat.bot.BTN_TODAY)
+        assert db.query(InboxTask).count() == 0
+        assert "На сегодня задач нет" in chat.sent[-1].text
+        chat.say("обычный текст")
+        assert db.query(InboxTask).count() == 0
+        assert "Куда добавить" in chat.sent[-1].text
+
+    @pytest.mark.parametrize("button", ["BTN_DAY", "BTN_WEEK"])
+    def test_name_prompt(self, chat, button):
+        chat.say(getattr(chat.bot, button))
+        chat.say(chat.bot.BTN_TODAY)
+        assert "На сегодня задач нет" in chat.sent[-1].text
+
+    def test_inline_add_prompt(self, chat, db):
+        menu = SimpleNamespace(
+            chat=SimpleNamespace(id=CHAT), message_id=1, reply_markup=chat.bot._menu_keyboard()
+        )
+        chat.press(menu, "➕ Задача в план дня")
+        chat.say(chat.bot.BTN_TODAY)
+        assert db.query(DayTask).count() == 0
+        assert "На сегодня задач нет" in chat.sent[-1].text
+
+    def test_time_prompt(self, chat):
+        chat.say("/remind")
+        chat.say("позвонить")
+        chat.press(chat.sent[-1], "Завтра")
+        chat.say(chat.bot.BTN_TODAY)
+        assert "На сегодня задач нет" in chat.sent[-1].text
+
+    def test_same_button_twice_saves_the_text_once(self, chat, db):
+        chat.say(chat.bot.BTN_INBOX)
+        chat.say(chat.bot.BTN_INBOX)
+        chat.say("молоко")
+        assert [task.title for task in db.query(InboxTask)] == ["молоко"]

@@ -628,8 +628,20 @@ def handle_main_buttons(message):
         bot.send_message(message.chat.id, text, reply_markup=kb)
 
 
+def _left_for_menu(message) -> bool:
+    """Вместо ответа на вопрос нажали кнопку нижнего меню: бросаем ввод и
+    выполняем её. telebot отдаёт такое сообщение шагу, а не handle_main_buttons."""
+    if (message.text or "") not in MAIN_LABELS:
+        return False
+    bot.clear_step_handler_by_chat_id(message.chat.id)
+    handle_main_buttons(message)
+    return True
+
+
 def _step_capture_name(message, user_id, dest):
     """Шаг 1: получили текст задачи → спрашиваем день кнопками."""
+    if _left_for_menu(message):
+        return
     text = (message.text or "").strip()
     if not text or text.startswith("/"):
         bot.reply_to(message, "Отменено.")
@@ -705,6 +717,8 @@ def cb_pick(call):
 
 def _step_remind_time(message, user_id, text, day: date):
     """Шаг 3 напоминания: получили время → создаём."""
+    if _left_for_menu(message):
+        return
     raw = (message.text or "").strip()
     if not raw or raw.startswith("/"):
         bot.reply_to(message, "Отменено.")
@@ -961,6 +975,8 @@ def cb_capture(call):
 
 
 def _step_add_day(message, user_id):
+    if _left_for_menu(message):
+        return
     text = (message.text or "").strip()
     if not text or text.startswith("/"):
         bot.reply_to(message, "Отменено.")
@@ -970,6 +986,8 @@ def _step_add_day(message, user_id):
 
 
 def _step_add_inbox(message, user_id):
+    if _left_for_menu(message):
+        return
     text = (message.text or "").strip()
     if not text or text.startswith("/"):
         bot.reply_to(message, "Отменено.")
