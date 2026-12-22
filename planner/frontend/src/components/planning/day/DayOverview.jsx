@@ -8,6 +8,7 @@ import {
 import { CategoryIcon, DisclosureIcon } from "../../icons";
 import ModalDialog from "../../ModalDialog";
 import { errorText } from "../errorText";
+import { calendarDayDiff } from "./dayDates";
 import ErrorNotice from "./ErrorNotice";
 import { useTaskChanges, withSubtaskDone } from "./useTaskChanges";
 import {
@@ -21,12 +22,6 @@ import {
 function parseLocalDate(value) {
   const [year, month, day] = value.split("-").map(Number);
   return new Date(year, month - 1, day);
-}
-
-function calendarDayDiff(fromDate, toDate) {
-  const fromUtc = Date.UTC(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate());
-  const toUtc = Date.UTC(toDate.getFullYear(), toDate.getMonth(), toDate.getDate());
-  return Math.round((toUtc - fromUtc) / 86_400_000);
 }
 
 function categoriesArrayToMap(items) {

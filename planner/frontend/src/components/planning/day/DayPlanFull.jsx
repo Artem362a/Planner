@@ -27,7 +27,6 @@ import ModalDialog from "../../ModalDialog";
 import CategoryManagerModal from "../../categories/CategoryManagerModal";
 import { CategoryIcon, PlusIcon, DisclosureIcon } from "../../icons";
 import {
-  addMinutesToTime,
   clockAndDayOffsetToMinutes,
   formatPlanTime,
   splitExtendedMinutes,
@@ -35,6 +34,37 @@ import {
   timeStringToMinutes,
 } from "../../../utils/time";
 import { moveTaskGroup } from "../../../utils/dayTaskDrag";
+import { addLocalDays, formatDayAndMonth, formatLocalDate } from "./dayDates";
+import {
+  DAY_MINUTES,
+  PLAN_LIMIT_MINUTES,
+  fixedStartMinutes,
+  hasSameOrder,
+  minutesToDurationString,
+  sortTasksByTime,
+  totalDuration,
+  withPlanTimes,
+} from "./planTimes";
+import {
+  createEmptyForm,
+  findOverlappingFixedTask,
+  findShiftForInsert,
+  getFloatingStart,
+  previewFormTime,
+  readFormTime,
+  taskToForm,
+} from "./editor/taskForm";
+import { getDropPosition } from "./list/dropPosition";
+import { getBlockSurface, hexToRgba } from "./taskColors";
+import { dayTasksToTemplate, projectTemplate, templateToDayTasks } from "./templates/templateTasks";
+import {
+  buildTimelineItems,
+  buildTimelineScale,
+  getDayBoundaries,
+  getNowMarker,
+  getTimelineHours,
+  minuteToY,
+} from "./timeline/timelineLayout";
 
 import DayGoalsPanel from "../../goals/DayGoalsPanel";
 import DailySuccessesButton from "./DailySuccessesButton";
@@ -43,11 +73,6 @@ import DayStartInput from "./DayStartInput";
 import { errorText } from "../errorText";
 import ErrorNotice from "./ErrorNotice";
 import { useTaskChanges, withSubtaskDone } from "./useTaskChanges";
-
-const PRIORITIES = [
-  { value: "high", label: "Важный" },
-  { value: "medium", label: "Обычный" },
-];
 
 const LESSON_TYPE_LABELS = {
   lecture: "Лекция",
@@ -73,65 +98,12 @@ const TEMPLATE_COLORS = [
   "#D985C7", "#B064C9", "#B97AD6", "#A6A2D8", "#7E88A8", "#95A0BF",
 ];
 
-// Dark timeline blocks use opaque surfaces; category color stays on edges and icons.
-function isDarkTheme() {
-  return document.documentElement.getAttribute("data-theme") === "dark";
-}
-
-function hexToRgba(hex, alpha = 0.14) {
-  if (!hex) return `rgba(187, 187, 187, ${alpha})`;
-
-  const clean = hex.replace("#", "");
-  const normalized =
-    clean.length === 3
-      ? clean
-          .split("")
-          .map((ch) => ch + ch)
-          .join("")
-      : clean;
-
-  const bigint = parseInt(normalized, 16);
-
-  if (Number.isNaN(bigint)) {
-    return `rgba(187, 187, 187, ${alpha})`;
-  }
-
-  const r = (bigint >> 16) & 255;
-  const g = (bigint >> 8) & 255;
-  const b = bigint & 255;
-
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-function formatLocalDate(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function addLocalDays(date, days) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
-}
-
 function formatFollowingDayLabel(date) {
-  return addLocalDays(date, 1).toLocaleDateString("ru-RU", {
-    day: "numeric",
-    month: "long",
-  });
-}
-
-function calendarDayDiff(fromDate, toDate) {
-  const fromUtc = Date.UTC(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate());
-  const toUtc = Date.UTC(toDate.getFullYear(), toDate.getMonth(), toDate.getDate());
-  return Math.round((toUtc - fromUtc) / 86_400_000);
+  return formatDayAndMonth(addLocalDays(date, 1));
 }
 
 function formatTimelineBoundary(date, dayOffset) {
-  const label = addLocalDays(date, dayOffset).toLocaleDateString("ru-RU", {
-    day: "numeric",
-    month: "long",
-  });
+  const label = formatDayAndMonth(addLocalDays(date, dayOffset));
   return dayOffset === 1
     ? `Следующий день — ${label}`
     : `+${dayOffset} дня — ${label}`;
@@ -159,29 +131,6 @@ function formatImportCandidateDate(item) {
   return `${formatShortWeekdayDate(item.start_date)} – ${formatShortWeekdayDate(
     item.end_date
   )}`;
-}
-
-function minutesToDurationString(minutes) {
-  if (minutes == null || Number.isNaN(Number(minutes))) return "";
-  const total = Math.max(0, Number(minutes));
-  const hh = String(Math.floor(total / 60)).padStart(2, "0");
-  const mm = String(total % 60).padStart(2, "0");
-  return `${hh}:${mm}`;
-}
-
-function durationStringToMinutes(value) {
-  if (!value || !value.trim()) return null;
-
-  const trimmed = value.trim();
-  const match = trimmed.match(/^(\d{1,2}):(\d{2})$/);
-  if (!match) return null;
-
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
-
-  if (minutes < 0 || minutes > 59) return null;
-
-  return hours * 60 + minutes;
 }
 
 function categoriesArrayToMap(items) {
@@ -259,18 +208,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const [expandedTaskId, setExpandedTaskId] = useState(null);
   const [insertBeforeId, setInsertBeforeId] = useState(null);
 
-  const [form, setForm] = useState({
-    title: "",
-    duration: "",
-    priority: "medium",
-    category: "home",
-    subtasks: [],
-    start_time: "",
-    start_day_offset: 0,
-    end_time: "",
-    remind: false,
-    remind_lead: 10,
-  });
+  const [form, setForm] = useState(() => createEmptyForm({}, defaultRemindLead));
 
   const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
   const [inlineSubtaskTitles, setInlineSubtaskTitles] = useState({});
@@ -533,26 +471,13 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   }, [nextDayString, isTemplateMode]);
 
   // ===== Режим редактирования шаблона: вход/выход/сохранение + локальные CRUD =====
-  const mapTemplateTaskToDay = (t, i) => ({
-    id: templateTaskIdRef.current--,
-    title: t.title || "",
-    start_time: t.start_time || null,
-    start_day_offset: Number(t.start_day_offset) || 0,
-    duration_min: t.duration_min ?? null,
-    priority: t.priority || "medium",
-    category: t.category ?? null,
-    subtasks: Array.isArray(t.subtasks) ? t.subtasks : [],
-    status: 0,
-    order_index: i,
-  });
-
   const enterTemplateEdit = (tpl) => {
     templateTaskIdRef.current = -1;
     viewRef.current = { day: null };
     setEditingTemplate(tpl);
     setEditingTemplateName(tpl.name || "");
     setEditingTemplateColor(tpl.color || TEMPLATE_COLORS[0]);
-    setTasks((tpl.tasks || []).map(mapTemplateTaskToDay));
+    setTasks(templateToDayTasks(tpl, () => templateTaskIdRef.current--));
     setTasksLoaded(true);
     setTasksLoadFailed(false);
     setViewMode("list");
@@ -592,15 +517,6 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
 
   const saveTemplateEdit = async () => {
     if (!editingTemplate || isTemplateSaving) return;
-    const cleaned = tasks.map((t) => ({
-      title: t.title || "",
-      start_time: t.start_time ? t.start_time.slice(0, 5) : null,
-      start_day_offset: Number(t.start_day_offset) || 0,
-      duration_min: t.duration_min ?? null,
-      priority: t.priority || "medium",
-      category: t.category ?? null,
-      subtasks: Array.isArray(t.subtasks) ? t.subtasks : [],
-    }));
     const name = editingTemplateName.trim();
     if (!name) return;
     const isSameView = watchView();
@@ -610,7 +526,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
       const updated = await updateDayTemplate(editingTemplate.id, {
         name,
         color: editingTemplateColor,
-        tasks: cleaned,
+        tasks: dayTasksToTemplate(tasks),
         // Пустая строка очищает day_start на бэке — шаблон перестаёт
         // трогать начало дня при импорте.
         day_start:
@@ -661,487 +577,66 @@ const overdueImportCandidates = useMemo(
   [weekImportCandidates]
 );
 
-  const tasksWithComputedTime = useMemo(() => {
-    let offset = 0;
-    // Максимальный конец среди всех предыдущих задач — по нему ловим наложения,
-    // когда задача с фиксированным временем стартует раньше, чем что-то уже идёт.
-    let maxPrevEndMin = null;
-    const dayStartMinutes = timeStringToMinutes(dayStartTime);
+  const tasksWithComputedTime = useMemo(
+    () => withPlanTimes(tasks, dayStartTime),
+    [tasks, dayStartTime]
+  );
 
-    return tasks.map((t) => {
-      const duration = t.duration_min || 0;
+  const nextDayTasksWithComputedTime = useMemo(
+    () => withPlanTimes(nextDayTasks, nextDayStartTime).map((task) => ({
+      ...task,
+      timeline_start_min: DAY_MINUTES + task.timeline_start_min,
+      timeline_end_min: DAY_MINUTES + task.timeline_end_min,
+    })),
+    [nextDayTasks, nextDayStartTime]
+  );
 
-      if (t.start_time) {
-        offset =
-          clockAndDayOffsetToMinutes(t.start_time, t.start_day_offset) -
-          dayStartMinutes;
-      }
+  const formTimePreview = useMemo(
+    () => previewFormTime({
+      form,
+      timeMode,
+      editingTaskId,
+      insertBeforeId,
+      dayStartTime,
+      plannedTasks: tasksWithComputedTime,
+      nextDayTasks: nextDayTasksWithComputedTime,
+    }),
+    [
+      form,
+      timeMode,
+      editingTaskId,
+      insertBeforeId,
+      dayStartTime,
+      tasksWithComputedTime,
+      nextDayTasksWithComputedTime,
+    ]
+  );
 
-      const start = addMinutesToTime(dayStartTime, offset);
-      const end = addMinutesToTime(start, duration);
-      const timelineStart = dayStartMinutes + offset;
-      const timelineEnd = timelineStart + duration;
-
-      // Конфликт: фиксированная задача начинается раньше, чем закончилась
-      // предыдущая (например, после смены начала дня якорь «уехал» внутрь
-      // соседней задачи). Время не трогаем — только помечаем.
-      const hasTimeConflict =
-        !!t.start_time &&
-        maxPrevEndMin !== null &&
-        timelineStart < maxPrevEndMin;
-
-      const result = {
-        ...t,
-        computed_start_time: start,
-        computed_end_time: end,
-        timeline_start_min: timelineStart,
-        timeline_end_min: timelineEnd,
-        has_time_conflict: hasTimeConflict,
-      };
-
-      offset += duration;
-      maxPrevEndMin =
-        maxPrevEndMin === null ? timelineEnd : Math.max(maxPrevEndMin, timelineEnd);
-      return result;
-    });
-  }, [tasks, dayStartTime]);
-
-  const nextDayTasksWithComputedTime = useMemo(() => {
-    let cursor = 1440 + timeStringToMinutes(nextDayStartTime);
-    return nextDayTasks.map((task) => {
-      const duration = Number(task.duration_min) || 0;
-      if (task.start_time) {
-        cursor =
-          1440 +
-          clockAndDayOffsetToMinutes(task.start_time, task.start_day_offset);
-      }
-      const result = {
-        ...task,
-        timeline_start_min: cursor,
-        timeline_end_min: cursor + duration,
-      };
-      cursor += duration;
-      return result;
-    });
-  }, [nextDayTasks, nextDayStartTime]);
-
-  const formTimePreview = useMemo(() => {
-    let duration = null;
-    let start = null;
-
-    if (timeMode === "range") {
-      if (!form.start_time || !form.end_time) return null;
-      start = clockAndDayOffsetToMinutes(
-        form.start_time,
-        form.start_day_offset
-      );
-      let end =
-        (Number(form.start_day_offset) || 0) * 1440 +
-        timeStringToMinutes(form.end_time);
-      if (end <= start) end += 1440;
-      duration = end - start;
-    } else {
-      duration = durationStringToMinutes(form.duration);
-      if (duration === null) return null;
-
-      if (editingTaskId !== null) {
-        start =
-          tasksWithComputedTime.find((task) => task.id === editingTaskId)
-            ?.timeline_start_min ?? timeStringToMinutes(dayStartTime);
-      } else if (insertBeforeId !== null) {
-        const index = tasksWithComputedTime.findIndex(
-          (task) => task.id === insertBeforeId
-        );
-        start =
-          index <= 0
-            ? timeStringToMinutes(dayStartTime)
-            : tasksWithComputedTime[index - 1].timeline_end_min;
-      } else {
-        start =
-          tasksWithComputedTime[tasksWithComputedTime.length - 1]
-            ?.timeline_end_min ?? timeStringToMinutes(dayStartTime);
-      }
-    }
-
-    const end = start + duration;
-    const nextDayConflicts = nextDayTasksWithComputedTime.filter(
-      (task) => start < task.timeline_end_min && task.timeline_start_min < end
-    );
-
-    return {
-      start,
-      end,
-      duration,
-      crossesMidnight: start >= 1440 || end > 1440,
-      exceedsLimit: end > timeStringToMinutes(dayStartTime) + 48 * 60,
-      nextDayConflicts,
-    };
-  }, [
-    dayStartTime,
-    editingTaskId,
-    form.duration,
-    form.end_time,
-    form.start_day_offset,
-    form.start_time,
-    insertBeforeId,
-    nextDayTasksWithComputedTime,
-    tasksWithComputedTime,
-    timeMode,
-  ]);
-
-  const timelineHours = useMemo(() => {
-    const dayStartMinutes = timeStringToMinutes(dayStartTime);
-    // Start hour labels at the first full hour at or after dayStart — no empty pre-day space
-    const start = Math.ceil(dayStartMinutes / 60) * 60;
-    const lastEnd = tasksWithComputedTime.reduce(
-      (max, task) => Math.max(max, task.timeline_end_min || dayStartMinutes),
-      dayStartMinutes
-    );
-    const end = Math.max(23 * 60, Math.ceil(lastEnd / 60) * 60);
-    const hours = [];
-
-    for (let minute = start; minute <= end; minute += 60) {
-      hours.push(minute);
-    }
-
-    return hours;
-  }, [dayStartTime, tasksWithComputedTime]);
-
+  const timelineHours = useMemo(
+    () => getTimelineHours(tasksWithComputedTime, dayStartTime),
+    [tasksWithComputedTime, dayStartTime]
+  );
   const timelineStartMinute = timeStringToMinutes(dayStartTime);
-  const timelineEndMinute =
-    timelineHours[timelineHours.length - 1] || timelineStartMinute + 60;
-  const timelineDayBoundaries = useMemo(() => {
-    const result = [];
-    const firstBoundary = Math.ceil((timelineStartMinute + 1) / 1440) * 1440;
-    for (let minute = firstBoundary; minute <= timelineEndMinute; minute += 1440) {
-      result.push({ minute, dayOffset: Math.floor(minute / 1440) });
-    }
-    return result;
-  }, [timelineStartMinute, timelineEndMinute]);
-  const timelineHourHeight = 88;
-  const timelineMinTaskHeight = 48;
-  const timelineSmallTaskMinutes = 20;
-  const timelineStandaloneSmallGroupSize = 3;
-  const timelineSmallGroupBaseHeight = 60;
-  const timelineSmallGroupRowHeight = 30;
-  const timelineSmallGroupExpandedPadding = 34;
-  const timelineSmallGroupMaxListHeight = 260;
-  const timelineMaxAttachGapMin = 30;
-  const getSmallGroupId = (run) => `small-${run[0].id}-${run[run.length - 1].id}`;
-  const getSmallGroupHeight = React.useCallback((run) => {
-    const id = getSmallGroupId(run);
-
-    if (expandedTimelineGroupId !== id) {
-      return timelineSmallGroupBaseHeight;
-    }
-
-    return (
-      timelineSmallGroupBaseHeight +
-      Math.min(
-        timelineSmallGroupMaxListHeight,
-        timelineSmallGroupExpandedPadding + run.length * timelineSmallGroupRowHeight
-      )
-    );
-  }, [expandedTimelineGroupId, timelineSmallGroupBaseHeight, timelineSmallGroupMaxListHeight, timelineSmallGroupExpandedPadding, timelineSmallGroupRowHeight]);
-  const timelinePxPerMinute = timelineHourHeight / 60;
-
-  const timelineScale = useMemo(() => {
-    const points = [{ minute: timelineStartMinute, y: 0 }];
-    let currentMinute = timelineStartMinute;
-    let currentY = 0;
-
-    const pushPoint = (minute, y) => {
-      const last = points[points.length - 1];
-
-      if (last && last.minute === minute) {
-        last.y = Math.max(last.y, y);
-        return;
-      }
-
-      points.push({ minute, y });
-    };
-
-    const isSmallTask = (task) =>
-      (task.duration_min || 0) <= timelineSmallTaskMinutes;
-
-    for (let index = 0; index < tasksWithComputedTime.length; index += 1) {
-      const task = tasksWithComputedTime[index];
-      const start = task.timeline_start_min;
-
-      if (isSmallTask(task)) {
-        const run = [task];
-        let cursor = index + 1;
-
-        while (
-          cursor < tasksWithComputedTime.length &&
-          isSmallTask(tasksWithComputedTime[cursor])
-        ) {
-          run.push(tasksWithComputedTime[cursor]);
-          cursor += 1;
-        }
-
-        if (run.length >= timelineStandaloneSmallGroupSize) {
-          const groupEnd = Math.max(
-            run[run.length - 1].timeline_end_min,
-            start + 1
-          );
-
-          if (start > currentMinute) {
-            currentY += (start - currentMinute) * timelinePxPerMinute;
-            currentMinute = start;
-            pushPoint(currentMinute, currentY);
-          }
-
-          currentY += getSmallGroupHeight(run);
-          currentMinute = groupEnd;
-          pushPoint(currentMinute, currentY);
-          index = cursor - 1;
-          continue;
-        }
-      }
-
-      const end = Math.max(task.timeline_end_min, start + 1);
-
-      if (start > currentMinute) {
-        currentY += (start - currentMinute) * timelinePxPerMinute;
-        currentMinute = start;
-        pushPoint(currentMinute, currentY);
-      }
-
-      const naturalHeight = (end - start) * timelinePxPerMinute;
-      const visualHeight = Math.max(naturalHeight, timelineMinTaskHeight);
-      currentY += visualHeight;
-      currentMinute = end;
-      pushPoint(currentMinute, currentY);
-    }
-
-    if (timelineEndMinute > currentMinute) {
-      currentY += (timelineEndMinute - currentMinute) * timelinePxPerMinute;
-      currentMinute = timelineEndMinute;
-      pushPoint(currentMinute, currentY);
-    }
-
-    return {
-      points,
-      height: Math.max(timelineHourHeight, currentY),
-    };
-  }, [
-    getSmallGroupHeight,
-    tasksWithComputedTime,
-    timelineStartMinute,
-    timelineEndMinute,
-    timelinePxPerMinute,
-    timelineMinTaskHeight,
-    timelineHourHeight,
-    timelineSmallTaskMinutes,
-    timelineStandaloneSmallGroupSize,
-  ]);
-
-  const timelineHeight = timelineScale.height;
-  const minuteToTimelineY = React.useCallback((minute) => {
-    const points = timelineScale.points;
-
-    if (minute <= points[0].minute) return points[0].y;
-
-    for (let index = 1; index < points.length; index += 1) {
-      const prev = points[index - 1];
-      const next = points[index];
-
-      if (minute <= next.minute) {
-        const duration = Math.max(1, next.minute - prev.minute);
-        const progress = (minute - prev.minute) / duration;
-        return prev.y + (next.y - prev.y) * progress;
-      }
-    }
-
-    return points[points.length - 1].y;
-  }, [timelineScale]);
-
-  // Линия «сейчас» на таймлайне: только для сегодняшнего дня и только когда
-  // текущее время попадает в диапазон таймлайна.
-  const timelineNowMarker = (() => {
-    if (isTemplateMode) return null;
-    const realDayOffset = calendarDayDiff(selectedDate, currentTime);
-    const nowMinute =
-      realDayOffset * 1440 + currentTime.getHours() * 60 + currentTime.getMinutes();
-    if (nowMinute < timelineStartMinute || nowMinute > timelineEndMinute) {
-      return null;
-    }
-
-    const top = Math.min(timelineHeight, Math.max(0, minuteToTimelineY(nowMinute)));
-    return {
-      top,
-      label: currentTime.toLocaleTimeString("ru-RU", {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-    };
-  })();
-
-  const timelineTaskLayouts = useMemo(() => {
-    const result = [];
-    const pendingBefore = new Map();
-
-    const isSmallTask = (task) =>
-      (task.duration_min || 0) <= timelineSmallTaskMinutes;
-
-    const makeSmallGroup = (run) => ({
-      type: "attached-group",
-      id: getSmallGroupId(run),
-      tasks: run,
-      title: "Небольшие задачи",
-      computed_start_time: run[0].computed_start_time,
-      computed_end_time: run[run.length - 1].computed_end_time,
-      timeline_start_min: run[0].timeline_start_min,
-      timeline_end_min: run[run.length - 1].timeline_end_min,
-    });
-
-    const getStart = (item) => item.timeline_start_min;
-    const getEnd = (item) => item.timeline_end_min;
-
-    const buildTaskLayout = (task, before = [], after = []) => {
-      const start = Math.min(
-        task.timeline_start_min,
-        ...before.map(getStart),
-        ...after.map(getStart)
-      );
-      const end = Math.max(
-        task.timeline_end_min,
-        ...before.map(getEnd),
-        ...after.map(getEnd)
-      );
-      const naturalHeight = minuteToTimelineY(end) - minuteToTimelineY(start);
-
-      return {
-        type: "task",
-        task,
-        before,
-        after,
-        top: minuteToTimelineY(start),
-        height: Math.max(
-          naturalHeight,
-          timelineMinTaskHeight + (before.length + after.length) * 24
-        ),
-      };
-    };
-
-    for (let index = 0; index < tasksWithComputedTime.length; index += 1) {
-      const task = tasksWithComputedTime[index];
-
-      if (!isSmallTask(task)) {
-        result.push(buildTaskLayout(task, pendingBefore.get(task.id) || []));
-        pendingBefore.delete(task.id);
-        continue;
-      }
-
-      const run = [task];
-      let cursor = index + 1;
-
-      while (
-        cursor < tasksWithComputedTime.length &&
-        isSmallTask(tasksWithComputedTime[cursor])
-      ) {
-        run.push(tasksWithComputedTime[cursor]);
-        cursor += 1;
-      }
-
-      const nextTask = tasksWithComputedTime[cursor];
-      const previousLayout = result[result.length - 1];
-
-      if (run.length === 1) {
-        const gapToNext = nextTask
-          ? nextTask.timeline_start_min - task.timeline_end_min
-          : Infinity;
-        if (nextTask && !isSmallTask(nextTask) && gapToNext <= timelineMaxAttachGapMin) {
-          pendingBefore.set(nextTask.id, [
-            ...(pendingBefore.get(nextTask.id) || []),
-            task,
-          ]);
-        } else if (previousLayout?.type === "task") {
-          previousLayout.after.push(task);
-          const end = Math.max(
-            previousLayout.task.timeline_end_min,
-            ...previousLayout.before.map(getEnd),
-            ...previousLayout.after.map(getEnd)
-          );
-          const start = Math.min(
-            previousLayout.task.timeline_start_min,
-            ...previousLayout.before.map(getStart),
-            ...previousLayout.after.map(getStart)
-          );
-          previousLayout.height = Math.max(
-            minuteToTimelineY(end) - minuteToTimelineY(start),
-            timelineMinTaskHeight +
-              (previousLayout.before.length + previousLayout.after.length) * 24
-          );
-        } else {
-          result.push(buildTaskLayout(task));
-        }
-      } else {
-        const group = makeSmallGroup(run);
-
-        if (run.length >= timelineStandaloneSmallGroupSize) {
-          result.push({
-            type: "group",
-            id: group.id,
-            tasks: run,
-            top: minuteToTimelineY(group.timeline_start_min),
-            height: getSmallGroupHeight(run),
-            startTime: group.computed_start_time,
-            endTime: group.computed_end_time,
-          });
-        } else if (nextTask && !isSmallTask(nextTask) &&
-          nextTask.timeline_start_min - group.timeline_end_min <= timelineMaxAttachGapMin) {
-          pendingBefore.set(nextTask.id, [
-            ...(pendingBefore.get(nextTask.id) || []),
-            group,
-          ]);
-        } else if (previousLayout?.type === "task") {
-          previousLayout.after.push(group);
-          const end = Math.max(
-            previousLayout.task.timeline_end_min,
-            ...previousLayout.before.map(getEnd),
-            ...previousLayout.after.map(getEnd)
-          );
-          const start = Math.min(
-            previousLayout.task.timeline_start_min,
-            ...previousLayout.before.map(getStart),
-            ...previousLayout.after.map(getStart)
-          );
-          previousLayout.height = Math.max(
-            minuteToTimelineY(end) - minuteToTimelineY(start),
-            timelineMinTaskHeight +
-              (previousLayout.before.length + previousLayout.after.length) * 24
-          );
-        } else {
-          result.push({
-            type: "group",
-            id: group.id,
-            tasks: run,
-            top: minuteToTimelineY(group.timeline_start_min),
-            height: getSmallGroupHeight(run),
-            startTime: group.computed_start_time,
-            endTime: group.computed_end_time,
-          });
-        }
-      }
-
-      index = cursor - 1;
-    }
-
-    return result;
-  }, [tasksWithComputedTime, minuteToTimelineY, getSmallGroupHeight]);
-
-  const buildTemplateFromTasks = () =>
-    tasksWithComputedTime.map((t) => ({
-      title: t.title,
-      start_time: t.start_time ? t.start_time.slice(0, 5) : null,
-      start_day_offset: Number(t.start_day_offset) || 0,
-      duration_min: t.duration_min,
-      priority: t.priority,
-      category: t.category,
-      subtasks: t.subtasks || [],
-    }));
+  const timelineEndMinute = timelineHours.at(-1) || timelineStartMinute + 60;
+  const timelineDayBoundaries = getDayBoundaries(timelineStartMinute, timelineEndMinute);
+  const timelineScale = useMemo(
+    () => buildTimelineScale(tasksWithComputedTime, {
+      startMinute: timelineStartMinute,
+      endMinute: timelineEndMinute,
+      expandedGroupId: expandedTimelineGroupId,
+    }),
+    [tasksWithComputedTime, timelineStartMinute, timelineEndMinute, expandedTimelineGroupId]
+  );
+  const timelineTaskLayouts = useMemo(
+    () => buildTimelineItems(tasksWithComputedTime, timelineScale, expandedTimelineGroupId),
+    [tasksWithComputedTime, timelineScale, expandedTimelineGroupId]
+  );
+  const timelineNowMarker = isTemplateMode
+    ? null
+    : getNowMarker(currentTime, selectedDate, timelineScale, {
+        startMinute: timelineStartMinute,
+        endMinute: timelineEndMinute,
+      });
 
   const reloadCategories = async () => {
     try {
@@ -1316,37 +811,16 @@ const overdueImportCandidates = useMemo(
   const onDragOver = (e, targetId) => {
     e.preventDefault();
     const currentTasks = dragOrderRef.current || tasks;
-    const movingIdSet = new Set(draggedTaskIdsRef.current);
-    const targetIndex = currentTasks.findIndex((task) => task.id === targetId);
-    const movingIndexes = currentTasks
-      .map((task, index) => (movingIdSet.has(task.id) ? index : -1))
-      .filter((index) => index !== -1);
-
-    if (targetIndex === -1 || movingIdSet.has(targetId) || movingIndexes.length === 0) {
+    const position = getDropPosition({
+      tasks: currentTasks,
+      movingIds: draggedTaskIdsRef.current,
+      targetId,
+      targetRect: e.currentTarget.getBoundingClientRect(),
+      pointerY: e.clientY,
+    });
+    if (!position) {
       cancelDragHoverTimer();
       return;
-    }
-
-    const rect = e.currentTarget.getBoundingClientRect();
-    const midY = rect.top + rect.height / 2;
-    const firstMovingIndex = Math.min(...movingIndexes);
-    const lastMovingIndex = Math.max(...movingIndexes);
-    let position;
-
-    if (targetIndex < firstMovingIndex) {
-      if (e.clientY > midY) {
-        cancelDragHoverTimer();
-        return;
-      }
-      position = "before";
-    } else if (targetIndex > lastMovingIndex) {
-      if (e.clientY < midY) {
-        cancelDragHoverTimer();
-        return;
-      }
-      position = "after";
-    } else {
-      position = e.clientY < midY ? "before" : "after";
     }
 
     const hoverKey = `${targetId}:${position}`;
@@ -1385,9 +859,8 @@ const overdueImportCandidates = useMemo(
       // Группа остаётся цельным блоком: это важнее автоматической пересортировки.
       const hasFixed = draggedCount === 1 && finalTasks.some((task) => task.start_time);
       if (hasFixed) {
-        const sorted = sortTasksByTime(finalTasks);
-        const changed = sorted.some((task, index) => task.id !== finalTasks[index].id);
-        if (changed) {
+        const sorted = sortTasksByTime(finalTasks, dayStartTime);
+        if (!hasSameOrder(sorted, finalTasks)) {
           await persistReorder(sorted.map((task) => task.id));
           if (isSameView()) {
             setTasks(sorted.map((task, index) => ({ ...task, order_index: index })));
@@ -1507,30 +980,17 @@ const overdueImportCandidates = useMemo(
 
     const targetId = Number(taskEl.dataset.taskId);
     const currentTasks = dragOrderRef.current || tasks;
-    const targetIndex = currentTasks.findIndex((task) => task.id === targetId);
-    const movingIdSet = new Set(draggedTaskIdsRef.current);
-    const movingIndexes = currentTasks
-      .map((task, index) => (movingIdSet.has(task.id) ? index : -1))
-      .filter((index) => index !== -1);
-    if (Number.isNaN(targetId) || targetIndex === -1 || movingIdSet.has(targetId)) {
+    const position = getDropPosition({
+      tasks: currentTasks,
+      movingIds: draggedTaskIdsRef.current,
+      targetId,
+      targetRect: taskEl.getBoundingClientRect(),
+      pointerY: touch.clientY,
+    });
+    if (position === null) return;
+    if (position === undefined) {
       cancelDragHoverTimer();
       return;
-    }
-
-    const rect = taskEl.getBoundingClientRect();
-    const midY = rect.top + rect.height / 2;
-    const firstMovingIndex = Math.min(...movingIndexes);
-    const lastMovingIndex = Math.max(...movingIndexes);
-    let position;
-
-    if (targetIndex < firstMovingIndex) {
-      if (touch.clientY > midY) return;
-      position = "before";
-    } else if (targetIndex > lastMovingIndex) {
-      if (touch.clientY < midY) return;
-      position = "after";
-    } else {
-      position = touch.clientY < midY ? "before" : "after";
     }
 
     const hoverKey = `${targetId}:${position}`;
@@ -1562,18 +1022,7 @@ const overdueImportCandidates = useMemo(
     setHoveredTaskId(null);
     setHoverInsertSide(null);
 
-    setForm({
-      title: "",
-      duration: "",
-      priority: "medium",
-      category: categories.home ? "home" : Object.keys(categories)[0] || "",
-      subtasks: [],
-      start_time: "",
-      start_day_offset: 0,
-      end_time: "",
-      remind: false,
-      remind_lead: defaultRemindLead,
-    });
+    setForm(createEmptyForm(categories, defaultRemindLead));
     setTimeMode("duration");
 
     setNewSubtaskTitle("");
@@ -1587,28 +1036,8 @@ const overdueImportCandidates = useMemo(
     setHoveredTaskId(null);
     setHoverInsertSide(null);
 
-    const hasRange = !!task.start_time;
-    const startSliced = hasRange ? task.start_time.slice(0, 5) : "";
-    const endTime = hasRange && task.duration_min
-      ? splitExtendedTime(addMinutesToTime(startSliced, task.duration_min)).clock
-      : "";
-
-    setForm({
-      title: task.title || "",
-      duration: hasRange ? "" : minutesToDurationString(task.duration_min),
-      priority: task.priority || "medium",
-      category:
-        task.category ||
-        (categories.home ? "home" : Object.keys(categories)[0] || ""),
-      subtasks: task.subtasks || [],
-      start_time: startSliced,
-      start_day_offset: Number(task.start_day_offset) || 0,
-      end_time: endTime,
-      remind: task.remind_lead_min != null,
-      remind_lead:
-        task.remind_lead_min != null ? task.remind_lead_min : defaultRemindLead,
-    });
-    setTimeMode(hasRange ? "range" : "duration");
+    setForm(taskToForm(task, categories, defaultRemindLead));
+    setTimeMode(task.start_time ? "range" : "duration");
 
     setNewSubtaskTitle("");
     setEditingTaskId(task.id);
@@ -1674,34 +1103,6 @@ const overdueImportCandidates = useMemo(
     if (name === "start_time" || name === "end_time") setFormError(null);
   };
 
-  const sortTasksByTime = (taskList) => {
-    let offset = 0;
-    const dayStartMinutes = timeStringToMinutes(dayStartTime);
-
-    const withMin = taskList.map((t, i) => {
-      if (t.start_time) {
-        offset =
-          clockAndDayOffsetToMinutes(
-            t.start_time.slice(0, 5),
-            t.start_day_offset
-          ) - dayStartMinutes;
-      }
-      const startMin = dayStartMinutes + offset;
-      offset += t.duration_min || 0;
-      return { task: t, startMin, idx: i };
-    });
-
-    return [...withMin]
-      .sort((a, b) => {
-        if (a.startMin !== b.startMin) return a.startMin - b.startMin;
-        const aFixed = a.task.start_time ? 0 : 1;
-        const bFixed = b.task.start_time ? 0 : 1;
-        if (aFixed !== bFixed) return aFixed - bFixed;
-        return a.idx - b.idx;
-      })
-      .map(({ task }) => task);
-  };
-
   const doCreateOrUpdate = async (body, shift) => {
     if (isSaving) return;
     setIsSaving(true);
@@ -1740,9 +1141,8 @@ const overdueImportCandidates = useMemo(
       }
 
       if (body.start_time) {
-        const sorted = sortTasksByTime(newTasks);
-        const changed = sorted.some((t, i) => t.id !== newTasks[i].id);
-        if (changed) {
+        const sorted = sortTasksByTime(newTasks, dayStartTime);
+        if (!hasSameOrder(sorted, newTasks)) {
           await persistReorder(sorted.map((t) => t.id));
           newTasks = sorted;
         }
@@ -1776,58 +1176,28 @@ const overdueImportCandidates = useMemo(
 
   const handleForceSubmit = () => {
     if (!conflictState) return;
-    const { body, conflictTask, newFixedStart, newFixedStartDayOffset } = conflictState;
+    const { body, shift } = conflictState;
     setConflictState(null);
-    doCreateOrUpdate(body, {
-      task: conflictTask,
-      start: newFixedStart,
-      dayOffset: newFixedStartDayOffset,
-    });
+    doCreateOrUpdate(body, shift);
   };
 
   // Применение шаблона. Если расписание (с учётом начала дня и уже
   // существующих задач) выходит за полночь — сначала предупреждаем и спрашиваем.
   const applyTemplateWithCheck = async (tpl, force = false) => {
     if (isSaving) return;
-    const dayStartMin = timeStringToMinutes(dayStartTime);
-    const tplDuration = (tpl.tasks || []).reduce(
-      (sum, t) => sum + (t.duration_min || 0),
-      0
-    );
-    const existingDuration = tasks.reduce(
-      (sum, t) => sum + (t.duration_min || 0),
-      0
-    );
-
-    // Бэк жёстко запрещает, когда суммарная длительность задач > 24ч —
-    // такое в сутки не влезает в принципе. Показываем запрет сразу, без
-    // бессмысленного «Применить».
-    if (existingDuration + tplDuration > 48 * 60) {
-      setApplyTemplateError(
-        "Суммарная длительность задач превышает 48 часов — шаблон не помещается в план."
-      );
+    const { end, error } = projectTemplate(tpl, tasksWithComputedTime, dayStartTime);
+    if (error) {
+      setApplyTemplateError(error);
       setTemplateOverflowConfirm(null);
       return;
     }
 
-    // По длительности влезает, но из-за позднего начала дня расписание
-    // заходит за полночь — это бэк разрешает, поэтому спрашиваем подтверждение.
-    const currentEndMin = tasksWithComputedTime.reduce(
-      (max, t) => Math.max(max, t.timeline_end_min || dayStartMin),
-      dayStartMin
-    );
-    const projectedEndMin = currentEndMin + tplDuration;
-
-    if (projectedEndMin > dayStartMin + 48 * 60) {
-      setApplyTemplateError("План не может продолжаться более 48 часов от начала дня.");
-      setTemplateOverflowConfirm(null);
-      return;
-    }
-
-    if (!force && projectedEndMin > 1440) {
+    // По длительности влезает, но расписание заходит за полночь — это бэк
+    // разрешает, поэтому спрашиваем подтверждение.
+    if (!force && end > DAY_MINUTES) {
       setTemplateOverflowConfirm({
         tpl,
-        endTime: formatPlanTime(projectedEndMin),
+        endTime: formatPlanTime(end),
       });
       return;
     }
@@ -1863,41 +1233,15 @@ const overdueImportCandidates = useMemo(
     if (isSaving) return;
     if (!form.title.trim()) return;
 
-    let durationMin;
-    let startTime;
-    let startDayOffset = 0;
-
-    if (timeMode === "duration") {
-      durationMin = durationStringToMinutes(form.duration);
-      if (form.duration && durationMin === null) {
-        setFormError("Введите длительность в формате ЧЧ:ММ, например 01:30");
-        return;
-      }
-      startTime = "";
-    } else {
-      if (!form.start_time || !form.end_time) {
-        setFormError("Укажите время начала и конца");
-        return;
-      }
-      const startMin = clockAndDayOffsetToMinutes(
-        form.start_time,
-        form.start_day_offset
-      );
-      let endMin =
-        (Number(form.start_day_offset) || 0) * 1440 +
-        timeStringToMinutes(form.end_time);
-      if (endMin <= startMin) endMin += 1440;
-      durationMin = endMin - startMin;
-      startTime = form.start_time;
-      startDayOffset = Number(form.start_day_offset) || 0;
+    const { error, startTime, startDayOffset, durationMin } = readFormTime(form, timeMode);
+    if (error) {
+      setFormError(error);
+      return;
     }
 
     if (durationMin) {
-      const currentTotal = tasks.reduce(
-        (sum, t) => sum + (editingTaskId !== null && t.id === editingTaskId ? 0 : t.duration_min || 0),
-        0
-      );
-      if (currentTotal + durationMin > 48 * 60) {
+      const otherTasks = tasks.filter((t) => t.id !== editingTaskId);
+      if (totalDuration(otherTasks) + durationMin > PLAN_LIMIT_MINUTES) {
         setFormError("План не может продолжаться более 48 часов.");
         return;
       }
@@ -1929,86 +1273,48 @@ const overdueImportCandidates = useMemo(
     // Без фиксированного времени (режим «Длительность») серверу нужен
     // якорь — текущее вычисленное время начала этой задачи в плане.
     if (form.remind && !startTime) {
-      let anchorTime;
-      if (editingTaskId !== null) {
-        const current = tasksWithComputedTime.find((t) => t.id === editingTaskId);
-        anchorTime = current ? current.computed_start_time : dayStartTime;
-      } else if (insertBeforeId != null) {
-        const insertIdx = tasksWithComputedTime.findIndex((t) => t.id === insertBeforeId);
-        anchorTime =
-          insertIdx <= 0
-            ? dayStartTime
-            : tasksWithComputedTime[insertIdx - 1].computed_end_time;
-      } else {
-        const last = tasksWithComputedTime[tasksWithComputedTime.length - 1];
-        anchorTime = last ? last.computed_end_time : dayStartTime;
-      }
-      const normalizedAnchor = splitExtendedTime(anchorTime);
+      const normalizedAnchor = splitExtendedMinutes(
+        getFloatingStart({
+          plannedTasks: tasksWithComputedTime,
+          dayStartTime,
+          editingTaskId,
+          insertBeforeId,
+        })
+      );
       body.remind_anchor_time = normalizedAnchor.clock;
       body.remind_anchor_day_offset = normalizedAnchor.dayOffset;
     }
 
     if (startTime) {
-      const newStart = clockAndDayOffsetToMinutes(startTime, startDayOffset);
-      const newEnd = newStart + (durationMin || 0);
-
-      for (const t of tasksWithComputedTime) {
-        if (!t.start_time) continue;
-        if (editingTaskId !== null && t.id === editingTaskId) continue;
-
-        const existStart = clockAndDayOffsetToMinutes(
-          t.start_time,
-          t.start_day_offset
+      const start = clockAndDayOffsetToMinutes(startTime, startDayOffset);
+      const overlapping = findOverlappingFixedTask(tasksWithComputedTime, {
+        start,
+        durationMin,
+        exceptId: editingTaskId,
+      });
+      if (overlapping) {
+        setFormError(
+          `Нельзя создать задачу с временем начала ${formatPlanTime(start)} — в это время уже есть задача «${overlapping.title}»`
         );
-        const existEnd = existStart + (t.duration_min || 0);
-        const overlaps = newStart === existStart || (newStart < existEnd && existStart < newEnd);
-
-
-        if (overlaps) {
-          setFormError(
-            `Нельзя создать задачу с временем начала ${formatPlanTime(newStart)} — в это время уже есть задача «${t.title}»`
-          );
-          return;
-        }
+        return;
       }
     }
 
     if (editingTaskId === null && durationMin && insertBeforeId !== null) {
-      const insertIdx = tasksWithComputedTime.findIndex((t) => t.id === insertBeforeId);
-      if (insertIdx !== -1) {
-        const taskBStartStr =
-          insertIdx === 0
-            ? dayStartTime
-            : tasksWithComputedTime[insertIdx - 1].computed_end_time;
-        const taskBEndMin = timeStringToMinutes(taskBStartStr) + durationMin;
-
-        for (let j = insertIdx; j < tasksWithComputedTime.length; j++) {
-          const ct = tasksWithComputedTime[j];
-          if (ct.start_time) {
-            const fixedMin = clockAndDayOffsetToMinutes(
-              ct.start_time,
-              ct.start_day_offset
-            );
-            if (taskBEndMin > fixedMin) {
-              const shiftedStart = splitExtendedMinutes(taskBEndMin);
-              if (shiftedStart.dayOffset > 1) {
-                setFormError(
-                  "Зафиксированную задачу нельзя автоматически сдвинуть дальше следующего дня."
-                );
-                return;
-              }
-              setIsModalOpen(false);
-              setConflictState({
-                body,
-                conflictTask: ct,
-                newFixedStart: shiftedStart.clock,
-                newFixedStartDayOffset: shiftedStart.dayOffset,
-              });
-              return;
-            }
-            break;
-          }
-        }
+      const shift = findShiftForInsert({
+        plannedTasks: tasksWithComputedTime,
+        dayStartTime,
+        insertBeforeId,
+        durationMin,
+      });
+      if (shift?.dayOffset > 1) {
+        setFormError("Зафиксированную задачу нельзя автоматически сдвинуть дальше следующего дня.");
+        return;
+      }
+      if (shift) {
+        setIsModalOpen(false);
+        setConflictState({ body, shift });
+        return;
       }
     }
 
@@ -2718,7 +2024,7 @@ const overdueImportCandidates = useMemo(
             <div
               className="day-timeline-board"
               style={{
-                "--timeline-height": `${timelineHeight}px`,
+                "--timeline-height": `${timelineScale.height}px`,
               }}
             >
               <div className="day-timeline-hours">
@@ -2726,7 +2032,7 @@ const overdueImportCandidates = useMemo(
                   <div
                     key={minute}
                     className="day-timeline-hour-label"
-                    style={{ top: `${minuteToTimelineY(minute)}px` }}
+                    style={{ top: `${minuteToY(timelineScale, minute)}px` }}
                   >
                     {splitExtendedMinutes(minute).clock}
                   </div>
@@ -2750,7 +2056,7 @@ const overdueImportCandidates = useMemo(
                   <div
                     key={minute}
                     className="day-timeline-grid-line"
-                    style={{ top: `${minuteToTimelineY(minute)}px` }}
+                    style={{ top: `${minuteToY(timelineScale, minute)}px` }}
                   />
                 ))}
 
@@ -2758,7 +2064,7 @@ const overdueImportCandidates = useMemo(
                   <div
                     key={`day-boundary-${minute}`}
                     className="day-timeline-midnight"
-                    style={{ top: `${minuteToTimelineY(minute)}px` }}
+                    style={{ top: `${minuteToY(timelineScale, minute)}px` }}
                   >
                     <span>{formatTimelineBoundary(selectedDate, dayOffset)}</span>
                   </div>
@@ -2783,14 +2089,7 @@ const overdueImportCandidates = useMemo(
                         style={{
                           top: `${Math.max(0, item.top)}px`,
                           height: `${item.height}px`,
-                          background: isDarkTheme()
-                            ? `color-mix(in srgb, ${color} 6%, var(--surface-secondary))`
-                            : `linear-gradient(90deg, ${hexToRgba(color, 0.18)} 0%, ${hexToRgba(color, 0.08)} 100%)`,
-                          ...(isDarkTheme() && {
-                            borderTopColor: "var(--line)",
-                            borderRightColor: "var(--line)",
-                            borderBottomColor: "var(--line)",
-                          }),
+                          ...getBlockSurface(color, { darkPercent: 6, lightFrom: 0.18, lightTo: 0.08 }),
                           borderLeftColor: color,
                         }}
                       >
@@ -2861,14 +2160,12 @@ const overdueImportCandidates = useMemo(
                       style={{
                         top: `${Math.max(0, top)}px`,
                         height: `${height}px`,
-                        background: isDarkTheme()
-                          ? `color-mix(in srgb, ${bgColor} ${isDone ? 4 : 6}%, var(--surface-secondary))`
-                          : `linear-gradient(90deg, ${hexToRgba(bgColor, isDone ? 0.14 : 0.2)} 0%, ${hexToRgba(bgColor, isDone ? 0.07 : 0.1)} 100%)`,
-                        ...(isDarkTheme() && {
-                          borderTopColor: "var(--line)",
-                          borderRightColor: "var(--line)",
-                          borderBottomColor: "var(--line)",
-                        }),
+                        ...getBlockSurface(
+                          bgColor,
+                          isDone
+                            ? { darkPercent: 4, lightFrom: 0.14, lightTo: 0.07 }
+                            : { darkPercent: 6, lightFrom: 0.2, lightTo: 0.1 }
+                        ),
                         borderLeftColor: isDone ? "#aaaaaa" : color,
                         cursor: "pointer",
                       }}
@@ -3242,21 +2539,18 @@ const overdueImportCandidates = useMemo(
           <ModalDialog aria-labelledby="day-conflict-title" className="task-modal">
             <h3 id="day-conflict-title">Конфликт времени</h3>
             <p className="conflict-modal-text">
-              Задача <strong>«{conflictState.conflictTask.title}»</strong> зафиксирована на{" "}
+              Задача <strong>«{conflictState.shift.task.title}»</strong> зафиксирована на{" "}
               <strong>
                 {formatPlanTime(
-                  clockAndDayOffsetToMinutes(
-                    conflictState.conflictTask.start_time,
-                    conflictState.conflictTask.start_day_offset
-                  )
+                  fixedStartMinutes(conflictState.shift.task)
                 )}
               </strong>. Новая задача займёт это
               время, и начало зафиксированной задачи сдвинется на{" "}
               <strong>
                 {formatPlanTime(
                   clockAndDayOffsetToMinutes(
-                    conflictState.newFixedStart,
-                    conflictState.newFixedStartDayOffset
+                    conflictState.shift.start,
+                    conflictState.shift.dayOffset
                   )
                 )}
               </strong>.
@@ -3334,7 +2628,7 @@ const overdueImportCandidates = useMemo(
                     await createDayTemplate({
                       name: templateName,
                       color: templateColor,
-                      tasks: buildTemplateFromTasks(),
+                      tasks: dayTasksToTemplate(tasks),
                     });
                     setIsSaveTemplateOpen(false);
                     setTemplateName("");
