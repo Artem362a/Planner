@@ -45,3 +45,12 @@ it("does not save when the value did not change", async () => {
   await act(async () => { input.focus(); input.blur(); });
   expect(onSave).not.toHaveBeenCalled();
 });
+
+it("shows a readable message when the server is unreachable", async () => {
+  const onSave = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+  await act(async () => root.render(<VolumeLogControl volume={volume} onSave={onSave} />));
+  const input = container.querySelector('[aria-label="Сделано сегодня"]');
+  await act(async () => { input.focus(); typeInto(input, "20"); });
+  await act(async () => input.blur());
+  expect(container.querySelector('[role="alert"]').textContent).toBe("Не сохранилось");
+});

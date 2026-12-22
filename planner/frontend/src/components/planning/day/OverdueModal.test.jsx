@@ -51,3 +51,37 @@ it("does not claim everything is sorted out when loading failed", async () => {
   expect(container.textContent).toContain("Старая");
   expect(alertText()).toBe("");
 });
+
+it("keeps a task and says why when ignoring or moving it fails", async () => {
+  api.fetchOverdueTasks.mockResolvedValue([overdue(1, "Старая")]);
+  api.dismissOverdueTask.mockRejectedValue(new Error("Failed to fetch"));
+  api.rescheduleTask.mockRejectedValue(new Error("Failed to fetch"));
+  await render();
+  await click(button("Игнорировать"));
+  expect(alertText()).toContain("Не удалось скрыть задачу");
+  await click(button("Перенести"));
+  await click(button("+1 день"));
+  expect(alertText()).toContain("Не удалось перенести задачу");
+  expect(container.textContent).toContain("Старая");
+});
+
+it("removes only the ignored tasks when ignoring all fails halfway", async () => {
+  api.fetchOverdueTasks.mockResolvedValue([overdue(1, "Первая"), overdue(2, "Вторая")]);
+  api.dismissOverdueTask.mockImplementation(async (id) => {
+    if (id === 2) throw new Error("Failed to fetch");
+  });
+  await render();
+  await click(button("Игнорировать все"));
+  expect(container.textContent).not.toContain("Первая");
+  expect(container.textContent).toContain("Вторая");
+  expect(alertText()).toContain("Не удалось скрыть");
+});
+
+it("keeps today's tasks when moving them to tomorrow fails", async () => {
+  api.fetchDayTasks.mockResolvedValue([overdue(1, "Первая"), overdue(2, "Вторая")]);
+  api.carryOverUnfinished.mockRejectedValue(new Error("Failed to fetch"));
+  await render();
+  await click(button("Все на завтра"));
+  expect(container.textContent).toContain("Первая");
+  expect(alertText()).toContain("Не удалось перенести задачи");
+});

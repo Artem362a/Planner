@@ -38,6 +38,7 @@ import { moveTaskGroup } from "../../../utils/dayTaskDrag";
 import DayGoalsPanel from "../../goals/DayGoalsPanel";
 import DailySuccessesButton from "./DailySuccessesButton";
 import DayNotes from "./DayNotes";
+import { errorText } from "../errorText";
 import ErrorNotice from "./ErrorNotice";
 import { useTaskChanges, withSubtaskDone } from "./useTaskChanges";
 
@@ -279,6 +280,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const [editingTemplateName, setEditingTemplateName] = useState("");
   const [editingTemplateColor, setEditingTemplateColor] = useState("#9B7BE8");
   const [applyTemplateError, setApplyTemplateError] = useState("");
+  const [saveTemplateError, setSaveTemplateError] = useState("");
   // Подтверждение, когда применение шаблона уводит расписание за полночь.
   const [templateOverflowConfirm, setTemplateOverflowConfirm] = useState(null);
 
@@ -298,6 +300,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const [weekImportCandidates, setWeekImportCandidates] = useState([]);
   const [selectedImportItems, setSelectedImportItems] = useState([]);
   const [importLoading, setImportLoading] = useState(false);
+  const [importError, setImportError] = useState("");
   const [timelineSubtaskTaskId, setTimelineSubtaskTaskId] = useState(null);
 
   const [conflictState, setConflictState] = useState(null);
@@ -564,6 +567,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     const name = editingTemplateName.trim();
     if (!name) return;
     const isSameView = watchView();
+    setBulkActionError("");
     try {
       const updated = await updateDayTemplate(editingTemplate.id, {
         name,
@@ -578,6 +582,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
       if (isSameView()) exitTemplateEdit();
     } catch (e) {
       console.error(e);
+      setBulkActionError(errorText(e, "Не удалось сохранить шаблон."));
     }
   };
 
@@ -1110,6 +1115,8 @@ const overdueImportCandidates = useMemo(
   const openImportWeekModal = async () => {
     if (isTemplateMode) return; // импорт из недели недоступен при редактировании шаблона
     const isSameView = watchView();
+    setBulkActionError("");
+    setImportError("");
     try {
       setImportLoading(true);
       const items = await fetchWeekImportCandidates(dayString, 2, 7);
@@ -1119,6 +1126,7 @@ const overdueImportCandidates = useMemo(
       setIsImportWeekOpen(true);
     } catch (e) {
       console.error(e);
+      if (isSameView()) setBulkActionError(errorText(e, "Не удалось загрузить задачи недели."));
     } finally {
       setImportLoading(false);
     }
@@ -1150,6 +1158,7 @@ const overdueImportCandidates = useMemo(
   if (selectedItems.length === 0) return;
 
   const isSameView = watchView();
+  setImportError("");
   try {
     const created = await importWeekTasksToDay(
   dayString,
@@ -1167,6 +1176,7 @@ const overdueImportCandidates = useMemo(
     closeImportWeekModal();
   } catch (e) {
     console.error(e);
+    setImportError(errorText(e, "Не удалось импортировать задачи."));
   }
 };
 
@@ -1704,7 +1714,7 @@ const overdueImportCandidates = useMemo(
       console.error(err);
       const message = created
         ? "Задача создана, но порядок или сдвиг задач не сохранился. Сохраните ещё раз."
-        : err?.message || "Не удалось сохранить задачу.";
+        : errorText(err, "Не удалось сохранить задачу.");
       if (created && !isSameView()) {
         closeModal();
         setBulkActionError(message);
@@ -1973,7 +1983,7 @@ const overdueImportCandidates = useMemo(
       return true;
     } catch (err) {
       console.error(err);
-      setBulkActionError("Не удалось сохранить изменения задачи.");
+      setBulkActionError(errorText(err, "Не удалось сохранить изменения задачи."));
       return false;
     }
   };
@@ -2003,12 +2013,14 @@ const overdueImportCandidates = useMemo(
   };
 
   const removeTask = async (task) => {
+    setBulkActionError("");
     try {
       await persistDelete(task.id);
       setTasks((prev) => prev.filter((t) => t.id !== task.id));
       setSelectedTaskIds((prev) => prev.filter((id) => id !== task.id));
     } catch (err) {
       console.error(err);
+      setBulkActionError(errorText(err, "Не удалось удалить задачу."));
     }
   };
 
@@ -2050,10 +2062,15 @@ const overdueImportCandidates = useMemo(
       done: false,
     };
 
-    await saveTaskChange(task.id, (t) => {
+    setInlineTitle(task.id, "");
+    const saved = await saveTaskChange(task.id, (t) => {
       const subtasks = t.subtasks || [];
       return subtasks.some((s) => s.id === newSub.id) ? t : { ...t, subtasks: [...subtasks, newSub] };
     });
+    if (!saved) {
+      // Вернуть текст, если за это время не начали вводить новый.
+      setInlineSubtaskTitles((prev) => (prev[task.id] ? prev : { ...prev, [task.id]: title }));
+    }
   };
 
   const removeSubtaskInline = async (task, subtaskId) => {
@@ -2228,7 +2245,7 @@ const overdueImportCandidates = useMemo(
               type="button"
               className="secondary-btn"
               disabled={isTemplateMode}
-              onClick={() => setIsSaveTemplateOpen(true)}
+              onClick={() => { setSaveTemplateError(""); setIsSaveTemplateOpen(true); }}
             >
               Сохранить как шаблон
             </button>
@@ -2238,12 +2255,14 @@ const overdueImportCandidates = useMemo(
               className="secondary-btn"
               disabled={isTemplateMode}
               onClick={async () => {
+                setBulkActionError("");
                 try {
                   const list = await fetchDayTemplates();
                   setTemplates(list);
                   setIsApplyTemplateOpen(true);
                 } catch (e) {
                   console.error(e);
+                  setBulkActionError(errorText(e, "Не удалось загрузить шаблоны."));
                 }
               }}
             >
@@ -2560,7 +2579,6 @@ const overdueImportCandidates = useMemo(
                                   t,
                                   inlineSubtaskTitles[t.id] || ""
                                 );
-                                setInlineTitle(t.id, "");
                               }
                             }}
                           />
@@ -2573,7 +2591,6 @@ const overdueImportCandidates = useMemo(
                                 t,
                                 inlineSubtaskTitles[t.id] || ""
                               );
-                              setInlineTitle(t.id, "");
                             }}
                           >
                             +
@@ -3148,7 +3165,7 @@ const overdueImportCandidates = useMemo(
               </div>
 
               {formError && (
-                <p className="form-error-banner">{formError}</p>
+                <p className="form-error-banner" role="alert">{formError}</p>
               )}
 
               <div className="task-modal-buttons">
@@ -3249,6 +3266,10 @@ const overdueImportCandidates = useMemo(
               </div>
             </div>
 
+            {saveTemplateError && (
+              <p className="form-error-banner" role="alert">{saveTemplateError}</p>
+            )}
+
             <div className="task-modal-buttons">
               <button
                 type="button"
@@ -3257,6 +3278,7 @@ const overdueImportCandidates = useMemo(
                 onClick={async () => {
                   if (!templateName.trim()) return;
 
+                  setSaveTemplateError("");
                   try {
                     await createDayTemplate({
                       name: templateName,
@@ -3268,6 +3290,7 @@ const overdueImportCandidates = useMemo(
                     setTemplateColor("#9B7BE8");
                   } catch (e) {
                     console.error(e);
+                    setSaveTemplateError(errorText(e, "Не удалось сохранить шаблон."));
                   }
                 }}
               >
@@ -3295,7 +3318,7 @@ const overdueImportCandidates = useMemo(
             <div className="ui-modal-heading"><h3 className="save-template-title">Шаблоны дня</h3>
               <button type="button" className="secondary-btn" onClick={() => { setIsApplyTemplateOpen(false); setEditingTemplateId(null); setApplyTemplateError(""); }}>Закрыть</button></div>
             {applyTemplateError && (
-              <p className="form-error-banner">{applyTemplateError}</p>
+              <p className="form-error-banner" role="alert">{applyTemplateError}</p>
             )}
 
             <ul className="templates-list">
@@ -3337,6 +3360,7 @@ const overdueImportCandidates = useMemo(
                         );
                         if (!ok) return;
 
+                        setApplyTemplateError("");
                         try {
                           await deleteDayTemplate(tpl.id);
                           setTemplates((prev) =>
@@ -3344,6 +3368,7 @@ const overdueImportCandidates = useMemo(
                           );
                         } catch (e) {
                           console.error(e);
+                          setApplyTemplateError(errorText(e, "Не удалось удалить шаблон."));
                         }
                       }}
                     >
@@ -3513,6 +3538,10 @@ const overdueImportCandidates = useMemo(
                   </>
                 )}
               </div>
+            )}
+
+            {importError && (
+              <p className="form-error-banner" role="alert">{importError}</p>
             )}
 
             <div className="task-modal-buttons">

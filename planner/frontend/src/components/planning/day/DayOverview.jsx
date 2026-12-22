@@ -6,6 +6,7 @@ import {
   updateDayTask,
 } from "../../../api/tasks";
 import { CategoryIcon, DisclosureIcon } from "../../icons";
+import { errorText } from "../errorText";
 import ErrorNotice from "./ErrorNotice";
 import { useTaskChanges, withSubtaskDone } from "./useTaskChanges";
 import {
@@ -419,7 +420,7 @@ function ImportantToday({ selectedDay }) {
       await changeTask(taskId, apply, (row) => updateDayTask(dayString, taskId, row));
     } catch (error) {
       console.error(error);
-      setActionError("Не удалось сохранить изменения задачи.");
+      setActionError(errorText(error, "Не удалось сохранить изменения задачи."));
     }
   };
 

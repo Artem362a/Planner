@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { volumePercent } from "../../utils/volume";
+import { errorText } from "./errorText";
 
 function formatAmount(value) {
   return new Intl.NumberFormat("ru-RU").format(Number(value) || 0);
@@ -55,7 +56,7 @@ export function VolumeLogControl({ volume, disabled = false, onSave }) {
       setSaving(true);
       await onSave(next);
     } catch (err) {
-      setError(err?.message || "Не сохранилось");
+      setError(errorText(err, "Не сохранилось"));
       setDraft(String(volume.done_today || ""));
     } finally {
       setSaving(false);

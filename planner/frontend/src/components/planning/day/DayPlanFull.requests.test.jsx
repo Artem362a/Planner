@@ -342,3 +342,89 @@ it.each(["Таймлайн", "Список"])("does not call a day empty while i
   await act(async () => loading.resolve([]));
   expect(container.textContent).toContain("Пока нет задач");
 });
+
+it.each([
+  ["completing", "updateDayTask", '[aria-label="Выполнить задачу: Работа"]'],
+  ["deleting", "deleteDayTask", ".day-task-delete"],
+])("reports a failure of %s a task", async (_name, request, selector) => {
+  api.fetchDayTasks.mockResolvedValue([task(1, "Работа")]);
+  api[request].mockRejectedValue(new Error("Failed to fetch"));
+  await openList();
+  await click(container.querySelector(selector));
+  expect(alertText()).toContain("Не удалось");
+  expect(container.textContent).toContain("Работа");
+  expect(container.querySelector('[aria-label="Выполнить задачу: Работа"]').checked).toBe(false);
+});
+
+it("shows the reason given by the server", async () => {
+  api.fetchDayTasks.mockResolvedValue([task(1, "Работа")]);
+  api.updateDayTask.mockRejectedValue(new Error("План не может продолжаться более 48 часов"));
+  await openList();
+  await click(container.querySelector('[aria-label="Выполнить задачу: Работа"]'));
+  expect(alertText()).toContain("более 48 часов");
+});
+
+it("gives the typed subtask back when adding it fails", async () => {
+  api.fetchDayTasks.mockResolvedValue([task(1, "Работа", { subtasks: SUBTASKS })]);
+  api.updateDayTask.mockRejectedValue(new Error("Failed to fetch"));
+  await openList();
+  await click(container.querySelector(".subtasks-count-btn"));
+  const input = () => container.querySelector(".subtask-inline-add-row input");
+  await type(input(), "Важный текст");
+  await click(container.querySelector(".subtask-inline-add-row button"));
+  expect(input().value).toBe("Важный текст");
+  expect(alertText()).toContain("Не удалось");
+});
+
+it("shows a readable message in the task form when the server is unreachable", async () => {
+  api.createDayTask.mockRejectedValue(new TypeError("Failed to fetch"));
+  await render();
+  await openCreateForm();
+  await type(field("title"), "Новая");
+  await submit();
+  expect(container.querySelector(".form-error-banner").textContent).toBe("Не удалось сохранить задачу.");
+});
+
+it("reports failures of template actions where they happen", async () => {
+  const down = new Error("Failed to fetch");
+  vi.stubGlobal("confirm", () => true);
+  await render();
+  api.createDayTemplate.mockRejectedValue(down);
+  await click(button("Сохранить как шаблон"));
+  await type(container.querySelector(".save-template-input"), "Шаблон");
+  await click(container.querySelector(".save-template-modal .primary-btn"));
+  expect(container.querySelector(".save-template-modal .form-error-banner").textContent).toContain("Не удалось");
+  await click(button("Отмена"));
+
+  api.fetchDayTemplates.mockRejectedValueOnce(down);
+  await click(button("Применить шаблон"));
+  expect(alertText()).toContain("Не удалось загрузить шаблоны");
+
+  api.fetchDayTemplates.mockResolvedValue([{ id: 5, name: "Шаблон", color: "#9B7BE8", tasks: [] }]);
+  api.deleteDayTemplate.mockRejectedValue(down);
+  await click(button("Применить шаблон"));
+  await click(container.querySelector(".template-delete-btn"));
+  expect(container.querySelector(".apply-template-modal .form-error-banner").textContent).toContain("Не удалось");
+  expect(container.querySelector(".template-name").textContent).toBe("Шаблон");
+
+  api.updateDayTemplate.mockRejectedValue(down);
+  await click(container.querySelector(".template-edit-btn"));
+  await click(button("Сохранить шаблон"));
+  expect(alertText()).toContain("Не удалось сохранить шаблон");
+  expect(button("Сохранить шаблон")).toBeTruthy();
+});
+
+it("reports failures of the import from the week", async () => {
+  const openImport = () =>
+    act(async () => { window.dispatchEvent(new CustomEvent("open-day-import-week")); });
+  await render();
+  api.fetchWeekImportCandidates.mockRejectedValueOnce(new Error("Failed to fetch"));
+  await openImport();
+  expect(alertText()).toContain("Не удалось загрузить задачи недели");
+  api.fetchWeekImportCandidates.mockResolvedValue([{ week_task_id: 3, import_day: DAY, title: "Отчёт" }]);
+  api.importWeekTasksToDay.mockRejectedValue(new Error("Failed to fetch"));
+  await openImport();
+  await click(container.querySelector(".week-import-item input"));
+  await click(button("Импортировать"));
+  expect(container.querySelector(".week-import-modal .form-error-banner").textContent).toContain("Не удалось");
+});

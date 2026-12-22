@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { errorText } from "../errorText";
 
 /**
  * Окошко над днём в календаре недели: «сколько сделал в этот день» для
@@ -59,7 +60,7 @@ export default function WeekVolumePopover({
       await onSave(amount);
       onClose();
     } catch (err) {
-      setError(err?.message || "Не сохранилось");
+      setError(errorText(err, "Не сохранилось"));
     } finally {
       setSaving(false);
     }

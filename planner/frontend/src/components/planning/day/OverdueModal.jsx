@@ -7,6 +7,7 @@ import {
   fetchOverdueTasks,
   rescheduleTask,
 } from "../../../api/tasks";
+import { errorText } from "../errorText";
 import ErrorNotice from "./ErrorNotice";
 
 const MONTHS_RU = [
@@ -178,6 +179,7 @@ export default function OverdueModal({ onClose }) {
   const [catMap, setCatMap] = useState({});
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [actionError, setActionError] = useState("");
   const [dismissingAll, setDismissingAll] = useState(false);
   const [carrying, setCarrying] = useState(false);
 
@@ -253,31 +255,51 @@ export default function OverdueModal({ onClose }) {
     setTodayTasks((prev) => prev.filter((t) => t.id !== taskId));
   }
 
+  function showActionError(error, fallback) {
+    console.error(error);
+    setActionError(errorText(error, fallback));
+  }
+
   async function handleDismiss(taskId) {
-    await dismissOverdueTask(taskId);
-    removeTask(taskId);
+    setActionError("");
+    try {
+      await dismissOverdueTask(taskId);
+      removeTask(taskId);
+    } catch (error) {
+      showActionError(error, "Не удалось скрыть задачу.");
+    }
   }
 
   async function handleReschedule(taskId, newDate) {
-    await rescheduleTask(taskId, newDate);
-    removeTask(taskId);
+    setActionError("");
+    try {
+      await rescheduleTask(taskId, newDate);
+      removeTask(taskId);
+    } catch (error) {
+      showActionError(error, "Не удалось перенести задачу.");
+    }
   }
 
   async function handleDismissAllOverdue() {
     setDismissingAll(true);
-    try {
-      await Promise.all(overdue.map((t) => dismissOverdueTask(t.id)));
-      setOverdue([]);
-    } finally {
-      setDismissingAll(false);
-    }
+    setActionError("");
+    const results = await Promise.allSettled(overdue.map((t) => dismissOverdueTask(t.id)));
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") removeTask(overdue[index].id);
+    });
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) showActionError(failed.reason, "Не удалось скрыть часть задач.");
+    setDismissingAll(false);
   }
 
   async function handleCarryAllToday() {
     setCarrying(true);
+    setActionError("");
     try {
       await carryOverUnfinished(todayString());
       setTodayTasks([]);
+    } catch (error) {
+      showActionError(error, "Не удалось перенести задачи на завтра.");
     } finally {
       setCarrying(false);
     }
@@ -308,6 +330,8 @@ export default function OverdueModal({ onClose }) {
         {/* Body */}
         <div className="od-list">
           {loading && <p className="od-empty">Загрузка…</p>}
+
+          <ErrorNotice message={actionError} onClose={() => setActionError("")} />
 
           {!loading && loadFailed && (
             <ErrorNotice message="Не удалось загрузить задачи." onRetry={retryLoad} />
