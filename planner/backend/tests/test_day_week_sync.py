@@ -361,3 +361,45 @@ class TestUncompleteRestoresFutureDays:
         )
         # Only Friday remains after Wednesday in the Mon/Wed/Fri pattern.
         assert restored == [date(2025, 6, 6)]
+
+
+class TestLinkToWeekTask:
+    def _day_task(self, client, headers):
+        return client.post(
+            f"/day/{MONDAY}/tasks", headers=headers, json={"title": "own"}
+        ).json()["id"]
+
+    def _link(self, client, headers, task_id, week_task_id):
+        return client.patch(
+            f"/day/{MONDAY}/tasks/{task_id}",
+            headers=headers,
+            json={"title": "own", "source_week_task_id": week_task_id},
+        )
+
+    def test_foreign_week_task_is_rejected_and_stays_deletable(
+        self, client, db, auth_headers, other_auth_headers
+    ):
+        from db import DayTask
+
+        foreign_id = _create_week_task(client, other_auth_headers)["id"]
+        task_id = self._day_task(client, auth_headers)
+
+        assert self._link(client, auth_headers, task_id, foreign_id).status_code == 404
+        db.expire_all()
+        assert db.get(DayTask, task_id).source_week_task_id is None
+
+        r = client.delete(f"/week-tasks/{foreign_id}", headers=other_auth_headers)
+        assert r.status_code == 200
+
+    def test_unknown_week_task_is_404(self, client, auth_headers):
+        task_id = self._day_task(client, auth_headers)
+        assert self._link(client, auth_headers, task_id, 2_000_000_000).status_code == 404
+
+    def test_own_week_task_can_be_linked(self, client, auth_headers):
+        week_id = _create_week_task(client, auth_headers)["id"]
+        task_id = self._day_task(client, auth_headers)
+        # The second call sends back the stored value, as MCP edits do.
+        for _ in range(2):
+            r = self._link(client, auth_headers, task_id, week_id)
+            assert r.status_code == 200
+            assert r.json()["source_week_task_id"] == week_id

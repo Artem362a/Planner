@@ -365,8 +365,20 @@ def update_task(
     if db_task is None:
         raise HTTPException(404, "Task not found")
 
-    lock_day_plan(db, current_user_row.id, d)
     task = cast(DayTaskRow, db_task)
+    if body.source_week_task_id is not None and body.source_week_task_id != task.source_week_task_id:
+        own_week_task = (
+            db.query(WeekTask.id)
+            .filter(
+                WeekTask.id == body.source_week_task_id,
+                WeekTask.user_id == current_user_row.id,
+            )
+            .first()
+        )
+        if own_week_task is None:
+            raise HTTPException(404, "Week task not found")
+
+    lock_day_plan(db, current_user_row.id, d)
     old_status = task.status
 
     if body.title is not None:
