@@ -99,12 +99,16 @@ function ImportantToday({ selectedDay }) {
   }, [dayString]);
 
   useEffect(() => {
+    let cancelled = false;
     fetchDaySettings(dayString)
-      .then((settings) => setDayStartTime(settings?.start_time || "06:00"))
+      .then((settings) => {
+        if (!cancelled) setDayStartTime(settings?.start_time || "06:00");
+      })
       .catch((error) => {
         console.error(error);
-        setDayStartTime("06:00");
+        if (!cancelled) setDayStartTime("06:00");
       });
+    return () => { cancelled = true; };
   }, [dayString]);
 
   useEffect(() => {

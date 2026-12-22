@@ -121,22 +121,25 @@ const WeekPlan = ({ selectedDate }) => {
   }, []);
 
   useEffect(() => {
+    let active = true;
+
     async function loadImportant() {
       setLoading(true);
       try {
         const data = await fetchImportantWeekTasks(formatDate(weekStart), {
           fallbackToPending: true,
         });
-        setTasks(Array.isArray(data) ? data : []);
+        if (active) setTasks(Array.isArray(data) ? data : []);
       } catch (e) {
         console.error("Failed to load important week tasks:", e);
-        setTasks([]);
+        if (active) setTasks([]);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
 
     loadImportant();
+    return () => { active = false; };
   }, [weekStart]);
 
   return (
