@@ -1,7 +1,7 @@
 """Tests for /day/* and /day-tasks/* endpoints."""
 from __future__ import annotations
 
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
@@ -583,6 +583,78 @@ class TestRescheduleWeekInstance:
         second = self._move(client, auth_headers, ids[-1], 0).json()
         assert second["id"] == first["id"]
         assert self._instances(db, week_id) == [(0, ids[0]), (0, first["id"])]
+
+    def _edit(self, client, headers, offset, task_id, **fields):
+        r = client.patch(
+            f"/day/{self._day(offset)}/tasks/{task_id}", headers=headers, json=fields
+        )
+        assert r.status_code == 200, r.text
+
+    def _move_to_next_day(self, client, headers, task_id, offset, carry_over):
+        if carry_over:
+            r = client.post(f"/day/{self._day(offset)}/carry-over", headers=headers)
+        else:
+            r = self._move(client, headers, task_id, offset + 1)
+        assert r.status_code == 200, r.text
+
+    @pytest.mark.parametrize("carry_over", [False, True])
+    @pytest.mark.parametrize("task_type", ["normal", "recurring"])
+    def test_edits_move_onto_an_untouched_target(
+        self, client, db, auth_headers, task_type, carry_over
+    ):
+        from db import DayTask, Reminder
+
+        week_id = self._create(
+            client, auth_headers, 1, 3, task_type=task_type,
+            subtasks=[{"title": "a"}, {"title": "b"}],
+        )
+        ids = dict(self._instances(db, week_id))
+        self._edit(
+            client, auth_headers, 1, ids[1],
+            title="call bank, ask X", start_time="12:00", duration_min=30, priority="high",
+            category="work", remind_lead_min=10,
+            subtasks=[{"title": "a", "done": True}, {"title": "b"}],
+        )
+
+        self._move_to_next_day(client, auth_headers, ids[1], 1, carry_over)
+
+        assert self._instances(db, week_id) == [(2, ids[2]), (3, ids[3])]
+        target = db.get(DayTask, ids[2])
+        assert (target.title, target.start_time, target.duration_min) == (
+            "call bank, ask X", time(12, 0), 30,
+        )
+        assert (target.priority, target.category, target.remind_lead_min) == ("high", "work", 10)
+        assert [s["done"] for s in target.subtasks] == [True, False]
+        [reminder] = db.query(Reminder).filter(Reminder.source_task_id.in_(ids.values())).all()
+        assert reminder.source_task_id == ids[2]
+        assert reminder.remind_at == datetime.combine(self._day(2), time(11, 50))
+
+    @pytest.mark.parametrize("carry_over", [False, True])
+    def test_edited_target_keeps_its_own_edits(self, client, db, auth_headers, carry_over):
+        from db import DayTask
+
+        week_id = self._create(client, auth_headers, 1, 2)
+        ids = dict(self._instances(db, week_id))
+        self._edit(client, auth_headers, 1, ids[1], title="source", duration_min=30)
+        self._edit(client, auth_headers, 2, ids[2], title="target", start_time="15:00")
+
+        self._move_to_next_day(client, auth_headers, ids[1], 1, carry_over)
+
+        assert self._instances(db, week_id) == [(2, ids[2])]
+        target = db.get(DayTask, ids[2])
+        assert (target.title, target.start_time, target.duration_min) == (
+            "target", time(15, 0), None,
+        )
+
+    def test_untouched_day_does_not_reset_the_target_priority(self, client, db, auth_headers):
+        from db import DayTask
+
+        week_id = self._create(client, auth_headers, 1, 2)
+        ids = dict(self._instances(db, week_id))
+        self._edit(client, auth_headers, 2, ids[2], title="w", priority="high")
+        self._move_to_next_day(client, auth_headers, ids[1], 1, False)
+        db.expire_all()
+        assert db.get(DayTask, ids[2]).priority == "high"
 
     def test_ignored_target_becomes_visible_again(self, client, db, auth_headers):
         from db import DayTask

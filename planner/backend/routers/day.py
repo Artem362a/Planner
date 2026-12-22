@@ -733,6 +733,35 @@ def _moved_task_row(user_id: int, t: Any, new_date: date, order_index: int) -> D
     )
 
 
+def _keep_moved_edits(db: Session, target: Any, t: Any) -> None:
+    """Перенести правки задачи t на экземпляр, который уже стоит на новой дате.
+
+    Если пользователь успел настроить и его, он остаётся как есть.
+    """
+    week_task = cast(Any, db.get(WeekTask, t.source_week_task_id))
+    untouched = (
+        target.title == week_task.name
+        and target.category == week_task.category
+        and target.start_time is None
+        and target.duration_min is None
+        and target.remind_lead_min is None
+        # Подзадачи обычной задачи общие для всех её дней.
+        and (target.subtasks or []) in (week_task.subtasks or [], t.subtasks or [])
+    )
+    if not untouched:
+        return
+
+    moved = cast(Any, _moved_task_row(target.user_id, t, target.day, target.order_index))
+    for field in (
+        "title", "category", "start_time", "start_day_offset", "duration_min", "subtasks",
+        "remind_lead_min", "remind_anchor_time", "remind_anchor_day_offset",
+    ):
+        setattr(target, field, getattr(moved, field))
+    # Приоритет по умолчанию — не правка: он не должен сбросить заданный на новой дате.
+    if t.priority != ("high" if week_task.important else "medium"):
+        target.priority = t.priority
+
+
 def _remove_moved_source(db: Session, user_id: int, t: Any) -> None:
     """Убрать экземпляр, который переехал на другой день.
 
@@ -807,6 +836,9 @@ def carry_over_unfinished(
         )
         if existing is not None:
             existing.dismissed = False
+            _keep_moved_edits(db, existing, t)
+            db.flush()
+            sync_task_reminder(db, current_user_row.id, existing)
             _remove_moved_source(db, current_user_row.id, t)
             skipped += 1
             continue
@@ -901,6 +933,7 @@ def reschedule_task(
         db.add(new_task)
     else:
         new_task.dismissed = False
+        _keep_moved_edits(db, new_task, t)
 
     for row in moved_rows:
         _remove_moved_source(db, current_user_row.id, row)
