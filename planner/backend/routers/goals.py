@@ -4,33 +4,17 @@ from datetime import date, timedelta
 from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
-from db import (
-    Goal,
-    GoalCheckin,
-    GoalStage,
-    User,
-)
+from db import Goal, User
 from dependencies import get_current_user, get_db
 from schedule_sync import lock_user_plan
 from schemas import *
 from serializers import *
+from services import goals
+from services.day_plan import parse_day
 
 router = APIRouter()
-
-
-def _validate_goal_date(value: date | None) -> None:
-    if value is not None and value.year < 1900:
-        raise HTTPException(400, "Укажите год от 1900 до 9999. Проверьте, что год введён полностью.")
-
-
-def _sync_goal_status_with_stages(goal: Any) -> None:
-    # Callers hold lock_user_plan: of two changes at once, neither would count the other.
-    # An archived goal leaves the archive only by an explicit status change.
-    if goal.status != "archived":
-        _sync_goal_status(goal)
 
 
 @router.get("/goals/week", response_model=list[GoalWeekItemOut])
@@ -54,19 +38,7 @@ def list_goals_for_week(
         .all()
     )
 
-    # Из старых дублей в словарь попадает отметка с меньшим id: её же меняет переключатель.
-    checkins = (
-        db.query(GoalCheckin)
-        .filter(
-            GoalCheckin.user_id == current_user_row.id,
-            GoalCheckin.check_date == week_start,
-        )
-        .order_by(GoalCheckin.id.desc())
-        .all()
-    )
-    checkins_by_goal_id = {
-        cast(Any, row).goal_id: bool(cast(Any, row).done) for row in checkins
-    }
+    checkins = goals.checkins_between(db, current_user_row.id, week_start, week_start)
 
     result: list[GoalWeekItemOut] = []
 
@@ -126,7 +98,7 @@ def list_goals_for_week(
                     title=goal_row.title,
                     meta=meta,
                     color=goal_row.color,
-                    done=checkins_by_goal_id.get(goal_row.id, False),
+                    done=checkins.get((goal_row.id, week_start), False),
                 )
             )
             continue
@@ -178,21 +150,7 @@ def list_goals_week_grid(
         .all()
     )
 
-    # Чек-ины регулярных целей за все дни недели — чтобы знать done по каждой дате.
-    checkins = (
-        db.query(GoalCheckin)
-        .filter(
-            GoalCheckin.user_id == current_user_row.id,
-            GoalCheckin.check_date >= week_start,
-            GoalCheckin.check_date <= week_end,
-        )
-        .order_by(GoalCheckin.id.desc())
-        .all()
-    )
-    checkin_done = {
-        (cast(Any, c).goal_id, cast(Any, c).check_date): bool(cast(Any, c).done)
-        for c in checkins
-    }
+    checkins = goals.checkins_between(db, current_user_row.id, week_start, week_end)
 
     result: list[GoalWeekRowOut] = []
 
@@ -205,20 +163,14 @@ def list_goals_week_grid(
         if goal_type == "recurring":
             cursor = week_start
             while cursor <= week_end:
-                hits = (
-                    goal_row.repeat_unit == "day"
-                    or (goal_row.repeat_unit == "week" and cursor.weekday() == 0)
-                    or (goal_row.repeat_unit == "month" and cursor.day == 1)
-                )
-                within = target_date is None or cursor <= target_date
-                if hits and within:
+                if goals.repeats_on(goal_row, cursor):
                     markers.append(
                         GoalWeekMarkerOut(
                             date=cursor,
                             kind="recurring",
                             stage_id=None,
                             title=goal_row.title,
-                            done=checkin_done.get((goal_row.id, cursor), False),
+                            done=checkins.get((goal_row.id, cursor), False),
                         )
                     )
                 cursor += timedelta(days=1)
@@ -273,80 +225,27 @@ def toggle_goal_week_item(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    current_user_row = cast(Any, current_user)
-
-    goal = (
-        db.query(Goal)
-        .filter(
-            Goal.id == body.goal_id,
-            Goal.user_id == current_user_row.id,
-        )
-        .first()
-    )
-    if goal is None:
-        raise HTTPException(status_code=404, detail="Goal not found")
-
-    goal_row = cast(Any, goal)
+    goal = goals.get_own_goal(db, current_user.id, body.goal_id)
 
     if body.kind == "stage":
         if body.stage_id is None:
             raise HTTPException(status_code=400, detail="Stage id is required")
 
-        lock_user_plan(db, current_user_row.id)
-        stage = (
-            db.query(GoalStage)
-            .filter(
-                GoalStage.id == body.stage_id,
-                GoalStage.goal_id == goal_row.id,
-            )
-            .first()
-        )
-        if stage is None:
-            raise HTTPException(status_code=404, detail="Goal stage not found")
-
-        stage_row = cast(Any, stage)
-        stage_row.done = not bool(stage_row.done)
+        lock_user_plan(db, current_user.id)
+        stage = goals.get_own_stage(db, current_user.id, goal.id, body.stage_id)
+        stage.done = not bool(stage.done)
         db.flush()
-        db.refresh(goal_row)
-        _sync_goal_status_with_stages(goal_row)
+        db.refresh(goal)
+        goals.sync_status_with_stages(goal)
         db.commit()
+        return {"done": bool(stage.done)}
 
-        return {"done": bool(stage_row.done)}
+    if (goal.goal_type or "one_time") == "recurring":
+        return {"done": goals.toggle_checkin(db, current_user.id, goal.id, body.week_start)}
 
-    if (goal_row.goal_type or "one_time") == "recurring":
-        lock_user_plan(db, current_user_row.id)
-        checkin = (
-            db.query(GoalCheckin)
-            .filter(
-                GoalCheckin.goal_id == goal_row.id,
-                GoalCheckin.user_id == current_user_row.id,
-                GoalCheckin.check_date == body.week_start,
-            )
-            .order_by(GoalCheckin.id.asc())
-            .first()
-        )
-
-        if checkin is None:
-            checkin = GoalCheckin(
-                goal_id=goal_row.id,
-                user_id=current_user_row.id,
-                check_date=body.week_start,
-                done=True,
-            )
-            db.add(checkin)
-            done = True
-        else:
-            checkin_row = cast(Any, checkin)
-            checkin_row.done = not bool(checkin_row.done)
-            done = bool(checkin_row.done)
-
-        db.commit()
-        return {"done": done}
-
-    goal_row.status = "done" if goal_row.status != "done" else "active"
+    goal.status = "done" if goal.status != "done" else "active"
     db.commit()
-
-    return {"done": goal_row.status == "done"}
+    return {"done": goal.status == "done"}
 
 
 @router.patch("/goals/day-item/toggle", response_model=GoalOut)
@@ -355,97 +254,34 @@ def toggle_goal_day_item(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    current_user_row = cast(Any, current_user)
-
-    goal = (
-        db.query(Goal)
-        .filter(
-            Goal.id == body.goal_id,
-            Goal.user_id == current_user_row.id,
-        )
-        .first()
-    )
-    if goal is None:
-        raise HTTPException(status_code=404, detail="Goal not found")
-
-    goal_row = cast(Any, goal)
+    goal = goals.get_own_goal(db, current_user.id, body.goal_id)
+    day_done = None
 
     if body.stage_id is not None:
-        stage = (
-            db.query(GoalStage)
-            .filter(
-                GoalStage.id == body.stage_id,
-                GoalStage.goal_id == goal_row.id,
-            )
-            .first()
-        )
-        if stage is None:
-            raise HTTPException(status_code=404, detail="Goal stage not found")
-
-        stage_row = cast(Any, stage)
-        stage_row.done = not bool(stage_row.done)
-
         # Этап ≠ цель: отметка этапа в дне переключает только сам этап и НЕ
         # завершает цель целиком, даже если это последний/единственный этап.
         # Завершение цели — отдельное явное действие (галочка цели или /goals).
+        stage = goals.get_own_stage(db, current_user.id, goal.id, body.stage_id)
+        stage.done = not bool(stage.done)
         db.commit()
-        db.refresh(goal_row)
-
-        return _goal_to_out(goal_row)
-
-    if (goal_row.goal_type or "one_time") == "recurring":
-        lock_user_plan(db, current_user_row.id)
-        checkin = (
-            db.query(GoalCheckin)
-            .filter(
-                GoalCheckin.goal_id == goal_row.id,
-                GoalCheckin.user_id == current_user_row.id,
-                GoalCheckin.check_date == body.day,
-            )
-            .order_by(GoalCheckin.id.asc())
-            .first()
-        )
-
-        if checkin is None:
-            checkin = GoalCheckin(
-                goal_id=goal_row.id,
-                user_id=current_user_row.id,
-                check_date=body.day,
-                done=True,
-            )
-            db.add(checkin)
-        else:
-            checkin_row = cast(Any, checkin)
-            checkin_row.done = not bool(checkin_row.done)
-
+    elif (goal.goal_type or "one_time") == "recurring":
+        day_done = goals.toggle_checkin(db, current_user.id, goal.id, body.day)
+    else:
+        goal.status = "done" if goal.status != "done" else "active"
         db.commit()
-        db.refresh(goal_row)
-        setattr(goal_row, "day_done", bool(cast(Any, checkin).done))
 
-        return _goal_to_out(goal_row)
+    db.refresh(goal)
+    if day_done is not None:
+        goal.day_done = day_done
+    return _goal_to_out(goal)
 
-    goal_row.status = "done" if goal_row.status != "done" else "active"
-    db.commit()
-    db.refresh(goal_row)
-
-    return _goal_to_out(goal_row)
 
 @router.get("/goals", response_model=list[GoalOut])
 def list_goals(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    current_user_row = cast(Any, current_user)
-
-    rows = (
-        db.query(Goal)
-        .options(selectinload(Goal.stages))
-        .filter(Goal.user_id == current_user_row.id)
-        .order_by(Goal.order_index.asc(), Goal.id.asc())
-        .all()
-    )
-
-    return [_goal_to_out(row) for row in rows]
+    return goals.list_goals(db, current_user)
 
 
 @router.post("/goals", response_model=GoalOut)
@@ -454,49 +290,7 @@ def create_goal(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    current_user_row = cast(Any, current_user)
-
-    title = body.title.strip()
-    if not title:
-        raise HTTPException(status_code=400, detail="Goal title is required")
-
-    if body.goal_type == "one_time" and body.target_date is None:
-        raise HTTPException(status_code=400, detail="Target date is required for one-time goal")
-
-    if body.goal_type == "recurring" and not body.repeat_unit:
-        raise HTTPException(status_code=400, detail="Repeat unit is required for recurring goal")
-
-    if body.goal_type == "recurring" and body.target_date is None:
-        raise HTTPException(status_code=400, detail="Target date is required for recurring goal")
-
-    _validate_goal_date(body.target_date)
-
-    max_order = (
-        db.query(func.max(Goal.order_index))
-        .filter(Goal.user_id == current_user_row.id)
-        .scalar()
-    )
-    next_order = (max_order if max_order is not None else -1) + 1
-
-    row = Goal(
-        user_id=current_user_row.id,
-        title=title,
-        description=(body.description or "").strip() or None,
-        color=body.color,
-        status=body.status,
-        goal_type=body.goal_type,
-        target_date=body.target_date,
-        repeat_unit=body.repeat_unit if body.goal_type == "recurring" else None,
-        has_stages=body.has_stages,
-        schedule_mode=body.schedule_mode if body.has_stages else None,
-        category_key=body.category_key or None,
-        order_index=next_order,
-    )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
-
-    return _goal_to_out(row)
+    return goals.create_goal(db, current_user, body)
 
 
 @router.patch("/goals/{goal_id}/focus", response_model=GoalOut)
@@ -505,20 +299,11 @@ def toggle_goal_focus(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    current_user_row = cast(Any, current_user)
-
-    row = (
-        db.query(Goal)
-        .filter(Goal.id == goal_id, Goal.user_id == current_user_row.id)
-        .first()
-    )
-    if row is None:
-        raise HTTPException(status_code=404, detail="Goal not found")
-
-    row.is_focus = not bool(getattr(row, "is_focus", False))
+    goal = goals.get_own_goal(db, current_user.id, goal_id)
+    goal.is_focus = not bool(goal.is_focus)
     db.commit()
-    db.refresh(row)
-    return _goal_to_out(cast(Any, row))
+    db.refresh(goal)
+    return _goal_to_out(goal)
 
 
 @router.patch("/goals/{goal_id}", response_model=GoalOut)
@@ -528,46 +313,8 @@ def update_goal(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    current_user_row = cast(Any, current_user)
+    return goals.update_goal(db, current_user, goal_id, body)
 
-    row = (
-        db.query(Goal)
-        .filter(
-            Goal.id == goal_id,
-            Goal.user_id == current_user_row.id,
-        )
-        .first()
-    )
-    if row is None:
-        raise HTTPException(status_code=404, detail="Goal not found")
-
-    title = body.title.strip()
-    if not title:
-        raise HTTPException(status_code=400, detail="Goal title is required")
-
-    if body.target_date != row.target_date:
-        _validate_goal_date(body.target_date)
-
-    row.title = title
-    row.description = (body.description or "").strip() or None
-    row.color = body.color or "#7ECF8A"
-    row.status = body.status or "active"
-    row.goal_type = body.goal_type or "one_time"
-    row.has_stages = bool(body.has_stages)
-    row.schedule_mode = body.schedule_mode if row.has_stages else None
-    row.category_key = body.category_key or None
-
-    if row.goal_type == "recurring":
-        row.repeat_unit = body.repeat_unit or "day"
-        row.target_date = body.target_date
-    else:
-        row.repeat_unit = None
-        row.target_date = body.target_date
-
-    db.commit()
-    db.refresh(row)
-
-    return _goal_to_out(row)
 
 @router.get("/goals/day/{day}", response_model=list[GoalOut])
 def list_goals_for_day(
@@ -577,10 +324,7 @@ def list_goals_for_day(
 ):
     current_user_row = cast(Any, current_user)
 
-    try:
-        target_day = date.fromisoformat(day)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Bad date format, use YYYY-MM-DD")
+    target_day = parse_day(day)
 
     rows = (
         db.query(Goal)
@@ -594,16 +338,7 @@ def list_goals_for_day(
         .all()
     )
 
-    checkins = (
-        db.query(GoalCheckin)
-        .filter(
-            GoalCheckin.user_id == current_user_row.id,
-            GoalCheckin.check_date == target_day,
-        )
-        .order_by(GoalCheckin.id.desc())
-        .all()
-    )
-    checkins_by_goal_id = {cast(Any, row).goal_id: bool(cast(Any, row).done) for row in checkins}
+    checkins = goals.checkins_between(db, current_user_row.id, target_day, target_day)
 
     # Раньше здесь было focus-замыкание: если хоть одна цель «в фокусе» — день
     # возвращал ТОЛЬКО её, целиком, с бесполезной галочкой на всю цель. Убрано:
@@ -618,12 +353,7 @@ def list_goals_for_day(
             continue
 
         if (goal_row.goal_type or "one_time") == "recurring":
-            if goal_row.repeat_unit == "day":
-                include_goal = True
-            elif goal_row.repeat_unit == "week" and target_day.weekday() == 0:
-                include_goal = True
-            elif goal_row.repeat_unit == "month" and target_day.day == 1:
-                include_goal = True
+            include_goal = goals.repeats_on(goal_row, target_day)
 
         elif goal_row.target_date == target_day:
             include_goal = True
@@ -635,7 +365,7 @@ def list_goals_for_day(
             include_goal = True
 
         if include_goal:
-            setattr(goal_row, "day_done", checkins_by_goal_id.get(goal_row.id, False))
+            setattr(goal_row, "day_done", checkins.get((goal_row.id, target_day), False))
             result.append(_goal_to_out(goal_row))
 
     return result
@@ -646,22 +376,7 @@ def delete_goal(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    current_user_row = cast(Any, current_user)
-
-    row = (
-        db.query(Goal)
-        .filter(
-            Goal.id == goal_id,
-            Goal.user_id == current_user_row.id,
-        )
-        .first()
-    )
-    if row is None:
-        raise HTTPException(404, "Goal not found")
-
-    db.query(GoalCheckin).filter(GoalCheckin.goal_id == goal_id).delete(synchronize_session=False)
-    db.delete(row)
-    db.commit()
+    goals.delete_goal(db, current_user, goal_id)
     return {"ok": True}
 
 
@@ -700,49 +415,7 @@ def create_goal_stage(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    current_user_row = cast(Any, current_user)
-
-    lock_user_plan(db, current_user_row.id)
-    goal = (
-        db.query(Goal)
-        .filter(
-            Goal.id == goal_id,
-            Goal.user_id == current_user_row.id,
-        )
-        .first()
-    )
-    if goal is None:
-        raise HTTPException(404, "Goal not found")
-
-    _validate_goal_date(body.planned_date)
-
-    if body.order_index is not None:
-        next_order = body.order_index
-    else:
-        max_order = (
-            db.query(func.max(GoalStage.order_index))
-            .filter(GoalStage.goal_id == goal_id)
-            .scalar()
-        )
-        next_order = (max_order if max_order is not None else -1) + 1
-
-    stage = GoalStage(
-    goal_id=goal_id,
-    title=body.title.strip(),
-    done=body.done,
-    planned_date=body.planned_date,
-    order_index=next_order,
-    )
-    db.add(stage)
-    db.flush()
-
-    db.refresh(goal)
-    _sync_goal_status_with_stages(goal)
-
-    db.commit()
-    db.refresh(goal)
-
-    return _goal_to_out(goal)
+    return goals.create_stage(db, current_user, goal_id, body)
 
 
 @router.patch("/goals/{goal_id}/stages/{stage_id}", response_model=GoalOut)
@@ -753,53 +426,7 @@ def update_goal_stage(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    current_user_row = cast(Any, current_user)
-
-    lock_user_plan(db, current_user_row.id)
-    goal = (
-        db.query(Goal)
-        .filter(
-            Goal.id == goal_id,
-            Goal.user_id == current_user_row.id,
-        )
-        .first()
-    )
-    if goal is None:
-        raise HTTPException(404, "Goal not found")
-
-    stage = (
-        db.query(GoalStage)
-        .join(Goal, Goal.id == GoalStage.goal_id)
-        .filter(
-            GoalStage.id == stage_id,
-            GoalStage.goal_id == goal_id,
-            Goal.user_id == current_user_row.id,
-        )
-        .first()
-    )
-    if stage is None:
-        raise HTTPException(404, "Goal stage not found")
-
-    if body.planned_date != stage.planned_date:
-        _validate_goal_date(body.planned_date)
-
-    done_changed = bool(stage.done) != body.done
-    stage.title = body.title.strip()
-    stage.done = body.done
-    stage.planned_date = body.planned_date
-    if body.order_index is not None:
-        stage.order_index = body.order_index
-
-    db.flush()
-    db.refresh(goal)
-    if done_changed:
-        # Other edits must not reopen a goal closed by hand with unfinished stages.
-        _sync_goal_status_with_stages(goal)
-
-    db.commit()
-    db.refresh(goal)
-
-    return _goal_to_out(goal)
+    return goals.update_stage(db, current_user, goal_id, stage_id, body)
 
 
 @router.delete("/goals/{goal_id}/stages/{stage_id}", response_model=GoalOut)
@@ -809,40 +436,4 @@ def delete_goal_stage(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    current_user_row = cast(Any, current_user)
-
-    lock_user_plan(db, current_user_row.id)
-    goal = (
-        db.query(Goal)
-        .filter(
-            Goal.id == goal_id,
-            Goal.user_id == current_user_row.id,
-        )
-        .first()
-    )
-    if goal is None:
-        raise HTTPException(404, "Goal not found")
-
-    stage = (
-        db.query(GoalStage)
-        .join(Goal, Goal.id == GoalStage.goal_id)
-        .filter(
-            GoalStage.id == stage_id,
-            GoalStage.goal_id == goal_id,
-            Goal.user_id == current_user_row.id,
-        )
-        .first()
-    )
-    if stage is None:
-        raise HTTPException(404, "Goal stage not found")
-
-    db.delete(stage)
-    db.flush()
-
-    db.refresh(goal)
-    _sync_goal_status_with_stages(goal)
-
-    db.commit()
-    db.refresh(goal)
-
-    return _goal_to_out(goal)
+    return goals.delete_stage(db, current_user, goal_id, stage_id)
