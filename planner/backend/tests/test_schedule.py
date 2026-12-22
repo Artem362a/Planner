@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 
+import pytest
+
 
 def _event(
     target_day: date,
@@ -248,6 +250,32 @@ class TestScheduleApi:
         assert response.status_code == 200
         assert response.json()["connected"] is False
         assert response.json()["auto_sync_times"] == ["08:00", "20:00"]
+
+    @pytest.mark.parametrize("existing", [False, True], ids=["create", "update"])
+    @pytest.mark.parametrize("url, message", [
+        ("http://stud.l9labs.ru/bot/ics/x", "https://"),
+        ("https://example.com/x.ics", "stud.l9labs.ru"),
+        # urlparse itself fails on this one, before our own checks.
+        ("https://[bad", "недопустимый формат"),
+    ])
+    def test_bad_link_is_reported_and_changes_nothing(
+        self, client, db, user, auth_headers, existing, url, message
+    ):
+        from db import ScheduleSubscription
+
+        if existing:
+            _subscription(db, user)
+        response = client.post(
+            "/schedule/subscription", headers=auth_headers, json={"feed_url": url, "subgroup": "1"}
+        )
+
+        assert response.status_code == 400
+        assert message in response.json()["detail"]
+        db.expire_all()
+        rows = db.query(ScheduleSubscription).filter(ScheduleSubscription.user_id == user.id).all()
+        assert [(row.feed_url, row.subgroup) for row in rows] == (
+            [("https://stud.l9labs.ru/bot/ics/test-token", "all")] if existing else []
+        )
 
     def test_disconnect_can_keep_imported_tasks(self, client, db, user, auth_headers):
         from db import DayTask, ScheduleSubscription

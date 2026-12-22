@@ -32,6 +32,16 @@ from schemas import (
 router = APIRouter(prefix="/schedule", tags=["schedule"])
 
 
+def _checked_feed_url(raw_url: str) -> str:
+    try:
+        return validate_feed_url(raw_url)
+    except ScheduleSyncError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except ValueError as exc:
+        # urlparse rejects malformed links such as "https://[x" on its own.
+        raise HTTPException(400, "Ссылка на расписание имеет недопустимый формат") from exc
+
+
 def _subscription_out(row: ScheduleSubscription | None) -> ScheduleSubscriptionOut:
     if row is None:
         return ScheduleSubscriptionOut(connected=False)
@@ -76,7 +86,7 @@ def save_schedule_subscription(
             raise HTTPException(400, "Вставьте ссылку на расписание")
         row = ScheduleSubscription(
             user_id=current_user.id,
-            feed_url=validate_feed_url(body.feed_url),
+            feed_url=_checked_feed_url(body.feed_url),
             subgroup=subgroup,
         )
         db.add(row)
@@ -85,7 +95,7 @@ def save_schedule_subscription(
     else:
         changed = False
         if body.feed_url and body.feed_url.strip():
-            new_url = validate_feed_url(body.feed_url)
+            new_url = _checked_feed_url(body.feed_url)
             if new_url != row.feed_url:
                 row.feed_url = new_url
                 changed = True
