@@ -195,6 +195,20 @@ class TestApplyDayTemplate:
         settings = client.get(f"/day/{TODAY}/settings", headers=auth_headers).json()
         assert settings["start_time"] == "05:00"
 
+    def test_apply_unticks_subtasks(self, client, auth_headers):
+        tpl = client.post(
+            "/day-templates",
+            headers=auth_headers,
+            json={
+                "name": "tpl",
+                "color": "#abc",
+                "tasks": [{"title": "A", "subtasks": [{"id": 1, "title": "step", "done": True}]}],
+            },
+        ).json()
+        r = client.post(f"/day-templates/{tpl['id']}/apply/{TODAY}", headers=auth_headers)
+        assert r.status_code == 200
+        assert r.json()[0]["subtasks"] == [{"id": 1, "title": "step", "done": False}]
+
     def test_apply_404_for_unknown_template(self, client, auth_headers):
         r = client.post(f"/day-templates/99999/apply/{TODAY}", headers=auth_headers)
         assert r.status_code == 404
@@ -415,3 +429,34 @@ class TestApplyWeekTemplate:
             json={"week_start": MONDAY.isoformat()},
         )
         assert r.status_code == 404
+
+    def test_apply_template_of_a_finished_week_starts_open(self, client, db, user, auth_headers):
+        from db import DayTask, WeekTask
+
+        tpl = client.post(
+            "/week-templates",
+            headers=auth_headers,
+            json={
+                "name": "tpl",
+                "color": "#abc",
+                "tasks": [{
+                    "name": "Cleaning",
+                    "status": 1,
+                    "start_offset": 0,
+                    "end_offset": 1,
+                    "subtasks": [{"id": 1, "title": "floor", "done": True}],
+                }],
+            },
+        ).json()
+        r = client.post(
+            f"/week-templates/{tpl['id']}/apply",
+            headers=auth_headers,
+            json={"week_start": MONDAY.isoformat()},
+        )
+        assert r.status_code == 200
+
+        week_task = db.query(WeekTask).filter(WeekTask.user_id == user.id).one()
+        assert week_task.status == 0
+        assert week_task.subtasks == [{"id": 1, "title": "floor", "done": False}]
+        days = db.query(DayTask).filter(DayTask.source_week_task_id == week_task.id).all()
+        assert [(d.status, d.subtasks[0]["done"]) for d in days] == [(0, False)] * 2

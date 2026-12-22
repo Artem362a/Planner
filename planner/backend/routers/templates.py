@@ -23,6 +23,12 @@ from serializers import *
 
 router = APIRouter()
 
+
+def _open_subtasks(template_task: dict[str, Any]) -> list[dict[str, Any]]:
+    """Подзадачи шаблона без отметок: шаблон могли сохранить с уже сделанных задач."""
+    return [{**s, "done": False} for s in template_task.get("subtasks") or []]
+
+
 @router.get("/day-templates", response_model=list[DayTemplateOut])
 def list_templates(
     db: Session = Depends(get_db),
@@ -188,7 +194,7 @@ def apply_template(
             priority=t.get("priority", "medium"),
             category=t.get("category"),
             status=0,
-            subtasks=t.get("subtasks") or [],
+            subtasks=_open_subtasks(t),
             order_index=next_order + idx,
         )
         db.add(task)
@@ -369,12 +375,12 @@ def apply_week_template(
             end_date=end_date,
             category=t.get("category"),
             important=bool(t.get("important", False)),
-            status=int(t.get("status", 0)),
+            status=0,
             task_type=t.get("task_type", "normal"),
             repeat_days=t.get("repeat_days") or [],
             volume_value=t.get("volume_value"),
             volume_unit=t.get("volume_unit"),
-            subtasks=t.get("subtasks") or [],
+            subtasks=_open_subtasks(t),
             order_index=next_order + idx,
         )
         db.add(row)
