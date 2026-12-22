@@ -334,6 +334,38 @@ class TestAccountDelete:
         assert r.status_code == 400
 
 
+    @pytest.mark.parametrize("password, status, kept", [("password123", 200, False), ("wrong", 400, True)])
+    def test_avatar_file_goes_with_the_account(
+        self, client, auth_headers, tmp_path, monkeypatch, password, status, kept
+    ):
+        from routers import auth_routes
+
+        monkeypatch.setattr(auth_routes, "AVATAR_UPLOAD_DIR", tmp_path)
+        files = {"file": ("avatar.png", b"private photo", "image/png")}
+        assert client.post("/auth/avatar", headers=auth_headers, files=files).status_code == 200
+
+        r = client.request("DELETE", "/auth/account", headers=auth_headers, json={"password": password})
+        assert r.status_code == status
+        assert bool(list(tmp_path.iterdir())) is kept
+
+    def test_undeletable_avatar_does_not_fail_account_deletion(
+        self, client, db, user, auth_headers, tmp_path, monkeypatch
+    ):
+        from db import User
+        from routers import auth_routes
+
+        monkeypatch.setattr(auth_routes, "AVATAR_UPLOAD_DIR", tmp_path)
+        uid = user.id
+        user.avatar = f"/uploads/avatars/user_{uid}_{'a' * 32}.png"
+        db.commit()
+        # A directory in place of the file makes unlink fail on every platform.
+        (tmp_path / f"user_{uid}_{'a' * 32}.png").mkdir()
+
+        r = client.request("DELETE", "/auth/account", headers=auth_headers, json={"password": "password123"})
+        assert r.status_code == 200
+        assert db.query(User).filter(User.id == uid).count() == 0
+
+
 class TestAvatarUpload:
     def test_profile_rejects_foreign_uploaded_avatar(self, client, auth_headers, other_user):
         r = client.patch("/auth/profile", headers=auth_headers, json={
