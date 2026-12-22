@@ -2226,6 +2226,15 @@ const overdueImportCandidates = useMemo(
   const actionNotice = (
     <ErrorNotice message={bulkActionError} onClose={() => setBulkActionError("")} />
   );
+  const showActionNotice = Boolean(bulkActionError) && !subtaskModalTask;
+  const dayNotices = (showActionNotice || tasksLoadFailed) && (
+    <>
+      {showActionNotice && actionNotice}
+      {tasksLoadFailed && (
+        <ErrorNotice message="Не удалось загрузить задачи этого дня." onRetry={loadTasks} />
+      )}
+    </>
+  );
 
   const sidePanel = (
     <aside
@@ -2397,10 +2406,7 @@ const overdueImportCandidates = useMemo(
           )}
         </div>
 
-        {!subtaskModalTask && actionNotice}
-        {tasksLoadFailed && (
-          <ErrorNotice message="Не удалось загрузить задачи этого дня." onRetry={loadTasks} />
-        )}
+        {viewMode !== "list" && dayNotices}
 
         {viewMode === "list" ? (
           <div className="day-timeline-layout">
@@ -2419,6 +2425,8 @@ const overdueImportCandidates = useMemo(
               </div>
             )}
             <ul className={"day-tasks-list" + (dragIndex !== null ? " day-tasks-list--dragging" : "")}>
+            {/* Здесь, а не над списком: там уведомление закрыла бы панель выделения. */}
+            {dayNotices && <li>{dayNotices}</li>}
             {tasksWithComputedTime.map((t, index) => {
             const nextTask = tasksWithComputedTime[index + 1];
             const isHovered = hoveredTaskId === t.id;

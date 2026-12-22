@@ -363,6 +363,29 @@ it("keeps loaded tasks when a background refetch fails", async () => {
   expect(alertText()).toContain("Не удалось загрузить задачи");
 });
 
+it("shows errors below the selection toolbar of the list, not under it", async () => {
+  api.fetchDayTasks.mockResolvedValue([task(1, "Работа"), task(2, "Обед")]);
+  api.reorderDayTasks.mockRejectedValue(new Error("502"));
+  await openList();
+  const fire = (selector, name) =>
+    act(async () => container.querySelector(selector).dispatchEvent(new Event(name, { bubbles: true, cancelable: true })));
+  await fire(".day-task-item", "contextmenu");
+  await fire(".day-task-drag-handle", "dragstart");
+  await fire(".day-task-drag-handle", "dragend");
+  api.fetchDayTasks.mockRejectedValue(new Error("502"));
+  await tasksChanged();
+  const toolbar = container.querySelector(".day-list-selection-actions");
+  const alerts = [...container.querySelectorAll('[role="alert"]')];
+  expect(alerts.map((alert) => alert.querySelector("span").textContent)).toEqual([
+    "Не удалось сохранить новый порядок задач.", "Не удалось загрузить задачи этого дня.",
+  ]);
+  for (const alert of alerts) {
+    // The toolbar is absolutely positioned above its pane.
+    expect(toolbar.parentElement.contains(alert)).toBe(true);
+    expect(toolbar.compareDocumentPosition(alert)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+});
+
 it.each(["Таймлайн", "Список"])("does not call a day empty while it is loading: %s", async (view) => {
   const loading = deferred();
   api.fetchDayTasks.mockReturnValue(loading.promise);
