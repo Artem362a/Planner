@@ -32,6 +32,13 @@ def _get_next_day_order(db: Session, user_id: int, d: date) -> int:
     return (max_order[0] + 1) if max_order else 0
 
 
+def _validate_range(body: WeekTaskIn) -> None:
+    # Не валидатор схемы: WeekTaskOut наследует WeekTaskIn, и список с уже
+    # сохранённой такой задачей перестал бы открываться.
+    if body.end_date < body.start_date:
+        raise HTTPException(400, "Дата окончания не может быть раньше даты начала")
+
+
 def _schedule_check(row: Any) -> Callable[[date], bool]:
     """Проверка «день входит в расписание» по текущим датам и дням повтора row."""
     start, end = row.start_date, row.end_date
@@ -405,6 +412,7 @@ def api_create_week_task(
     current_user: User = Depends(get_current_user),
 ):
     current_user_row = cast(Any, current_user)
+    _validate_range(body)
     volume_value, volume_unit = normalize_volume_fields(
         body.task_type, body.volume_value, body.volume_unit
     )
@@ -462,6 +470,7 @@ def api_update_week_task(
     )
     if db_row is None:
         raise HTTPException(404, "Week task not found")
+    _validate_range(body)
 
     row = cast(Any, db_row)
     was_scheduled = _schedule_check(row)

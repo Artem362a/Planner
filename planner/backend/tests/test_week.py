@@ -83,6 +83,42 @@ class TestCreateWeekTask:
         assert all(t.priority == "high" for t in tasks)
 
 
+class TestInvertedRange:
+    def _day_count(self, db, week_id):
+        from db import DayTask
+
+        db.expire_all()
+        return db.query(DayTask).filter(DayTask.source_week_task_id == week_id).count()
+
+    def test_create_is_rejected(self, client, db, user, auth_headers):
+        from db import WeekTask
+
+        r = _create_week_task(client, auth_headers, end_date="2025-06-01")
+        assert r.status_code == 400
+        assert db.query(WeekTask).filter(WeekTask.user_id == user.id).count() == 0
+
+    def test_update_is_rejected_and_keeps_days(self, client, db, auth_headers):
+        week_id = _create_week_task(client, auth_headers).json()["id"]
+        r = client.patch(
+            f"/week-tasks/{week_id}",
+            headers=auth_headers,
+            json={"name": "wt", "start_date": "2025-06-09", "end_date": SUNDAY.isoformat()},
+        )
+        assert r.status_code == 400
+        assert self._day_count(db, week_id) == 7
+
+    def test_stored_inverted_task_is_still_listed(self, client, db, user, auth_headers):
+        from db import WeekTask
+
+        db.add(WeekTask(
+            user_id=user.id, name="old", start_date=date(2025, 6, 4), end_date=MONDAY,
+            task_type="normal", status=0,
+        ))
+        db.commit()
+        r = client.get("/week-tasks", headers=auth_headers, params={"week_start": MONDAY.isoformat()})
+        assert [t["name"] for t in r.json()] == ["old"]
+
+
 class TestListWeekTasks:
     def test_list_returns_task_for_week(self, client, auth_headers):
         _create_week_task(client, auth_headers, name="in week")
