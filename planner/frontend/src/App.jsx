@@ -90,6 +90,25 @@ const Home = ({ user, onLogout }) => {
     formatLocalDate(new Date())
   );
   const [menuOpen, setMenuOpen] = React.useState(false);
+  const menuTriggerRef = React.useRef(null);
+  const menuCloseRef = React.useRef(null);
+
+  function closeMenu() {
+    setMenuOpen(false);
+    menuTriggerRef.current?.focus();
+  }
+
+  React.useEffect(() => {
+    if (!menuOpen) return;
+    menuCloseRef.current?.focus();
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") closeMenu();
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [menuOpen]);
 
   const selectedDate = React.useMemo(
     () => parseLocalDate(selectedDay),
@@ -112,11 +131,15 @@ const Home = ({ user, onLogout }) => {
       {menuOpen && (
         <div
           className="side-menu-backdrop"
-          onClick={() => setMenuOpen(false)}
+          onClick={closeMenu}
         />
       )}
 
-      <aside className={`side-menu ${menuOpen ? "open" : ""}`}>
+      <aside
+        id="side-menu"
+        className={`side-menu ${menuOpen ? "open" : ""}`}
+        inert={!menuOpen}
+      >
         <div className="side-menu-header">
           {/* Шапка целиком ведёт в аккаунт — тап по аватарке/имени привычнее,
               чем отдельный пункт меню. */}
@@ -138,9 +161,10 @@ const Home = ({ user, onLogout }) => {
           {/* Стрелка вместо крестика: крестик рядом с профилем читался как
               «выйти из аккаунта». */}
           <button
+            ref={menuCloseRef}
             type="button"
             className="side-menu-close"
-            onClick={() => setMenuOpen(false)}
+            onClick={closeMenu}
             aria-label="Закрыть меню"
           >
             <ArrowIcon direction="left" size={20} />
@@ -196,10 +220,13 @@ const Home = ({ user, onLogout }) => {
         <header className="app-header">
           <div className="app-header-left">
             <button
+              ref={menuTriggerRef}
               type="button"
               className="menu-trigger-btn"
               onClick={() => setMenuOpen(true)}
               aria-label="Открыть меню"
+              aria-expanded={menuOpen}
+              aria-controls="side-menu"
             >
               <div className="icon-circle">
                 <svg width="24" height="18" viewBox="0 0 24 18" fill="none" xmlns="http://www.w3.org/2000/svg">

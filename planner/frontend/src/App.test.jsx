@@ -128,3 +128,29 @@ it("returns to the light theme after logout", async () => {
   expect(shownTheme()).toBe("light");
   expect(localStorage.getItem("theme")).toBe("light");
 });
+
+it("keeps the closed side menu out of the tab order and manages its focus", async () => {
+  stubSessionApi(async () => json({ message: "ok" }));
+  await render();
+  const menu = container.querySelector(".side-menu");
+  const trigger = container.querySelector('[aria-label="Открыть меню"]');
+  expect(menu.hasAttribute("inert")).toBe(true);
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(trigger.getAttribute("aria-controls")).toBe(menu.id);
+
+  await click(trigger);
+  expect(menu.hasAttribute("inert")).toBe(false);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(menu.contains(document.activeElement)).toBe(true);
+
+  await act(async () => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(menu.classList.contains("open")).toBe(false);
+  expect(document.activeElement).toBe(trigger);
+
+  for (const selector of [".side-menu-close", ".side-menu-backdrop"]) {
+    await click(trigger);
+    await click(container.querySelector(selector));
+    expect(menu.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+  }
+});
