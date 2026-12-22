@@ -243,7 +243,8 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const dragOrderRef = useRef(null);
   const trashActiveRef = useRef(false);
   const droppedOnTrashRef = useRef(false);
-  const bulkDeleteInFlightRef = useRef(false);
+  // День или шаблон (viewRef), из которого сейчас удаляются задачи.
+  const bulkDeleteViewRef = useRef(null);
   const dragHoverTimerRef = useRef(null);
   const dragHoverTargetRef = useRef(null);
   const [savedDayStart, setSavedDayStart] = useState("06:00");
@@ -437,7 +438,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   }, []);
 
   const refreshTasks = useCallback(() => {
-    if (holdRefresh || bulkDeleteInFlightRef.current) missedRefreshRef.current = true;
+    if (holdRefresh || bulkDeleteViewRef.current === viewRef.current) missedRefreshRef.current = true;
     else loadTasks();
   }, [holdRefresh, loadTasks]);
 
@@ -1404,7 +1405,7 @@ const overdueImportCandidates = useMemo(
   };
 
   const deleteDraggedTasks = async (requestedIds) => {
-    if (bulkDeleteInFlightRef.current) return;
+    if (bulkDeleteViewRef.current) return;
     const taskIds = Array.isArray(requestedIds) ? requestedIds : draggedTaskIdsRef.current;
     if (taskIds.length === 0) return;
 
@@ -1415,7 +1416,7 @@ const overdueImportCandidates = useMemo(
     resetDragState();
     setTasks(previousTasks.filter((task) => !deletedIdSet.has(task.id)));
     setSelectedTaskIds((prev) => prev.filter((id) => !deletedIdSet.has(id)));
-    bulkDeleteInFlightRef.current = true;
+    bulkDeleteViewRef.current = viewRef.current;
 
     try {
       const results = await Promise.allSettled(taskIds.map((id) => persistDelete(id)));
@@ -1432,7 +1433,7 @@ const overdueImportCandidates = useMemo(
         loadTasks();
       }
     } finally {
-      bulkDeleteInFlightRef.current = false;
+      bulkDeleteViewRef.current = null;
       if (missedRefreshRef.current && isSameView()) loadTasks();
     }
   };

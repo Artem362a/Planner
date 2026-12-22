@@ -94,6 +94,21 @@ it("does not replace a day start saved while the settings were still loading", a
   expect(input.value).toBe("08:00");
 });
 
+it("refreshes the shown day while tasks of the previous one are still being deleted", async () => {
+  api.fetchDayTasks.mockImplementation(async (day) => (day === DAY ? [task(1, "Задача А")] : []));
+  api.deleteDayTask.mockReturnValue(new Promise(() => {}));
+  await openList();
+  const fire = (selector, name) =>
+    act(async () => container.querySelector(selector).dispatchEvent(new Event(name, { bubbles: true, cancelable: true })));
+  await fire(".day-task-drag-handle", "dragstart");
+  await fire(".day-task-trash", "drop");
+  expect(api.deleteDayTask).toHaveBeenCalledTimes(1);
+  await render(NEXT);
+  api.fetchDayTasks.mockResolvedValue([task(3, "Новая")]);
+  await tasksChanged();
+  expect(container.textContent).toContain("Новая");
+});
+
 it("keeps the newest of two refetches of one day", async () => {
   await openList();
   const older = deferred();
