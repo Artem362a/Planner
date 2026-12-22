@@ -29,3 +29,24 @@ it("prefills contact details and finds developer replies beyond the initial hist
   expect(container.textContent).toContain("По этим условиям обращений нет");
   expect(submitFeedback).not.toHaveBeenCalled();
 });
+
+it("revokes the screenshot previews when the page is left without sending", async () => {
+  const live = new Set();
+  const original = [URL.createObjectURL, URL.revokeObjectURL];
+  let count = 0;
+  URL.createObjectURL = () => { const url = `blob:test/${++count}`; live.add(url); return url; };
+  URL.revokeObjectURL = (url) => live.delete(url);
+  try {
+    await act(async () => root.render(<MemoryRouter><FeedbackPage user={{}} /></MemoryRouter>));
+    const input = container.querySelector('input[type="file"]');
+    for (const names of [["a.png", "b.png"], ["c.png"]]) {
+      Object.defineProperty(input, "files", { configurable: true, value: names.map((name) => new File(["x"], name, { type: "image/png" })) });
+      await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    }
+    expect(live.size).toBe(3);
+    await act(async () => root.render(null));
+    expect([...live]).toEqual([]);
+  } finally {
+    [URL.createObjectURL, URL.revokeObjectURL] = original;
+  }
+});
