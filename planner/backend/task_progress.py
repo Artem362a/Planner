@@ -260,7 +260,9 @@ def sync_task_progress(
                                 restore_repeat_days.add(int(rd))
                             except (TypeError, ValueError):
                                 pass
-                        for restore_day in date_range(d, week_task_row.end_date):
+                        # День могли перенести раньше начала задачи: промежуток не её дни.
+                        restore_from = max(d, week_task_row.start_date)
+                        for restore_day in date_range(restore_from, week_task_row.end_date):
                             if restore_day == d:
                                 continue
                             if restore_repeat_days and restore_day.weekday() not in restore_repeat_days:

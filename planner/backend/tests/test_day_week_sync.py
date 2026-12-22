@@ -449,6 +449,33 @@ class TestUncompleteRestoresFutureDays:
         # Only Friday remains after Wednesday in the Mon/Wed/Fri pattern.
         assert restored == [date(2025, 6, 6)]
 
+    def test_uncomplete_before_the_start_adds_only_scheduled_days(
+        self, client, db, user, auth_headers
+    ):
+        """A day moved ahead of the week task's start leaves a gap that is not part of it."""
+        from db import DayTask
+
+        today = date.today()
+        start, end = today + timedelta(days=3), today + timedelta(days=4)
+        wt = _create_week_task(
+            client, auth_headers, start_date=start.isoformat(), end_date=end.isoformat()
+        )
+        moved = client.post(
+            f"/day-tasks/{_day_task_id(db, user.id, wt['id'], start)}/reschedule",
+            headers=auth_headers,
+            json={"new_date": today.isoformat()},
+        ).json()
+        for status in (1, 0):
+            r = client.patch(
+                f"/day/{today}/tasks/{moved['id']}",
+                headers=auth_headers,
+                json={"title": "wt", "status": status},
+            )
+            assert r.status_code == 200
+
+        days = db.query(DayTask.day).filter(DayTask.source_week_task_id == wt["id"])
+        assert sorted(day for (day,) in days) == [today, start, end]
+
 
 class TestLinkToWeekTask:
     def _day_task(self, client, headers):
