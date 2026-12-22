@@ -338,6 +338,60 @@ class TestWeekTasksDayStatus:
         )
         assert wt["id"] in important_ids()
 
+    def test_week_status_covers_a_day_carried_onto_a_done_one(
+        self, client, db, user, auth_headers
+    ):
+        """Перенос на уже закрытый день даёт на нём две строки: день закрыт, когда
+        закрыты обе, и чекбокс недели закрывает обе."""
+        wt = _create_recurring_week_task(
+            client, auth_headers, name="gym", important=True, repeat_days=[]
+        )
+        tuesday = date(2025, 6, 3)
+        tuesday_id = _day_task_id(db, user.id, wt["id"], tuesday)
+        client.patch(
+            f"/day/{tuesday}/tasks/{tuesday_id}",
+            headers=auth_headers,
+            json={"title": "gym", "status": 1},
+        )
+        r = client.post(f"/day/{MONDAY}/carry-over", headers=auth_headers)
+        assert r.json()["moved"] == 1
+
+        def listed(path):
+            r = client.get(path, headers=auth_headers, params={"week_start": MONDAY.isoformat()})
+            return {t["id"]: t for t in r.json()}
+
+        def set_week(status):
+            r = client.put(
+                f"/week-tasks/{wt['id']}/week-status",
+                headers=auth_headers,
+                json={"week_start": MONDAY.isoformat(), "status": status},
+            )
+            assert r.status_code == 200, r.text
+            return r.json()["day_status"]
+
+        def tuesday_statuses():
+            rows = client.get(f"/day/{tuesday}", headers=auth_headers).json()
+            return sorted(t["status"] for t in rows)
+
+        assert listed("/week-tasks")[wt["id"]]["day_status"][tuesday.isoformat()] == 0
+
+        assert set(set_week(1).values()) == {1}
+        assert tuesday_statuses() == [1, 1]
+        assert set(listed("/week-tasks")[wt["id"]]["day_status"].values()) == {1}
+        assert wt["id"] not in listed("/week-tasks/important")
+
+        # Незакрытая строка держит день открытым, в каком бы порядке ни пришли строки.
+        client.patch(
+            f"/day/{tuesday}/tasks/{tuesday_id}",
+            headers=auth_headers,
+            json={"title": "gym", "status": 0},
+        )
+        assert listed("/week-tasks")[wt["id"]]["day_status"][tuesday.isoformat()] == 0
+        assert wt["id"] in listed("/week-tasks/important")
+
+        assert set(set_week(0).values()) == {0}
+        assert tuesday_statuses() == [0, 0]
+
     def test_day_status_empty_for_normal_tasks(self, client, auth_headers):
         payload = {
             "name": "normal task",

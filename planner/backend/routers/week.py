@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any, Callable, cast
+from typing import Any, Callable, Iterable, cast
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, or_
@@ -101,6 +101,18 @@ def _repeat_days_in_week(row: Any, week_start: date, week_end: date) -> list[dat
             days.append(d)
         d += timedelta(days=1)
     return days
+
+
+def _merge_day_statuses(rows: Iterable[Any]) -> dict[date, int]:
+    """Статус каждого дня по парам (day, status) его строк.
+
+    После переноса на уже закрытый день у задачи там две строки: день закрыт,
+    только когда закрыты все.
+    """
+    statuses: dict[date, int] = {}
+    for day, status in rows:
+        statuses[day] = min(int(status), statuses.get(day, 1))
+    return statuses
 
 
 @router.get("/week-tasks", response_model=list[WeekTaskOut])
@@ -203,8 +215,13 @@ def api_list_week_tasks(
             )
             .all()
         )
+        rows_by_task: dict[int, list[tuple[date, int]]] = {}
         for source_id, day, status in day_rows:
-            day_status_by_task.setdefault(source_id, {})[day.isoformat()] = int(status)
+            rows_by_task.setdefault(source_id, []).append((day, status))
+        for source_id, task_rows in rows_by_task.items():
+            day_status_by_task[source_id] = {
+                day.isoformat(): status for day, status in _merge_day_statuses(task_rows).items()
+            }
 
     volume_done, day_volume = week_volume_summary(db, current_user_row.id, rows, week_start)
 
@@ -271,14 +288,14 @@ def api_list_important_week_tasks(
             )
             .all()
         )
-        status_by_task: dict[int, dict[date, int]] = {}
+        rows_by_task: dict[int, list[tuple[date, int]]] = {}
         for source_id, day, status in day_rows:
-            status_by_task.setdefault(source_id, {})[day] = int(status)
+            rows_by_task.setdefault(source_id, []).append((day, status))
 
         for r in recurring_rows:
             rr = cast(Any, r)
             expected = _repeat_days_in_week(rr, week_start, week_end)
-            statuses = status_by_task.get(rr.id, {})
+            statuses = _merge_day_statuses(rows_by_task.get(rr.id, []))
             if expected and all(statuses.get(d) == 1 for d in expected):
                 done_week_ids.add(rr.id)
 
@@ -325,16 +342,16 @@ def api_set_week_task_week_status(
     week_end = body.week_start + timedelta(days=6)
 
     for d in _repeat_days_in_week(row, body.week_start, week_end):
-        day_task = (
+        day_tasks = (
             db.query(DayTask)
             .filter(
                 DayTask.user_id == current_user_row.id,
                 DayTask.day == d,
                 DayTask.source_week_task_id == row.id,
             )
-            .first()
+            .all()
         )
-        if day_task is None:
+        if not day_tasks:
             db.add(DayTask(
                 user_id=current_user_row.id,
                 day=d,
@@ -347,7 +364,9 @@ def api_set_week_task_week_status(
                 source_week_task_id=row.id,
                 order_index=_get_next_day_order(db, current_user_row.id, d),
             ))
-        elif cast(Any, day_task).status != new_status:
+        for day_task in day_tasks:
+            if cast(Any, day_task).status == new_status:
+                continue
             cast(Any, day_task).status = new_status
             # Выполненная задача не должна оставить за собой живое напоминание
             # (и наоборот — снятая галочка возвращает его, если время впереди).
@@ -365,7 +384,9 @@ def api_set_week_task_week_status(
         )
         .all()
     )
-    day_status = {day.isoformat(): int(status) for day, status in day_rows}
+    day_status = {
+        day.isoformat(): status for day, status in _merge_day_statuses(day_rows).items()
+    }
 
     return _week_task_model_to_out(db_row, day_status)
 
