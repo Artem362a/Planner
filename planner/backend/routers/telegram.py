@@ -17,6 +17,7 @@ load_dotenv()
 router = APIRouter()
 
 LINK_CODE_TTL_MINUTES = 15
+LINK_CODE_MAX_TRIES = 10
 TELEGRAM_BOT_USERNAME = os.getenv("TELEGRAM_BOT_USERNAME", "")
 
 
@@ -28,6 +29,28 @@ def _get_or_create_link(db: Session, user_id: int) -> TelegramLink:
         link = TelegramLink(user_id=user_id)
         db.add(link)
     return link
+
+
+def _new_link_code(db: Session, user_id: int) -> str:
+    """6-значный код, удобно ввести вручную при необходимости.
+
+    Действующий код другого пользователя не повторяем: бот отклоняет
+    неоднозначные коды."""
+    code = ""
+    for _ in range(LINK_CODE_MAX_TRIES):
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        taken = (
+            db.query(TelegramLink.id)
+            .filter(
+                TelegramLink.link_code == code,
+                TelegramLink.link_code_expires >= datetime.utcnow(),
+                TelegramLink.user_id != user_id,
+            )
+            .first()
+        )
+        if taken is None:
+            break
+    return code
 
 
 def _status_payload(link: TelegramLink | None) -> dict[str, Any]:
@@ -57,8 +80,7 @@ def telegram_link_code(
     user = cast(Any, current_user)
     link = _get_or_create_link(db, user.id)
 
-    # 6-значный код, удобно ввести вручную при необходимости.
-    code = f"{secrets.randbelow(1_000_000):06d}"
+    code = _new_link_code(db, user.id)
     link.link_code = code
     link.link_code_expires = datetime.utcnow() + timedelta(
         minutes=LINK_CODE_TTL_MINUTES
