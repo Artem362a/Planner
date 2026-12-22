@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 from sqlalchemy.orm import Session
+from telebot.apihelper import ApiTelegramException
 
 from db import Goal, Notification, Reminder, ScheduleSyncAlert, TelegramLink
 
@@ -49,6 +50,7 @@ def _link(db, user, chat="1", **kw):
 def _tick(bot, n=1):
     """Проходы _reminders_loop."""
     for _ in range(n):
+        bot._retry_failed_sends()
         bot._deliver_due_reminders()
         bot._redeliver_unacked()
 
@@ -404,3 +406,154 @@ class TestDigestLoop:
         db.commit()
         planner_bot._send_goal_deadline_alerts()
         assert self._goal_bells(db, user) == 2
+
+
+def _api_error(code):
+    return ApiTelegramException("sendMessage", None, {"error_code": code, "description": "x"})
+
+
+NETWORK_DOWN = requests.exceptions.ConnectionError("down")
+TEMPORARY_ERRORS = pytest.mark.parametrize(
+    "error",
+    [NETWORK_DOWN, requests.exceptions.ReadTimeout("slow"), _api_error(429), _api_error(502)],
+    ids=["connection", "timeout", "429", "502"],
+)
+
+
+class _Telegram:
+    """send_message, который падает, пока задан error."""
+
+    def __init__(self, error=None):
+        self.error, self.attempts, self.sent = error, 0, []
+
+    def __call__(self, chat_id, text, **kwargs):
+        self.attempts += 1
+        if self.error:
+            raise self.error
+        self.sent.append((chat_id, text))
+
+
+class TestFailedSends:
+    @pytest.fixture
+    def telegram(self, planner_bot, monkeypatch):
+        fake = _Telegram(NETWORK_DOWN)
+        monkeypatch.setattr(planner_bot.bot, "send_message", fake)
+        return fake
+
+    def _due(self, db, user, repeat_min=0):
+        _link(db, user)
+        user.reminder_repeat_min = repeat_min
+        row = Reminder(
+            user_id=user.id, text="r", remind_at=datetime.now() - timedelta(minutes=1)
+        )
+        db.add(row)
+        db.commit()
+        return row
+
+    def _fired(self, db, user):
+        _link(db, user)
+        fired = datetime.now() - timedelta(minutes=31)
+        row = Reminder(user_id=user.id, text="r", remind_at=fired, sent=True, sent_at=fired)
+        db.add(row)
+        db.commit()
+        return row
+
+    @TEMPORARY_ERRORS
+    def test_first_send_is_retried_until_delivered(self, planner_bot, db, user, telegram, error):
+        telegram.error = error
+        self._due(db, user)
+        _tick(planner_bot, 3)
+        assert telegram.sent == []
+        telegram.error = None
+        _tick(planner_bot, 3)
+        assert len(telegram.sent) == 1
+        assert _bell_count(db, user) == 1
+
+    def test_blocked_chat_is_not_retried(self, planner_bot, db, user, telegram):
+        telegram.error = _api_error(403)
+        self._due(db, user)
+        _tick(planner_bot, 3)
+        assert telegram.attempts == 1
+
+    @pytest.mark.parametrize("change", ["ack", "snooze", "delete", "unlink"])
+    def test_outdated_message_is_dropped(self, planner_bot, db, user, telegram, change):
+        row = self._due(db, user)
+        _tick(planner_bot)
+        if change == "ack":
+            planner_bot._ack_reminder(user.id, row.id, "read")
+        elif change == "snooze":
+            planner_bot._snooze_reminder(user.id, row.id, datetime.now() + timedelta(hours=1))
+        elif change == "delete":
+            planner_bot._delete_reminder(user.id, row.id)
+        else:
+            db.query(TelegramLink).delete()
+            db.commit()
+        telegram.error = None
+        _tick(planner_bot, 2)
+        assert telegram.sent == []
+
+    def test_retry_goes_to_the_currently_linked_chat(self, planner_bot, db, user, telegram):
+        self._due(db, user)
+        _tick(planner_bot)
+        db.query(TelegramLink).update({"chat_id": "2"})
+        db.commit()
+        telegram.error = None
+        _tick(planner_bot)
+        assert [chat for chat, _ in telegram.sent] == [2]
+
+    def test_retry_gives_up_with_age(self, planner_bot, db, user, telegram, monkeypatch):
+        self._due(db, user)
+        _tick(planner_bot)
+        monkeypatch.setattr(planner_bot, "RETRY_MAX_AGE", timedelta(0))
+        telegram.error = None
+        _tick(planner_bot, 2)
+        assert telegram.sent == []
+
+    def test_queue_is_bounded(self, planner_bot, user):
+        for n in range(planner_bot.RETRY_QUEUE_SIZE + 5):
+            planner_bot._queue_retry(user.id, str(n))
+        assert len(planner_bot._retry_queue) == planner_bot.RETRY_QUEUE_SIZE
+
+    def test_repeats_wait_for_the_first_message(self, planner_bot, db, user, telegram):
+        row = self._due(db, user, repeat_min=30)
+        _tick(planner_bot)
+        # Telegram недоступен дольше интервала повтора.
+        row.sent_at = datetime.now() - timedelta(minutes=31)
+        db.commit()
+        _tick(planner_bot)
+        telegram.error = None
+        _tick(planner_bot, 2)
+        db.expire_all()
+        assert len(telegram.sent) == 1
+        assert "повтор" not in telegram.sent[0][1]
+        assert row.repeat_count == 0
+
+    @TEMPORARY_ERRORS
+    def test_failed_repeat_does_not_use_the_limit(self, planner_bot, db, user, telegram, error):
+        telegram.error = error
+        row = self._fired(db, user)
+        _tick(planner_bot, 5)
+        db.expire_all()
+        assert row.repeat_count == 0
+        telegram.error = None
+        _tick(planner_bot, 2)
+        db.expire_all()
+        assert row.repeat_count == 1
+        assert ["(повтор 1/3)" in text for _, text in telegram.sent] == [True]
+
+    def test_repeat_to_a_blocked_chat_uses_the_limit(self, planner_bot, db, user, telegram):
+        telegram.error = _api_error(403)
+        row = self._fired(db, user)
+        _tick(planner_bot, 2)
+        db.expire_all()
+        assert (telegram.attempts, row.repeat_count) == (1, 1)
+
+    def test_goal_alert_is_retried(self, planner_bot, db, user, telegram):
+        _link(db, user)
+        db.add(Goal(user_id=user.id, title="G", status="active", target_date=date.today()))
+        db.commit()
+        planner_bot._send_goal_deadline_alerts()
+        telegram.error = None
+        _tick(planner_bot, 2)
+        assert len(telegram.sent) == 1
+        assert "дедлайн" in telegram.sent[0][1]

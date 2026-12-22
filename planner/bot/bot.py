@@ -20,9 +20,10 @@ import re
 import sys
 import threading
 import time as _time
-from collections import Counter
+from collections import Counter, deque
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 import telebot
 from telebot import apihelper, types
@@ -1011,6 +1012,97 @@ def cb_menu(call):
         bot.register_next_step_handler(msg, _step_add_inbox, user_id)
 
 
+# ---------------------------------------------------------------- retries
+
+RETRY_QUEUE_SIZE = 200
+RETRY_MAX_AGE = timedelta(hours=6)
+
+
+class _FailedSend(NamedTuple):
+    user_id: int
+    text: str
+    reminder_id: int | None
+    remind_at: datetime | None
+    failed_at: datetime
+
+
+# Сообщения, не ушедшие из-за временной ошибки. Живут в памяти: при
+# переполнении теряются самые старые, при перезапуске бота — все.
+_retry_queue: deque[_FailedSend] = deque(maxlen=RETRY_QUEUE_SIZE)
+
+
+def _is_permanent(e: Exception) -> bool:
+    """Telegram отклонил сам запрос (чат заблокирован и т.п.) — повторять незачем."""
+    return (
+        isinstance(e, apihelper.ApiTelegramException)
+        and 400 <= e.error_code < 500
+        and e.error_code != 429
+    )
+
+
+def _queue_retry(
+    user_id: int,
+    text: str,
+    reminder_id: int | None = None,
+    remind_at: datetime | None = None,
+) -> None:
+    _retry_queue.append(_FailedSend(user_id, text, reminder_id, remind_at, datetime.now()))
+
+
+def _unanswered_reminder(db, reminder_id: int, remind_at: datetime) -> Reminder | None:
+    """Напоминание, если на срабатывание remind_at всё ещё ждём ответа."""
+    return (
+        db.query(Reminder)
+        .filter(
+            Reminder.id == reminder_id,
+            Reminder.remind_at == remind_at,
+            Reminder.sent == True,  # noqa: E712
+            Reminder.ack.is_(None),
+        )
+        .first()
+    )
+
+
+def _retry_target(item: _FailedSend) -> int | None:
+    """Чат для повторной отправки; None — сообщение уже неактуально."""
+    with SessionLocal() as db:
+        if item.reminder_id is not None and (
+            _unanswered_reminder(db, item.reminder_id, item.remind_at) is None
+        ):
+            return None
+        # Чат берём заново: за время сбоя его могли отвязать.
+        link = db.query(TelegramLink).filter(TelegramLink.user_id == item.user_id).first()
+        return int(link.chat_id) if link and link.chat_id else None
+
+
+def _retry_failed_sends() -> None:
+    """Повторить неудавшиеся отправки. После временной ошибки остальные ждут
+    следующего тика, а неудачник уходит в конец очереди, чтобы её не держать."""
+    for _ in range(len(_retry_queue)):
+        item = _retry_queue.popleft()
+        if datetime.now() - item.failed_at >= RETRY_MAX_AGE:
+            continue
+        try:
+            chat_id = _retry_target(item)
+            if chat_id is None:
+                continue
+            keyboard = _reminder_keyboard(item.reminder_id) if item.reminder_id else None
+            bot.send_message(chat_id, item.text, reply_markup=keyboard)
+        except Exception as e:  # noqa: BLE001
+            print(f"retry failed for user {item.user_id}: {_describe_error(e)}", flush=True)
+            if _is_permanent(e):
+                continue
+            _retry_queue.append(item)
+            return
+
+        if item.reminder_id is not None:
+            with SessionLocal() as db:
+                r = _unanswered_reminder(db, item.reminder_id, item.remind_at)
+                if r is not None:
+                    r.sent_at = datetime.now()  # повторы отсчитываем от доставки
+                    db.commit()
+
+
 # ---------------------------------------------------------------- digest
 
 
@@ -1040,7 +1132,7 @@ def _send_goal_deadline_alerts() -> None:
     пользователя, 0 = выключено) и в сам день дедлайна. Колокольчик + TG.
     Вызывается раз в сутки вместе с дайджестом."""
     today = date.today()
-    tg_targets: list[tuple[int, str]] = []
+    tg_targets: list[tuple[int, int, str]] = []  # (chat_id, user_id, message)
 
     with SessionLocal() as db:
         rows = (
@@ -1112,16 +1204,19 @@ def _send_goal_deadline_alerts() -> None:
 
             chat_id = links.get(g.user_id)
             if chat_id is not None:
-                tg_targets.append((int(chat_id), message))
+                tg_targets.append((int(chat_id), g.user_id, message))
         db.commit()
 
     if sent:
         print(f"goal deadline alerts: {sent}, tg={len(tg_targets)}", flush=True)
-    for chat_id, message in tg_targets:
+    for chat_id, user_id, message in tg_targets:
+        text = f"🎯 <b>{html.escape(message)}</b>"
         try:
-            bot.send_message(chat_id, f"🎯 <b>{html.escape(message)}</b>")
+            bot.send_message(chat_id, text)
         except Exception as e:  # noqa: BLE001
             print(f"goal deadline send failed for {chat_id}: {_describe_error(e)}", flush=True)
+            if not _is_permanent(e):
+                _queue_retry(user_id, text)
 
 
 def _digest_loop() -> None:
@@ -1322,10 +1417,12 @@ def _deliver_due_reminders() -> None:
     """Наступившие напоминания: колокольчик на сайте + сообщение в TG.
 
     Помечаем sent сразу после создания уведомления: если Telegram недоступен,
-    напоминание не продублируется при следующем тике (in-app уже есть).
+    напоминание не продублируется при следующем тике (in-app уже есть), а
+    сообщение в TG уйдёт из очереди повторов.
     """
     now = datetime.now()
-    tg_targets: list[tuple[int, str, int]] = []  # (chat_id, text, reminder_id)
+    # (chat_id, user_id, text, reminder_id, remind_at)
+    tg_targets: list[tuple[int, int, str, int, datetime]] = []
 
     with SessionLocal() as db:
         due = (
@@ -1364,26 +1461,25 @@ def _deliver_due_reminders() -> None:
                 )
                 .first()
             )
-            if link:
-                tg_targets.append((int(link.chat_id), r.text, r.id))
-
             if r.recur_every:
                 # После простоя бота пропущенные циклы не доставляем по одному.
                 r.remind_at = latest_occurrence(r.remind_at, r.recur_every, r.recur_unit, now)
+            if link:
+                tg_targets.append((int(link.chat_id), r.user_id, r.text, r.id, r.remind_at))
+
             r.sent = True
             r.sent_at = now
         db.commit()
 
     print(f"delivered {len(due)} reminder(s), tg={len(tg_targets)}", flush=True)
-    for chat_id, text, reminder_id in tg_targets:
+    for chat_id, user_id, text, reminder_id, remind_at in tg_targets:
+        text = f"⏰ <b>Напоминание</b>\n\n{html.escape(text)}"
         try:
-            bot.send_message(
-                chat_id,
-                f"⏰ <b>Напоминание</b>\n\n{html.escape(text)}",
-                reply_markup=_reminder_keyboard(reminder_id),
-            )
+            bot.send_message(chat_id, text, reply_markup=_reminder_keyboard(reminder_id))
         except Exception as e:  # noqa: BLE001
             print(f"reminder send failed for {chat_id}: {_describe_error(e)}", flush=True)
+            if not _is_permanent(e):
+                _queue_retry(user_id, text, reminder_id, remind_at)
 
 
 def _redeliver_unacked() -> None:
@@ -1392,10 +1488,13 @@ def _redeliver_unacked() -> None:
 
     Интервал и максимум повторов — настройки пользователя
     (reminder_repeat_min = 0 отключает повторы). Повторы шлём только в TG:
-    в колокольчике уведомление и так висит непрочитанным.
+    в колокольчике уведомление и так висит непрочитанным. Повтор засчитываем
+    после отправки, чтобы сбой сети не расходовал лимит.
     """
     now = datetime.now()
-    tg_targets: list[tuple[int, str, int, int, int]] = []
+    waiting = {item.reminder_id for item in _retry_queue.copy()}
+    # (chat_id, text, reminder_id, remind_at, n, total)
+    tg_targets: list[tuple[int, str, int, datetime, int, int]] = []
 
     with SessionLocal() as db:
         rows = (
@@ -1422,6 +1521,9 @@ def _redeliver_unacked() -> None:
                 catch_up_recurring(r, now)
                 continue
 
+            if r.id in waiting:  # ещё не дошло само напоминание
+                continue
+
             repeat_min = u.reminder_repeat_min or 0
             repeat_max = u.reminder_repeat_max or 0
             if repeat_min <= 0 or r.repeat_count >= repeat_max:
@@ -1433,12 +1535,12 @@ def _redeliver_unacked() -> None:
             if chat_id is None:
                 continue
 
-            r.repeat_count += 1
-            r.sent_at = now
-            tg_targets.append((int(chat_id), r.text, r.id, r.repeat_count, repeat_max))
+            tg_targets.append(
+                (int(chat_id), r.text, r.id, r.remind_at, r.repeat_count + 1, repeat_max)
+            )
         db.commit()
 
-    for chat_id, text, reminder_id, n, total in tg_targets:
+    for chat_id, text, reminder_id, remind_at, n, total in tg_targets:
         try:
             bot.send_message(
                 chat_id,
@@ -1447,6 +1549,15 @@ def _redeliver_unacked() -> None:
             )
         except Exception as e:  # noqa: BLE001
             print(f"reminder repeat failed for {chat_id}: {_describe_error(e)}", flush=True)
+            if not _is_permanent(e):
+                return  # остальные тоже подождут следующего тика
+
+        with SessionLocal() as db:
+            r = _unanswered_reminder(db, reminder_id, remind_at)
+            if r is not None:
+                r.repeat_count = n
+                r.sent_at = datetime.now()
+                db.commit()
 
 
 def _reminders_loop() -> None:
@@ -1454,6 +1565,10 @@ def _reminders_loop() -> None:
     тело обёрнуто в try/except, чтобы разовая ошибка не убила поток."""
     print("reminders loop started", flush=True)
     while True:
+        try:
+            _retry_failed_sends()
+        except Exception as e:  # noqa: BLE001
+            print(f"retry loop error: {_describe_error(e)}", flush=True)
         try:
             _deliver_due_reminders()
         except Exception as e:  # noqa: BLE001
