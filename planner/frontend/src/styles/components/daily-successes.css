@@ -24,7 +24,6 @@
 .success-form textarea::placeholder { color: var(--text-muted); }
 .success-form textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .success-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.success-form-actions button { padding: 8px 12px; min-height: 36px; font-size: .85rem; }
 .successes-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .success-entry { --success-color: var(--accent); padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid color-mix(in srgb, var(--success-color) 55%, var(--line)); border-radius: 10px; background: var(--card-bg); min-width: 0; }
 .success-entry--editing { outline: 1px solid var(--accent); outline-offset: 1px; }

@@ -40,7 +40,7 @@
 .template-info { flex:1; min-width:0; }
 .template-title-row { display:flex; align-items:center; gap:8px; min-height:36px; }
 .template-title-row .template-name { display:block; line-height:1.5; }
-.task-modal.apply-template-modal, .modal.apply-template-modal { width:min(680px,calc(100vw - 32px)) !important; max-width:680px !important; }
+.task-modal.apply-template-modal, .modal.apply-template-modal { width:min(680px,calc(100vw - 32px)); max-width:680px; }
 .apply-template-modal .ui-modal-heading { position:sticky; top:-1px; background:inherit; z-index:1; padding:0 0 8px; margin-bottom:0; border-bottom:1px solid var(--line); }
 .apply-template-modal .templates-list { margin-top:0; }
 .apply-template-modal .template-actions { min-height:36px; }
@@ -110,7 +110,7 @@
 :root[data-theme="dark"] .modal label { color:var(--text-soft) !important; }
 :root[data-theme="dark"] :is(.week-task-type-title,.week-repeat-title,.week-checkbox-text) { color:var(--text-soft); }
 :root[data-theme="dark"] .week-checkbox-box { background:var(--surface-input); border-color:var(--line-strong); }
-.week-important-row .week-checkbox-pretty { flex-direction:row !important; align-items:center; gap:8px !important; }
+.week-important-row .week-checkbox-pretty { flex-direction:row; align-items:center; gap:8px; }
 .week-important-row { flex-direction:column; gap:10px; }
 .week-important-row p { margin:0; }
 :root[data-theme="dark"] .week-checkbox-pretty input:checked + .week-checkbox-box { background:var(--accent-soft); border-color:var(--accent); }

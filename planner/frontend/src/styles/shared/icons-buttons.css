@@ -20,32 +20,34 @@
 .secondary-btn,
 .week-add-btn,
 .modal-cancel-btn {
-  min-height: 38px;
-  padding: 8px 14px;
+  min-height: 36px;
+  padding: 8px 12px;
   border: none;
-  border-radius: 999px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
   transition: transform 0.16s ease, opacity 0.16s ease, background 0.16s ease;
 }
 
 .primary-btn,
 .week-add-btn {
-  background: var(--accent);
+  background: #7564c2;
   color: #fff;
 }
 
 .primary-btn:hover,
 .week-add-btn:hover {
-  background: #6b4ae0;
+  background: #6757ad;
 }
 
 .secondary-btn,
 .modal-cancel-btn {
-  background: #eee7ff;
-  color: #3d3564;
+  background: #ece8f6;
+  color: #504872;
 }
 
 .secondary-btn:hover,
 .modal-cancel-btn:hover {
-  background: #ddd0ff;
+  background: #e2ddf0;
 }

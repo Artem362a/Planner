@@ -12,11 +12,16 @@
 @import "./styles/pages/day-planner.css";
 @import "./styles/components/task-controls.css";
 @import "./styles/components/modals.css";
+@import "./styles/components/subtasks-form.css";
+@import "./styles/components/task-time-fields.css";
+@import "./styles/components/priority-select.css";
+@import "./styles/components/templates.css";
+@import "./styles/components/category-manager.css";
+@import "./styles/components/fab.css";
 @import "./styles/pages/week-planner.css";
 @import "./styles/pages/about.css";
 @import "./styles/pages/account.css";
 @import "./styles/responsive.css";
-@import "./styles/components/modal-polish.css";
 @import "./styles/pages/day-mobile-fixes.css";
 @import "./styles/pages/feedback.css";
 @import "./styles/pages/week-progress.css";
@@ -28,7 +33,6 @@
 @import "./styles/pages/goals.css";
 @import "./styles/pages/goal-form.css";
 @import "./styles/components/goal-stages-editor.css";
-@import "./styles/pages/week-final-fixes.css";
 @import "./styles/pages/statistics.css";
 @import "./styles/pages/inbox.css";
 @import "./styles/pages/experimental.css";

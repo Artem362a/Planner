@@ -7,13 +7,13 @@
 
 .goal-create-modal {
   min-height: 460px;
-  max-height: none !important;
+  max-height: none;
   transition: width 0.2s ease, max-width 0.2s ease;
 }
 
 .goal-create-modal--expanded {
-  width: min(880px, calc(100vw - 24px)) !important;
-  max-width: 880px !important;
+  width: min(880px, calc(100vw - 24px));
+  max-width: 880px;
 }
 
 .goal-create-modal-header {

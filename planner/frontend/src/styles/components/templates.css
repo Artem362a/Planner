@@ -1,0 +1,108 @@
+/* Day and week templates: save dialog and the list of saved ones */
+
+.save-template-modal {
+  gap: 16px;
+}
+
+.save-template-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #3d3466;
+  margin: 0 0 4px;
+}
+
+.save-template-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.save-template-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #6b5f8e;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.save-template-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #d5cfee;
+  font-size: 14px;
+  background: #faf8ff;
+  color: #332c56;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.save-template-input:focus {
+  border-color: #9d84eb;
+  box-shadow: 0 0 0 3px rgba(127, 93, 255, 0.1);
+}
+
+.template-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.template-delete-btn {
+  color: #d36b6b;
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 6px;
+}
+
+.templates-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.template-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  transition: background 0.12s ease;
+}
+
+.template-item:hover {
+  background: #f3f0fb;
+}
+
+.template-color-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.template-name {
+  flex: 1;
+  font-size: 13px;
+  color: #3d3466;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.template-edit-btn {
+  border: none;
+  background: transparent;
+  color: #9485c4;
+  font-size: 15px;
+  cursor: pointer;
+  padding: 2px 5px;
+  line-height: 1;
+  border-radius: 6px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.template-edit-btn:hover {
+  background: #e8e1f8;
+  color: #6b51c4;
+}

@@ -1,0 +1,69 @@
+/* Subtasks editor inside the task and goal dialogs */
+
+.subtasks-form-block {
+  margin-top: 14px;
+  max-width: 100%;
+  padding-top: 8px;
+}
+
+.subtasks-form-title {
+  margin-bottom: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #3f3858;
+}
+
+.subtasks-form-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.subtasks-form-input-row input {
+  min-width: 0;
+}
+
+.subtasks-form-input-row button {
+  justify-self: end;
+  width: 34px;
+  min-width: 34px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #000;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.subtasks-form-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding-left: 0;
+}
+
+.subtasks-form-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.subtasks-form-text {
+  font-size: 13px;
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.subtasks-form-remove {
+  color: #e74c3c;
+  font-size: 14px;
+  padding: 0 4px;
+}

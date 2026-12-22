@@ -113,22 +113,8 @@
 
 /* Description textarea in create/edit modal */
 .inbox-textarea {
-  width: 100%;
-  border: 1px solid #d8d8e6;
-  border-radius: 10px;
-  padding: 10px 12px;
-  font-size: 14px;
-  font-family: inherit;
-  resize: vertical;
-  box-sizing: border-box;
   margin-top: 4px;
-  color: #2d2c72;
-  background: #faf9ff;
-}
-.inbox-textarea:focus {
-  outline: none;
-  border-color: #9b7cf4;
-  box-shadow: 0 0 0 2px rgba(155, 124, 244, 0.18);
+  resize: vertical;
 }
 
 .day-task-item--assigned {

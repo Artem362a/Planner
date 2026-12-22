@@ -188,7 +188,7 @@
 }
 
 .task-editor-modal .task-modal-form {
-  gap: 6px !important;
+  gap: 6px;
 }
 
 .task-editor-modal .task-modal-form label {
@@ -209,7 +209,7 @@
 }
 
 .task-editor-modal .task-modal-buttons {
-  margin-top: 4px !important;
+  margin-top: 4px;
 }
 
 .task-modal-heading {
@@ -223,7 +223,7 @@
 .task-modal .task-modal-heading h3 {
   flex: 1;
   min-width: 0;
-  margin: 0 !important;
+  margin: 0;
 }
 
 .task-remind-header {

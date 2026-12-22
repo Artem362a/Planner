@@ -243,8 +243,6 @@
   background: #ffffff;
   box-shadow: 0 0 0 6px #f2edff;
   cursor: pointer;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease,
-    background 0.16s ease;
 }
 
 .week-task-type-option input:checked {
@@ -410,8 +408,6 @@
 }
 
 .week-import-modal {
-  width: min(520px, 100%);
-  max-width: 92vw;
   max-height: 80vh;
   display: flex;
   flex-direction: column;

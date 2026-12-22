@@ -302,8 +302,7 @@
     gap: 8px;
   }
 
-  .subtask-item label span,
-  .subtasks-form-text {
+  .subtask-item label span {
     word-break: break-word;
   }
 
@@ -345,15 +344,6 @@
     justify-content: center;
     width: 100%;
     height: auto;
-    min-height: 38px;
-    padding: 8px 12px;
-    border-radius: 10px;
-  }
-
-
-  .fab-add-task {
-    width: 50px;
-    height: 50px;
   }
 }
 .day-page-layout {
@@ -376,89 +366,11 @@
      получала поля по 32px. Десктопный padding живёт в day-planner.css. */
 }
 
-.day-page-floating-actions {
-  position: fixed;
-  right: 32px;
-  bottom: 32px;
-  z-index: 1200;
-
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-.fab-add-task {
-  width: 58px;
-  height: 58px;
-  border-radius: 50%;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-
-  box-shadow: 0 10px 28px rgba(74, 60, 111, 0.18);
-  transition:
-    transform 0.16s ease,
-    box-shadow 0.16s ease,
-    background 0.16s ease,
-    border-color 0.16s ease;
-}
-
-.fab-add-task:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 14px 34px rgba(74, 60, 111, 0.22);
-}
-
-.fab-add-task {
-  background: linear-gradient(180deg, #9d5ae0 0%, #8747cb 100%);
-  color: #fff;
-  font-size: 34px;
-  line-height: 1;
-}
-
 /* Большие экраны — чуть правее белой карточки */
-@media (min-width: 1400px) {
-  .day-page-floating-actions {
-    right: max(32px, calc((100vw - 1400px) / 2 - 84px));
-    bottom: 34px;
-  }
-}
 
 /* Планшеты и небольшие ноуты */
-@media (max-width: 1399px) {
-  .day-page-floating-actions {
-    right: 22px;
-    bottom: 22px;
-  }
-
-  .fab-add-task {
-    width: 56px;
-    height: 56px;
-  }
-}
 
 /* Телефоны */
-@media (max-width: 768px) {
-  .day-page-floating-actions {
-    right: 14px;
-    bottom: 18px;
-    gap: 10px;
-  }
-
-  .fab-add-task {
-    width: 54px;
-    height: 54px;
-  }
-
-  .fab-add-task {
-    font-size: 32px;
-  }
-}
-.task-modal-backdrop {
-  z-index: 2000;
-}
 .day-plan-card {
   display: flex;
   flex-direction: column;
