@@ -5,6 +5,7 @@ from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, contains_eager
+from overdue import overdue_tasks
 from task_progress import set_task_status
 
 from db import (
@@ -217,45 +218,7 @@ def create_overdue_reminder(
     today_start = datetime.combine(today, datetime.min.time())
     current_user_row = cast(Any, current_user)
 
-    pending_rows = (
-        db.query(DayTask)
-        .filter(
-            DayTask.user_id == current_user_row.id,
-            DayTask.day < today,
-            DayTask.status == 0,
-            DayTask.dismissed.isnot(True),
-        )
-        .order_by(DayTask.day.asc(), DayTask.order_index.asc(), DayTask.id.asc())
-        .all()
-    )
-
-    # A task may deliberately live in yesterday's logical plan while its real
-    # start is after midnight today. Do not call it overdue until that actual
-    # calendar day has passed.
-    from routers.day import _clock_to_minutes, _day_start_for_limit
-
-    actual_days: dict[int, date] = {}
-    for origin_day in {cast(Any, row).day for row in pending_rows}:
-        cursor = _clock_to_minutes(_day_start_for_limit(db, current_user_row, origin_day))
-        all_day_rows = (
-            db.query(DayTask)
-            .filter(DayTask.user_id == current_user_row.id, DayTask.day == origin_day)
-            .order_by(DayTask.order_index.asc(), DayTask.id.asc())
-            .all()
-        )
-        for raw_task in all_day_rows:
-            task = cast(Any, raw_task)
-            if task.start_time is not None:
-                cursor = (
-                    int(getattr(task, "start_day_offset", 0) or 0) * 1440
-                    + _clock_to_minutes(task.start_time)
-                )
-            actual_days[task.id] = origin_day + timedelta(days=cursor // 1440)
-            cursor += int(task.duration_min or 0)
-
-    count = sum(
-        1 for raw in pending_rows if actual_days.get(cast(Any, raw).id, cast(Any, raw).day) < today
-    )
+    count = len(overdue_tasks(db, current_user_row.id, today))
 
     if count == 0:
         return {"created": False, "count": 0}
@@ -270,7 +233,8 @@ def create_overdue_reminder(
             return "задачи"
         return "задач"
 
-    message = f"У вас {count} просроченных {_pluralize(count)}. Откройте план на день, чтобы перенести или игнорировать их."
+    overdue_word = "просроченная" if count % 10 == 1 and count % 100 != 11 else "просроченных"
+    message = f"У вас {count} {overdue_word} {_pluralize(count)}. Откройте план на день, чтобы перенести или игнорировать их."
 
     # Все существующие уведомления этого типа за сегодня для этого пользователя
     today_notifs = (

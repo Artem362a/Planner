@@ -15,6 +15,7 @@ from db import (
     WeekTask,
 )
 from dependencies import get_current_user, get_db
+from overdue import _clock_to_minutes, overdue_tasks
 from schedule_sync import lock_day_plan, lock_user_plan
 from task_progress import planned_remind_at, sync_task_progress, sync_task_reminder
 from volume_progress import day_tasks_to_out, set_day_volume
@@ -24,10 +25,6 @@ from serializers import *
 router = APIRouter()
 
 MAX_PLAN_SPAN_MIN = 48 * 60
-
-
-def _clock_to_minutes(value: _time) -> int:
-    return value.hour * 60 + value.minute
 
 
 def _parse_clock(value: str, field_name: str) -> _time:
@@ -574,103 +571,21 @@ def get_overdue_tasks(
         cat_color_map[cr.key] = cr.color
         cat_color_map[cr.title] = cr.color  # fallback по title
 
-    pending_past = (
-        db.query(DayTask)
-        .filter(
-            DayTask.user_id == current_user_row.id,
-            DayTask.day < today,
-            DayTask.status == 0,
-            DayTask.dismissed.isnot(True),
+    return [
+        OverdueTaskOut(
+            id=t.id,
+            title=t.title,
+            category=t.category,
+            category_color=cat_color_map.get(t.category) if t.category else None,
+            priority=t.priority,
+            day=t.day,
+            source_week_task_id=t.source_week_task_id,
+            week_start_date=wt.start_date if wt else None,
+            week_end_date=wt.end_date if wt else None,
+            subtasks=t.subtasks or [],
         )
-        .order_by(DayTask.day.asc(), DayTask.order_index.asc())
-        .all()
-    )
-
-    origin_days = {cast(Any, row).day for row in pending_past}
-    # Все дни прошедшие, поэтому без своих настроек день начинается в 06:00.
-    cursors = dict.fromkeys(origin_days, _clock_to_minutes(_time(6, 0)))
-    for day, start_time in (
-        db.query(DaySettings.day, DaySettings.start_time)
-        .filter(DaySettings.user_id == current_user_row.id, DaySettings.day.in_(origin_days))
-        .order_by(DaySettings.id.desc())
-    ):
-        cursors[day] = _clock_to_minutes(start_time)
-
-    actual_task_days: dict[int, date] = {}
-    for raw_day_task in (
-        db.query(DayTask)
-        .filter(DayTask.user_id == current_user_row.id, DayTask.day.in_(origin_days))
-        .order_by(DayTask.day.asc(), DayTask.order_index.asc(), DayTask.id.asc())
-    ):
-        day_task = cast(Any, raw_day_task)
-        cursor = cursors[day_task.day]
-        if day_task.start_time is not None:
-            cursor = (
-                int(getattr(day_task, "start_day_offset", 0) or 0) * 1440
-                + _clock_to_minutes(day_task.start_time)
-            )
-        actual_task_days[day_task.id] = day_task.day + timedelta(days=cursor // 1440)
-        cursors[day_task.day] = cursor + int(day_task.duration_min or 0)
-
-    week_tasks = {
-        cast(Any, row).id: row
-        for row in db.query(WeekTask).filter(
-            WeekTask.user_id == current_user_row.id,
-            WeekTask.id.in_({cast(Any, t).source_week_task_id for t in pending_past} - {None}),
-        )
-    }
-
-    result = []
-    seen_week_task_ids: set[int] = set()
-
-    for task in pending_past:
-        t = cast(Any, task)
-        # A task kept in yesterday's logical plan but scheduled after midnight
-        # belongs to today's real calendar time and is not overdue yet.
-        actual_day = actual_task_days.get(t.id, t.day)
-        if actual_day >= today:
-            continue
-        cat_color = cat_color_map.get(t.category) if t.category else None
-
-        if t.source_week_task_id is not None:
-            if t.source_week_task_id in seen_week_task_ids:
-                continue
-
-            week_task = week_tasks.get(t.source_week_task_id)
-            if week_task is None:
-                continue
-
-            wt = cast(Any, week_task)
-            if wt.end_date >= today:
-                continue
-            if wt.status == 1 and wt.task_type != "recurring":
-                continue
-
-            seen_week_task_ids.add(t.source_week_task_id)
-            result.append(OverdueTaskOut(
-                id=t.id,
-                title=t.title,
-                category=t.category,
-                category_color=cat_color,
-                priority=t.priority,
-                day=t.day,
-                source_week_task_id=t.source_week_task_id,
-                week_start_date=wt.start_date,
-                week_end_date=wt.end_date,
-                subtasks=t.subtasks or [],
-            ))
-        else:
-            result.append(OverdueTaskOut(
-                id=t.id,
-                title=t.title,
-                category=t.category,
-                category_color=cat_color,
-                priority=t.priority,
-                day=t.day,
-                subtasks=t.subtasks or [],
-            ))
-
-    return result
+        for t, wt in overdue_tasks(db, current_user_row.id, today)
+    ]
 
 
 @router.delete("/day-tasks/{task_id}/dismiss")

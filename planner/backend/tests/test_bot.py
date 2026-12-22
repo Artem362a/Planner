@@ -6,7 +6,7 @@ import html
 import importlib.util
 import logging
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -867,7 +867,7 @@ class TestPlanButtons:
 
 
 class TestOverdueCount:
-    """Число в сводке совпадает со списком просроченных в приложении."""
+    """Приложение, уведомление о просрочке и бот отбирают одни и те же задачи."""
 
     @pytest.mark.parametrize("status, task_type, expected", [
         (0, "normal", 1),
@@ -914,7 +914,43 @@ class TestOverdueCount:
             assert planner_bot._overdue_count(user_id, today) == 3
         finally:
             event.remove(engine, "before_cursor_execute", record)
-        assert len(selects) == 2
+        # Сами задачи, начало дней, все строки этих дней и недельные задачи.
+        assert len(selects) == 4
+
+    def _task(self, db, user, days_ago=1, **kw):
+        db.add(DayTask(user_id=user.id, day=date.today() - timedelta(days=days_ago), title="t", **kw))
+        db.commit()
+
+    def _counts(self, planner_bot, client, user, headers):
+        return (
+            planner_bot._overdue_count(user.id, date.today()),
+            len(client.get("/day-tasks/overdue", headers=headers).json()),
+            client.post("/notifications/overdue-reminder", headers=headers).json()["count"],
+        )
+
+    def test_task_after_midnight_is_not_overdue_yet(self, planner_bot, client, db, user, auth_headers):
+        self._task(db, user, start_time=time(0, 30), start_day_offset=1)
+        assert self._counts(planner_bot, client, user, auth_headers) == (0, 0, 0)
+
+    @pytest.mark.parametrize("ends_in, status, expected", [(1, 0, 0), (-1, 0, 1), (-1, 1, 0)])
+    def test_days_of_one_week_task_count_once(
+        self, planner_bot, client, db, user, auth_headers, ends_in, status, expected
+    ):
+        week_task = WeekTask(
+            user_id=user.id, name="w", status=status,
+            start_date=date.today() - timedelta(days=3), end_date=date.today() + timedelta(days=ends_in),
+        )
+        db.add(week_task)
+        db.commit()
+        for days_ago in (1, 2, 3):
+            self._task(db, user, days_ago, source_week_task_id=week_task.id)
+        assert self._counts(planner_bot, client, user, auth_headers) == (expected,) * 3
+
+    def test_empty_day_still_shows_overdue(self, planner_bot, db, user):
+        self._task(db, user)
+        text = planner_bot._format_plan(user.id, date.today())
+        assert "На сегодня задач нет" in text
+        assert "Просрочено задач: <b>1</b>" in text
 
 
 class TestTelegramSizeLimits:

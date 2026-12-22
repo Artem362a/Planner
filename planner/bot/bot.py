@@ -50,6 +50,7 @@ from db import (  # noqa: E402
     User,
     WeekTask,
 )
+from overdue import overdue_tasks  # noqa: E402
 from reminder_rules import (  # noqa: E402
     add_interval,
     catch_up_recurring,
@@ -393,46 +394,8 @@ def _today_tasks(user_id: int, day: date) -> list[DayTask]:
 
 
 def _overdue_count(user_id: int, day: date) -> int:
-    """Та же логика, что в приложении (GET /day-tasks/overdue):
-    прошедшие невыполненные неотклонённые задачи; задачи из недельной
-    дедуплицируются и не считаются, пока недельная ещё активна."""
     with SessionLocal() as db:
-        pending = (
-            db.query(DayTask)
-            .filter(
-                DayTask.user_id == user_id,
-                DayTask.day < day,
-                DayTask.status == 0,
-                DayTask.dismissed.isnot(True),
-            )
-            .all()
-        )
-
-        week_tasks = {
-            wt.id: wt
-            for wt in db.query(WeekTask).filter(
-                WeekTask.user_id == user_id,
-                WeekTask.id.in_({t.source_week_task_id for t in pending} - {None}),
-            )
-        }
-
-        count = 0
-        seen_week_task_ids: set[int] = set()
-        for t in pending:
-            swid = getattr(t, "source_week_task_id", None)
-            if swid is not None:
-                if swid in seen_week_task_ids:
-                    continue
-                wt = week_tasks.get(swid)
-                if wt is None:
-                    continue
-                if wt.end_date >= day:  # недельная ещё активна — не просрочка
-                    continue
-                if wt.status == 1 and wt.task_type != "recurring":
-                    continue
-                seen_week_task_ids.add(swid)
-            count += 1
-        return count
+        return len(overdue_tasks(db, user_id, day))
 
 
 def _toggle_day_task(user_id: int, task_id: int, status: int | None = None) -> bool:
@@ -465,8 +428,11 @@ def _format_plan(user_id: int, day: date) -> str:
     tasks = _today_tasks(user_id, day)
     header = f"🗓 <b>{day.day} {_RU_MONTHS[day.month]}</b>"
 
+    overdue = _overdue_count(user_id, day)
+    overdue_line = f"\n⚠️ Просрочено задач: <b>{overdue}</b>" if overdue else ""
+
     if not tasks:
-        return f"{header}\n\nНа сегодня задач нет 🙌"
+        return f"{header}\n\nНа сегодня задач нет 🙌" + (f"\n{overdue_line}" if overdue_line else "")
 
     done = sum(1 for t in tasks if t.status == 1)
     lines = [f"{header}  ·  выполнено {done}/{len(tasks)}", ""]
@@ -486,9 +452,8 @@ def _format_plan(user_id: int, day: date) -> str:
             title = f"<s>{title}</s>"
         lines.append(f"{mark} {title}{when}")
 
-    overdue = _overdue_count(user_id, day)
-    if overdue:
-        lines.append(f"\n⚠️ Просрочено задач: <b>{overdue}</b>")
+    if overdue_line:
+        lines.append(overdue_line)
     return "\n".join(lines)
 
 

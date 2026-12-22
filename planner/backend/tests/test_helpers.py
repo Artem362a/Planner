@@ -51,4 +51,5 @@ class TestPluralize:
 
         assert r.json()["count"] == n
         message = db.query(Notification.message).filter(Notification.created_by_user_id == user.id).scalar()
-        assert f" {n} просроченных {expected}. " in message
+        adjective = "просроченная" if expected == "задача" else "просроченных"
+        assert f" {n} {adjective} {expected}. " in message
