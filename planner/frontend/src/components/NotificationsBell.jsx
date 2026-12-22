@@ -264,6 +264,8 @@ export default function NotificationsBell() {
   const [reminderError, setReminderError] = React.useState("");
   const [reminderSaving, setReminderSaving] = React.useState(false);
   const wrapRef = React.useRef(null);
+  // A repeated click would send a second DELETE and report its 404 as an error.
+  const deletingRef = React.useRef(new Set());
 
   async function loadReminders() {
     try {
@@ -317,9 +319,19 @@ export default function NotificationsBell() {
     }
   }
 
-  function handleDeleteReminder(id) {
-    setReminders((prev) => prev.filter((r) => r.id !== id));
-    deleteReminder(id).catch(() => {});
+  async function handleDeleteReminder(id) {
+    if (deletingRef.current.has(id)) return;
+    deletingRef.current.add(id);
+    setReminderError("");
+    try {
+      await deleteReminder(id);
+      setReminders((prev) => prev.filter((r) => r.id !== id));
+    } catch (error) {
+      console.error(error);
+      setReminderError("Не удалось удалить напоминание");
+    } finally {
+      deletingRef.current.delete(id);
+    }
   }
 
   async function handleSnoozeReminder(id, minutes) {
@@ -435,17 +447,22 @@ export default function NotificationsBell() {
     setOpen(false);
   }
 
-  function handleDelete(item, e) {
+  async function handleDelete(item, e) {
     e.preventDefault();
     e.stopPropagation();
-    setItems((prev) => prev.filter((n) => n.id !== item.id));
     if (item.is_virtual) {
       const deleted = loadVirtualDeletedIds();
       deleted.add(item.id);
       saveVirtualDeletedIds(deleted);
     } else {
-      deleteNotification(item.id).catch(() => {});
+      try {
+        await deleteNotification(item.id);
+      } catch (error) {
+        console.error(error);
+        return;
+      }
     }
+    setItems((prev) => prev.filter((n) => n.id !== item.id));
   }
 
   const unreadCount = items.filter((item) => !item.is_read).length;
