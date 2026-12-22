@@ -225,6 +225,12 @@ function WeekPlannerPage() {
     viewKeyRef.current = viewKey;
   }, [viewKey]);
 
+  // Для действий в самом календаре: над другой неделей сообщение сбивало бы с толку.
+  function reportViewFailure(error, fallback) {
+    if (viewKeyRef.current === viewKey) reportFailure(error, fallback);
+    else console.error(error);
+  }
+
   async function loadCategories() {
     try {
       const items = await fetchCategories();
@@ -323,7 +329,7 @@ function WeekPlannerPage() {
       }
       await loadGoalRows(weekStart);
     } catch (e) {
-      reportFailure(e, "Не удалось отметить цель");
+      reportViewFailure(e, "Не удалось отметить цель");
     }
   }
 
@@ -707,7 +713,7 @@ function WeekPlannerPage() {
         );
         applySavedTask(task.id, saved);
       } catch (e) {
-        reportFailure(e, "Не удалось отметить задачу");
+        reportViewFailure(e, "Не удалось отметить задачу");
       }
       return;
     }
@@ -719,7 +725,7 @@ function WeekPlannerPage() {
       const saved = await persistUpdate(task.id, updated);
       applySavedTask(task.id, saved);
     } catch (e) {
-      reportFailure(e, "Не удалось отметить задачу");
+      reportViewFailure(e, "Не удалось отметить задачу");
     }
   }
 
@@ -939,7 +945,7 @@ function WeekPlannerPage() {
       await persistDelete(task.id);
       setTasks((prev) => prev.filter((t) => t.id !== task.id));
     } catch (e) {
-      reportFailure(e, "Не удалось удалить задачу");
+      reportViewFailure(e, "Не удалось удалить задачу");
     }
   }
 
@@ -1256,7 +1262,7 @@ async function handleDragEnd() {
     setTasks((prev) => prev.map((task) => (
       previousOrder.has(task.id) ? { ...task, order_index: previousOrder.get(task.id) } : task
     )));
-    reportFailure(e, "Не удалось сохранить порядок задач");
+    reportViewFailure(e, "Не удалось сохранить порядок задач");
   }
 }
 

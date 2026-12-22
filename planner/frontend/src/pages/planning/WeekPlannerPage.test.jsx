@@ -175,6 +175,24 @@ describe("switching the view while requests are in flight", () => {
     expect(container.textContent).not.toContain("Поздняя");
   });
 
+  it.each([
+    ["ticking a task", "updateWeekTask", ".week-row-title"],
+    ["deleting a task", "deleteWeekTask", '[aria-label="Удалить «Бег»"]'],
+  ])("does not report a failure of %s over another week", async (_name, method, selector) => {
+    let fail;
+    api[method].mockImplementation(() => new Promise((_resolve, reject) => {
+      fail = () => reject(new TypeError("Failed to fetch"));
+    }));
+    await render();
+    await settle("2026-10-05", [makeTask()]);
+    if (method === "deleteWeekTask") await click(button("Редактирование"));
+    await click(q(selector));
+    await nextWeek();
+    await settle("2026-10-12", []);
+    await act(async () => fail());
+    expect(q('[role="alert"]')).toBeNull();
+  });
+
   it("keeps the template being edited when the real week arrives", async () => {
     api.fetchWeekTemplates.mockResolvedValue([
       { id: 5, name: "Шаблон", color: "#9B7BE8", tasks: [{ name: "Из шаблона", start_offset: 0, end_offset: 0 }] },
