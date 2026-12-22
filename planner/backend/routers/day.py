@@ -16,7 +16,7 @@ from db import (
 )
 from dependencies import get_current_user, get_db
 from schedule_sync import lock_day_plan, lock_user_plan
-from task_progress import sync_task_progress, sync_task_reminder
+from task_progress import planned_remind_at, sync_task_progress, sync_task_reminder
 from volume_progress import day_tasks_to_out, set_day_volume
 from schemas import *
 from serializers import *
@@ -102,6 +102,7 @@ def _sync_computed_day_reminders(db: Session, user: Any, d: date) -> None:
 
     for raw in rows:
         task = cast(Any, raw)
+        planned_before = planned_remind_at(task)
         if task.start_time is not None:
             cursor = (
                 int(getattr(task, "start_day_offset", 0) or 0) * 1440
@@ -114,7 +115,7 @@ def _sync_computed_day_reminders(db: Session, user: Any, d: date) -> None:
             )
             task.remind_anchor_day_offset = cursor // 1440
 
-        sync_task_reminder(db, user.id, task)
+        sync_task_reminder(db, user.id, task, planned_before)
         cursor += int(task.duration_min or 0)
 
 
@@ -384,6 +385,7 @@ def update_task(
 
     lock_day_plan(db, current_user_row.id, d)
     old_status = task.status
+    planned_before = planned_remind_at(task)
     old_subtasks = [SubTask(**s).dict() for s in (task.subtasks or [])]
     old_week_task_id = task.source_week_task_id
 
@@ -436,7 +438,7 @@ def update_task(
 
     db.flush()
     _validate_day_timeline_limit(db, current_user_row, d)
-    sync_task_reminder(db, current_user_row.id, cast(Any, task))
+    sync_task_reminder(db, current_user_row.id, cast(Any, task), planned_before)
     db.commit()
     db.refresh(db_task)
 
@@ -471,8 +473,9 @@ def log_task_volume(
         raise HTTPException(404, "Task not found")
 
     lock_day_plan(db, current_user_row.id, d)
+    planned_before = planned_remind_at(db_task)
     set_day_volume(db, current_user_row.id, db_task, body.done)
-    sync_task_reminder(db, current_user_row.id, cast(Any, db_task))
+    sync_task_reminder(db, current_user_row.id, cast(Any, db_task), planned_before)
     db.commit()
     db.refresh(db_task)
     return day_tasks_to_out(db, current_user_row.id, [db_task])[0]

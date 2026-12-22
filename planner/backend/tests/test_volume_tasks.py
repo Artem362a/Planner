@@ -1,7 +1,7 @@
 """Объёмные недельные задачи: цель, единица и прогресс по дням."""
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
@@ -442,3 +442,21 @@ def test_week_volume_rejects_non_repeat_day_and_foreign_task(client, db, user, a
     assert client.put(f"/week-tasks/{week_id}/volume", headers=other_auth_headers, json={"day": MONDAY.isoformat(), "done": 1}).status_code == 404
     ok = client.put(f"/week-tasks/{week_id}/volume", headers=auth_headers, json={"day": MONDAY.isoformat(), "done": 2}).json()
     assert ok["volume_done"] == 2
+
+
+def test_logging_volume_keeps_a_snoozed_reminder(client, db, user, auth_headers):
+    tomorrow = date.today() + timedelta(days=1)
+    created = _create(client, auth_headers, start_date=tomorrow.isoformat(), end_date=tomorrow.isoformat()).json()
+    task = db.query(DayTask).filter(DayTask.source_week_task_id == created["id"]).one()
+    task.start_time, task.remind_lead_min = time(10, 0), 10
+    snoozed_to = datetime.combine(tomorrow, time(10, 5))
+    db.add(Reminder(user_id=user.id, text="x", kind="task", source_task_id=task.id, remind_at=snoozed_to))
+    db.commit()
+
+    for url, body in (
+        (f"/day/{tomorrow}/tasks/{task.id}/volume", {"done": 5}),
+        (f"/week-tasks/{created['id']}/volume", {"day": tomorrow.isoformat(), "done": 7}),
+    ):
+        assert client.put(url, headers=auth_headers, json=body).status_code == 200
+        db.expire_all()
+        assert db.query(Reminder).filter(Reminder.source_task_id == task.id).one().remind_at == snoozed_to

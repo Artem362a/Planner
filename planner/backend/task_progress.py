@@ -4,7 +4,7 @@ These helpers mutate the caller's transaction; committing remains its responsibi
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any, Iterator, cast
 
 from sqlalchemy.orm import Session
@@ -19,7 +19,30 @@ def date_range(start: date, end: date) -> Iterator[date]:
         yield start + timedelta(days=offset)
 
 
-def sync_task_reminder(db: Session, user_id: int, task: Any) -> None:
+def _reminder_anchor(task: Any) -> tuple[time | None, int]:
+    """Время, от которого отсчитывается напоминание, и сдвиг его дня."""
+    if task.start_time is not None:
+        return task.start_time, int(getattr(task, "start_day_offset", 0) or 0)
+    return (
+        getattr(task, "remind_anchor_time", None),
+        int(getattr(task, "remind_anchor_day_offset", 0) or 0),
+    )
+
+
+def planned_remind_at(task: Any) -> datetime | None:
+    """Когда напомнить по настройкам задачи; None, если напоминать не нужно."""
+    lead = getattr(task, "remind_lead_min", None)
+    anchor, anchor_day_offset = _reminder_anchor(task)
+    if lead is None or anchor is None or task.status != 0:
+        return None
+    return datetime.combine(
+        task.day + timedelta(days=anchor_day_offset), anchor
+    ) - timedelta(minutes=lead)
+
+
+def sync_task_reminder(
+    db: Session, user_id: int, task: Any, planned_before: datetime | None = None
+) -> None:
     """Приводит Reminder(kind='task') в соответствие задаче дня.
 
     Якорь времени — start_time (режим «Начало–Конец», авто-следует за
@@ -28,24 +51,18 @@ def sync_task_reminder(db: Session, user_id: int, task: Any) -> None:
     не пересчитывается сам при изменении соседних задач).
     Напоминание живёт, пока есть remind_lead_min и якорь, задача не выполнена
     и время напоминания ещё впереди; иначе удаляется.
+    planned_before — planned_remind_at задачи до правки. Если время не
+    изменилось, существующее напоминание могло уже сработать или быть отложено:
+    обновляем только текст.
     Задачу нужно flush'нуть до вызова (нужен task.id).
     """
     rem = db.query(Reminder).filter(Reminder.source_task_id == task.id).first()
 
-    lead = getattr(task, "remind_lead_min", None)
-    anchor = task.start_time or getattr(task, "remind_anchor_time", None)
-    anchor_day_offset = (
-        int(getattr(task, "start_day_offset", 0) or 0)
-        if task.start_time is not None
-        else int(getattr(task, "remind_anchor_day_offset", 0) or 0)
-    )
-    remind_at = None
-    if lead is not None and anchor is not None and task.status == 0:
-        remind_at = datetime.combine(
-            task.day + timedelta(days=anchor_day_offset), anchor
-        ) - timedelta(minutes=lead)
+    anchor, anchor_day_offset = _reminder_anchor(task)
+    remind_at = planned_remind_at(task)
+    unchanged = rem is not None and remind_at is not None and remind_at == planned_before
 
-    if remind_at is None or remind_at <= datetime.now():
+    if anchor is None or remind_at is None or (remind_at <= datetime.now() and not unchanged):
         if rem is not None:
             db.delete(rem)
         return
@@ -70,6 +87,9 @@ def sync_task_reminder(db: Session, user_id: int, task: Any) -> None:
         return
 
     rem_row = cast(Any, rem)
+    if unchanged:
+        rem_row.text = text
+        return
     if rem_row.remind_at != remind_at or rem_row.text != text:
         rem_row.text = text
         rem_row.remind_at = remind_at

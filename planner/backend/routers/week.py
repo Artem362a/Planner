@@ -16,6 +16,7 @@ from dependencies import get_current_user, get_db
 from task_progress import (
     complete_week_task_days,
     date_range,
+    planned_remind_at,
     reopen_week_task_day,
     sync_task_reminder,
 )
@@ -673,8 +674,9 @@ def api_log_week_task_volume(
         db.add(day_task)
         db.flush()
 
+    planned_before = planned_remind_at(day_task)
     set_day_volume(db, current_user_row.id, day_task, body.done)
-    sync_task_reminder(db, current_user_row.id, cast(Any, day_task))
+    sync_task_reminder(db, current_user_row.id, cast(Any, day_task), planned_before)
     db.commit()
     db.refresh(row)
 
