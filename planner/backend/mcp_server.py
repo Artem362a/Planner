@@ -554,20 +554,56 @@ def create_day_task(
 ) -> dict[str, Any]:
     """Create a task on YYYY-MM-DD. Times use local HH:MM format."""
     arguments = locals().copy()
-    body = TaskIn(
-        title=title,
-        start_time=start_time,
-        start_day_offset=start_day_offset,
-        duration_min=duration_min,
-        priority=priority,
-        category=category,
-        subtasks=subtasks or [],
-        remind_lead_min=remind_lead_min,
-    )
-    return _execute(
-        "tasks:create", "create_day_task", arguments,
-        lambda db, user: day_router.create_task(day=day, body=body, db=db, current_user=user),
-    )
+
+    def operation(db, user):
+        body = TaskIn(
+            title=title,
+            start_time=start_time,
+            start_day_offset=start_day_offset,
+            duration_min=duration_min,
+            priority=priority,
+            category=category,
+            subtasks=subtasks or [],
+            remind_lead_min=remind_lead_min,
+        )
+        _anchor_reminder(db, user, day, body)
+        return day_router.create_task(day=day, body=body, db=db, current_user=user)
+
+    return _execute("tasks:create", "create_day_task", arguments, operation)
+
+
+def _parse_day(day: str) -> date:
+    try:
+        return date.fromisoformat(day)
+    except ValueError as exc:
+        raise HTTPException(400, "Bad date format, use YYYY-MM-DD") from exc
+
+
+def _anchor_reminder(
+    db: Any, user: User, day: str, body: TaskIn, task_id: int | None = None
+) -> None:
+    """Anchor the reminder of a task without start_time to its place in the day.
+
+    The web form sends this anchor itself; MCP clients have no field for it.
+    Without task_id the task is about to be added at the end of the day.
+    """
+    if body.start_time or body.remind_lead_min is None or body.remind_lead_min < 0:
+        return
+    parsed_day = _parse_day(day)
+    rows = db.query(DayTask).filter(
+        DayTask.user_id == user.id, DayTask.day == parsed_day
+    ).order_by(DayTask.order_index.asc(), DayTask.id.asc()).all()
+    day_start = day_router._day_start_for_limit(db, user, parsed_day)
+    cursor = day_router._clock_to_minutes(day_start)
+    for row in rows:
+        if row.id == task_id:
+            break
+        if row.start_time is not None:
+            cursor = (row.start_day_offset or 0) * 1440 + day_router._clock_to_minutes(row.start_time)
+        cursor += row.duration_min or 0
+    offset, minutes = divmod(cursor, 1440)
+    body.remind_anchor_time = f"{minutes // 60:02d}:{minutes % 60:02d}"
+    body.remind_anchor_day_offset = offset
 
 
 def _merged_day_task(
@@ -587,10 +623,7 @@ def _merged_day_task(
     subtasks: list[SubTask] | None = None,
     remind_lead_min: int | None = None,
 ) -> TaskIn:
-    try:
-        parsed_day = date.fromisoformat(day)
-    except ValueError as exc:
-        raise HTTPException(400, "Bad date format, use YYYY-MM-DD") from exc
+    parsed_day = _parse_day(day)
     row = db.query(DayTask).filter(
         DayTask.id == task_id,
         DayTask.day == parsed_day,
@@ -641,6 +674,8 @@ def edit_day_task(
         body = _merged_day_task(db, user, day, task_id, **{
             key: value for key, value in arguments.items() if key not in {"day", "task_id"}
         })
+        if clear_start_time or start_time is not None or remind_lead_min is not None:
+            _anchor_reminder(db, user, day, body, task_id)
         return day_router.update_task(
             day=day, task_id=task_id, body=body, db=db, current_user=user
         )

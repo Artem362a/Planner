@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from datetime import date
+from datetime import date, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -20,6 +20,7 @@ from db import (
     McpOAuthClient,
     McpOAuthGrant,
     McpOAuthRefreshToken,
+    Reminder,
 )
 from mcp_auth import MCP_RESOURCE_URL, issue_tokens, pkce_s256
 
@@ -495,3 +496,50 @@ def test_token_verifier_runs_off_the_event_loop(mcp_user, monkeypatch):
     assert asyncio.run(mcp_server.DayPlanTokenVerifier().verify_token("unknown")) is None
     assert len(threads) == 1
     assert threads[0] != threading.get_ident()
+
+
+def test_reminder_without_start_time_follows_the_day_timeline(mcp_user, db):
+    day = (date.today() + timedelta(days=14)).isoformat()
+    mcp_server.create_day_task(day, "First", duration_min=90)
+    task = mcp_server.create_day_task(day, "Second", duration_min=30, remind_lead_min=10)
+    assert task["remind_lead_min"] == 10
+    # The day starts at 06:00 and the first task ends at 07:30.
+    assert [r["remind_at"][:16] for r in mcp_server.list_reminders()] == [f"{day}T07:20"]
+
+
+def test_reminder_survives_clearing_the_start_time(mcp_user, db):
+    day = (date.today() + timedelta(days=14)).isoformat()
+    first = mcp_server.create_day_task(day, "First", duration_min=90)
+    task = mcp_server.create_day_task(day, "Second", duration_min=30, remind_lead_min=10)
+    mcp_server.edit_day_task(day, task["id"], start_time="12:00")
+    mcp_server.edit_day_task(day, first["id"], duration_min=120)
+    edited = mcp_server.edit_day_task(day, task["id"], clear_start_time=True)
+    assert edited["remind_lead_min"] == 10
+    # Recomputed for the longer first task, not reused from the first anchor.
+    assert [r["remind_at"][:16] for r in mcp_server.list_reminders()] == [f"{day}T07:50"]
+
+
+def test_reminder_can_be_set_on_a_task_without_start_time(mcp_user, db):
+    day = (date.today() + timedelta(days=14)).isoformat()
+    task = mcp_server.create_day_task(day, "Task", duration_min=30)
+    mcp_server.edit_day_task(day, task["id"], remind_lead_min=10)
+    assert [r["remind_at"][:16] for r in mcp_server.list_reminders()] == [f"{day}T05:50"]
+
+
+def test_new_reminder_keeps_fired_reminders_of_other_tasks(mcp_user, db):
+    today = date.today()
+    fired_task = DayTask(
+        user_id=mcp_user.id, day=today, title="Fired", priority="medium", status=0,
+        subtasks=[], order_index=0, remind_lead_min=0,
+    )
+    db.add(fired_task)
+    db.flush()
+    db.add(Reminder(
+        user_id=mcp_user.id, text="Fired", kind="task", source_task_id=fired_task.id,
+        remind_at=datetime.now() - timedelta(minutes=5), sent=True,
+    ))
+    db.commit()
+
+    mcp_server.create_day_task(today.isoformat(), "New", duration_min=30, remind_lead_min=10)
+    db.expire_all()
+    assert db.query(Reminder).filter(Reminder.source_task_id == fired_task.id).count() == 1
