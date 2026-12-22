@@ -729,11 +729,18 @@ def _moved_task_row(user_id: int, t: Any, new_date: date, order_index: int) -> D
     )
 
 
-def _add_volume(target: Any, amount: int | None) -> None:
-    """Перенести сделанный объём с удаляемого экземпляра, чтобы прогресс
-    объёмной недельной задачи не «откатился» при переносе."""
-    if amount:
-        target.volume_done = int(getattr(target, "volume_done", None) or 0) + int(amount)
+def _remove_moved_source(db: Session, user_id: int, t: Any) -> None:
+    """Убрать экземпляр, который переехал на другой день.
+
+    Записанный объём — факт своего дня (и своей недели), поэтому такая строка
+    остаётся на месте, но больше не считается незакрытой.
+    """
+    if t.volume_done is None:
+        db.delete(t)
+        return
+    t.dismissed = True
+    t.remind_lead_min = None
+    sync_task_reminder(db, user_id, t)
 
 
 @router.post("/day/{day}/carry-over")
@@ -795,18 +802,17 @@ def carry_over_unfinished(
             else None
         )
         if existing is not None:
-            _add_volume(existing, t.volume_done)
-            db.delete(task)
+            existing.dismissed = False
+            _remove_moved_source(db, current_user_row.id, t)
             skipped += 1
             continue
 
         new_task = _moved_task_row(current_user_row.id, t, target, next_order)
-        _add_volume(new_task, t.volume_done)
         next_order += 1
         db.add(new_task)
         db.flush()
         sync_task_reminder(db, current_user_row.id, cast(Any, new_task))
-        db.delete(task)
+        _remove_moved_source(db, current_user_row.id, t)
         moved += 1
 
     db.flush()
@@ -893,8 +899,7 @@ def reschedule_task(
         new_task.dismissed = False
 
     for row in moved_rows:
-        _add_volume(new_task, row.volume_done)
-        db.delete(row)
+        _remove_moved_source(db, current_user_row.id, row)
 
     db.flush()
     _validate_day_timeline_limit(db, current_user_row, body.new_date)

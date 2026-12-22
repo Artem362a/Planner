@@ -106,6 +106,104 @@ def test_progress_survives_rescheduling(client, db, user, auth_headers):
     assert week[0]["volume_done"] == 25
 
 
+NEXT_MONDAY = date.today() + timedelta(days=7 - date.today().weekday())
+
+
+def _carry_over(client, headers, task, target):
+    assert target == task.day + timedelta(days=1)
+    return client.post(f"/day/{task.day.isoformat()}/carry-over", headers=headers)
+
+
+def _reschedule(client, headers, task, target):
+    return client.post(
+        f"/day-tasks/{task.id}/reschedule", headers=headers, json={"new_date": target.isoformat()}
+    )
+
+
+@pytest.mark.parametrize("move", [_carry_over, _reschedule])
+@pytest.mark.parametrize("extra_days", [0, 1], ids=["target_free", "target_occupied"])
+def test_moving_a_day_leaves_its_volume_there(client, db, user, auth_headers, move, extra_days):
+    tuesday = NEXT_MONDAY + timedelta(days=1)
+    week_id = _create(
+        client, auth_headers, start_date=NEXT_MONDAY.isoformat(),
+        end_date=(NEXT_MONDAY + timedelta(days=extra_days)).isoformat(),
+    ).json()["id"]
+    monday = _instances(db, user, week_id)[NEXT_MONDAY]
+    _log(client, auth_headers, NEXT_MONDAY, monday.id, 20)
+    client.patch(
+        f"/day/{NEXT_MONDAY}/tasks/{monday.id}", headers=auth_headers,
+        json={"title": monday.title, "start_time": "10:00", "remind_lead_min": 10},
+    )
+    assert db.query(Reminder).filter(Reminder.source_task_id == monday.id).count() == 1
+
+    db.expire_all()
+    assert move(client, auth_headers, monday, tuesday).status_code == 200
+
+    db.expire_all()
+    rows = _instances(db, user, week_id)
+    source, target = rows[NEXT_MONDAY], rows[tuesday]
+    # Исходный день хранит факт, но больше не считается незакрытым.
+    assert (source.volume_done, source.status, source.dismissed) == (20, 0, True)
+    assert db.query(Reminder).filter(Reminder.source_task_id == source.id).count() == 0
+    assert (target.volume_done, target.status, target.dismissed) == (None, 0, False)
+    assert client.post(f"/day/{NEXT_MONDAY}/carry-over", headers=auth_headers).json()["moved"] == 0
+
+    volume = _log(client, auth_headers, tuesday, target.id, 15).json()["volume"]
+    assert (volume["done_today"], volume["done_total"]) == (15, 35)
+
+
+@pytest.mark.parametrize("move", [_carry_over, _reschedule])
+def test_moving_a_day_does_not_shift_volume_to_the_next_week(client, db, user, auth_headers, move):
+    sunday = NEXT_MONDAY + timedelta(days=6)
+    week_id = _recurring(
+        client, auth_headers, repeat_days=[], start_date=NEXT_MONDAY.isoformat(),
+        end_date=(NEXT_MONDAY + timedelta(days=13)).isoformat(),
+    ).json()["id"]
+    task = _instances(db, user, week_id)[sunday]
+    _log(client, auth_headers, sunday, task.id, 2)
+    db.expire_all()
+    assert move(client, auth_headers, task, sunday + timedelta(days=1)).status_code == 200
+    assert _week(client, auth_headers, NEXT_MONDAY)[0]["volume_done"] == 2
+    assert _week(client, auth_headers, NEXT_MONDAY + timedelta(days=7))[0]["volume_done"] == 0
+
+
+def test_rescheduling_an_overdue_task_keeps_every_logged_day(client, db, user, auth_headers):
+    today = date.today()
+    days = [today - timedelta(days=n) for n in (4, 3, 2)]
+    week_id = _create(
+        client, auth_headers, start_date=days[0].isoformat(), end_date=days[2].isoformat()
+    ).json()["id"]
+    rows = _instances(db, user, week_id)
+    _log(client, auth_headers, days[0], rows[days[0]].id, 20)
+    _log(client, auth_headers, days[1], rows[days[1]].id, 5)
+    db.expire_all()
+    assert _reschedule(client, auth_headers, rows[days[0]], today + timedelta(days=1)).status_code == 200
+
+    db.expire_all()
+    volumes = {day: row.volume_done for day, row in _instances(db, user, week_id).items()}
+    assert volumes == {days[0]: 20, days[1]: 5, today + timedelta(days=1): None}
+    assert client.get("/day-tasks/overdue", headers=auth_headers).json() == []
+
+
+def test_schedule_change_does_not_complete_a_moved_away_day(client, db, user, auth_headers):
+    week_id = _create(
+        client, auth_headers, start_date=NEXT_MONDAY.isoformat(),
+        end_date=(NEXT_MONDAY + timedelta(days=1)).isoformat(),
+    ).json()["id"]
+    monday = _instances(db, user, week_id)[NEXT_MONDAY]
+    _log(client, auth_headers, NEXT_MONDAY, monday.id, 20)
+    db.expire_all()
+    _reschedule(client, auth_headers, monday, NEXT_MONDAY + timedelta(days=1))
+    client.patch(f"/week-tasks/{week_id}", headers=auth_headers, json={
+        "name": "Прочитать книгу", "start_date": (NEXT_MONDAY + timedelta(days=1)).isoformat(),
+        "end_date": (NEXT_MONDAY + timedelta(days=2)).isoformat(),
+        "task_type": "volume", "volume_value": 100, "volume_unit": "стр.",
+    })
+    db.expire_all()
+    kept = _instances(db, user, week_id)[NEXT_MONDAY]
+    assert (kept.volume_done, kept.status, kept.dismissed) == (20, 0, True)
+
+
 @pytest.mark.parametrize("before, after", [
     ({}, {"start_date": "2025-06-03"}),
     (

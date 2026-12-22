@@ -510,7 +510,7 @@ def api_update_week_task(
             continue
         if day_task.volume_done is None:
             db.delete(raw_day_task)
-        else:
+        elif not day_task.dismissed:
             day_task.status = 1
             sync_task_reminder(db, current_user_row.id, day_task)
     db.flush()
