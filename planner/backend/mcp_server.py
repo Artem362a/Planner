@@ -49,6 +49,7 @@ from routers import schedule as schedule_router
 from routers import statistics as statistics_router
 from routers import templates as templates_router
 from routers import week as week_router
+from schedule_sync import lock_user_plan
 from schemas import (
     CategoryIn,
     CategoryUpdateIn,
@@ -616,6 +617,7 @@ def _anchor_reminder(
     if body.start_time or body.remind_lead_min is None or body.remind_lead_min < 0:
         return
     parsed_day = _parse_day(day)
+    lock_user_plan(db, user.id)
     rows = db.query(DayTask).filter(
         DayTask.user_id == user.id, DayTask.day == parsed_day
     ).order_by(DayTask.order_index.asc(), DayTask.id.asc()).all()
@@ -650,6 +652,9 @@ def _merged_day_task(
     remind_lead_min: int | None = None,
 ) -> TaskIn:
     parsed_day = _parse_day(day)
+    # The body repeats every field of the row, so a row read before the lock
+    # would undo a change saved while this call was waiting.
+    lock_user_plan(db, user.id)
     row = db.query(DayTask).filter(
         DayTask.id == task_id,
         DayTask.day == parsed_day,
@@ -816,6 +821,7 @@ def edit_week_task(
     arguments = locals().copy()
 
     def operation(db, user):
+        lock_user_plan(db, user.id)
         row = db.query(WeekTask).filter(
             WeekTask.id == task_id, WeekTask.user_id == user.id
         ).first()

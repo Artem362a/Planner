@@ -1,18 +1,23 @@
 """Parallel requests of one user must not duplicate day rows, settings, notes or check-ins."""
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, time
 from threading import Barrier, BrokenBarrierError
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from mcp.server.auth.provider import AccessToken
 from sqlalchemy import event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
+import mcp_server
 from auth import create_access_token
-from db import Base, SCHEMAS, DayNote, DaySettings, DayTask, Goal, GoalCheckin, Reminder, User, UserSession, WeekTask, engine
+from db import (
+    Base, SCHEMAS, DayNote, DaySettings, DayTask, Goal, GoalCheckin, McpAllowlistEntry, Reminder, User,
+    UserSession, WeekTask, engine,
+)
 from dependencies import get_db
 from main import app
 
@@ -52,6 +57,20 @@ def parallel():
         with engine.begin() as connection:
             for name in schemas.values():
                 connection.execute(DropSchema(name, cascade=True))
+
+
+@pytest.fixture
+def mcp_parallel(parallel, monkeypatch):
+    _, sessions, user_id = parallel
+    with sessions() as db:
+        db.add(McpAllowlistEntry(user_id=user_id, enabled=True))
+        db.commit()
+    access = AccessToken(
+        token="race", client_id="race", scopes=["tasks:create", "tasks:edit", "goals:edit"], subject=str(user_id),
+    )
+    monkeypatch.setattr(mcp_server, "get_access_token", lambda: access)
+    monkeypatch.setattr(mcp_server, "SessionLocal", sessions)
+    return parallel
 
 
 def _run_together(sessions, *calls):
@@ -283,3 +302,55 @@ def test_two_toggles_of_a_recurring_goal(parallel, url, body):
     _run_together(sessions, toggle, toggle)
     with sessions() as db:
         assert [row.done for row in db.query(GoalCheckin)] == [False]
+
+
+@pytest.mark.parametrize("tool, arguments, expected", [
+    (mcp_server.edit_day_task, {"duration_min": 30}, ("new", 1, 30)),
+    (mcp_server.complete_day_task, {"completed": False}, ("new", 0, 60)),
+], ids=["edit", "complete"])
+def test_mcp_day_task_edit_keeps_a_change_made_meanwhile(mcp_parallel, tool, arguments, expected):
+    client, sessions, user_id = mcp_parallel
+    with sessions() as db:
+        db.add(DayTask(user_id=user_id, day=MONDAY, title="old", duration_min=60))
+        db.commit()
+
+    def change():
+        body = {"title": "new", "status": 1, "duration_min": 60}
+        assert client.patch(f"/day/{MONDAY}/tasks/1", json=body).status_code == 200
+
+    with _just_before_lock(change):
+        tool(day=MONDAY.isoformat(), task_id=1, **arguments)
+    with sessions() as db:
+        row = db.query(DayTask).one()
+        assert (row.title, row.status, row.duration_min) == expected
+
+
+def test_mcp_week_task_edit_keeps_a_change_made_meanwhile(mcp_parallel):
+    client, sessions, user_id = mcp_parallel
+    task_id = _add_week_task(sessions, user_id, end_date=MONDAY)
+    with sessions() as db:
+        db.add(DayTask(user_id=user_id, day=MONDAY, title="зарядка", source_week_task_id=task_id))
+        db.commit()
+
+    def rename():
+        body = {"name": "бег", "start_date": MONDAY.isoformat(), "end_date": MONDAY.isoformat()}
+        assert client.patch(f"/week-tasks/{task_id}", json=body).status_code == 200
+
+    with _just_before_lock(rename):
+        mcp_server.edit_week_task(task_id=task_id, important=True)
+    with sessions() as db:
+        assert (db.query(WeekTask.name).scalar(), db.query(DayTask.title).scalar()) == ("бег", "бег")
+
+
+def test_mcp_reminder_of_a_new_task_counts_a_task_added_meanwhile(mcp_parallel):
+    client, sessions, _ = mcp_parallel
+    assert client.put(f"/day/{MONDAY}/settings", json={"start_time": "08:00"}).status_code == 200
+
+    def add():
+        response = client.post(f"/day/{MONDAY}/tasks", json={"title": "first", "duration_min": 60})
+        assert response.status_code == 200
+
+    with _just_before_lock(add):
+        mcp_server.create_day_task(day=MONDAY.isoformat(), title="second", remind_lead_min=10)
+    with sessions() as db:
+        assert db.query(DayTask.remind_anchor_time).filter(DayTask.title == "second").scalar() == time(9)
