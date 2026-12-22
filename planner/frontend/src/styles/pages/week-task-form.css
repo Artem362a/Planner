@@ -190,9 +190,6 @@
   min-height: 36px;
   border-radius: 12px;
   border: 1px solid #d9d2ea;
-  font-size: 13px;
-  font-weight: 700;
-  color: #665d87;
   cursor: pointer;
   user-select: none;
   transition: background 0.16s ease, border-color 0.16s ease,
@@ -216,11 +213,6 @@
 .week-range-day {
   position: relative;
   border-radius: 10px;
-}
-
-.week-volume-block input {
-  width: 100%;
-  margin-top: 6px;
 }
 
 .week-repeat-day:hover {

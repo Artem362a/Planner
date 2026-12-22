@@ -135,7 +135,7 @@
 /* =========================
    Mobile (≤700px)
    Inbox-only: target `.day-task-item` that contains `.inbox-assign-btn` so
-   the day-planner grid layout from day-mobile-fixes (drag/check/time slots)
+   the grid layout of day-task-list.css (drag/check/time slots)
    doesn't leak in and squeeze the card. Goal: wider cards, shorter rows.
    ========================= */
 @media (max-width: 700px) {

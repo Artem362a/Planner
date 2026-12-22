@@ -4,13 +4,6 @@
   gap: 16px;
 }
 
-.save-template-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #3d3466;
-  margin: 0 0 4px;
-}
-
 .save-template-field {
   display: flex;
   flex-direction: column;
