@@ -149,6 +149,23 @@ class TestPasswordUpdate:
             json={"email": user.email, "password": "newpass99"},
         ).status_code == 200
 
+    def test_password_update_revokes_other_sessions(self, client, user, other_auth_headers):
+        def login():
+            r = client.post("/auth/login", json={"email": user.email, "password": "password123"})
+            return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+        other_device, current = login(), login()
+        r = client.patch(
+            "/auth/password",
+            headers=current,
+            json={"current_password": "password123", "new_password": "newpass99"},
+        )
+        assert r.status_code == 200
+
+        assert client.get("/auth/me", headers=other_device).status_code == 401
+        assert client.get("/auth/me", headers=current).status_code == 200
+        assert client.get("/auth/me", headers=other_auth_headers).status_code == 200
+
     def test_password_update_wrong_current(self, client, auth_headers):
         r = client.patch(
             "/auth/password",

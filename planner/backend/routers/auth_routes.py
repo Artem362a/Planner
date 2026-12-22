@@ -330,6 +330,7 @@ async def upload_avatar(
 @router.patch("/auth/password", response_model=MessageOut)
 def update_password(
     body: UserPasswordUpdateIn,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -345,6 +346,11 @@ def update_password(
         raise HTTPException(status_code=400, detail=password_error)
 
     current_user_row.password_hash = hash_password(new_password)
+    # Whoever knew the old password must not stay signed in on another device.
+    db.query(UserSession).filter(
+        UserSession.user_id == current_user_row.id,
+        UserSession.jti != _current_jti(request),
+    ).delete(synchronize_session=False)
     db.commit()
 
     return MessageOut(message="Password updated successfully")
