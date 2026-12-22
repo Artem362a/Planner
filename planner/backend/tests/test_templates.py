@@ -448,3 +448,63 @@ class TestApplyWeekTemplate:
         assert week_task.subtasks == [{"id": 1, "title": "floor", "done": False}]
         days = db.query(DayTask).filter(DayTask.source_week_task_id == week_task.id).all()
         assert [(d.status, d.subtasks[0]["done"]) for d in days] == [(0, False)] * 2
+
+
+class TestTemplateEdits:
+    @pytest.mark.parametrize("sent, stored", [("", None), ("08:30", "08:30"), (None, "07:00")])
+    def test_day_template_patch_changes_only_sent_fields(self, client, auth_headers, sent, stored):
+        created = client.post("/day-templates", headers=auth_headers, json={
+            "name": "old", "color": "#111111", "tasks": [{"title": "a"}], "day_start": "07:00",
+        }).json()
+        url = f"/day-templates/{created['id']}"
+
+        r = client.patch(url, headers=auth_headers, json={"name": "new", "day_start": sent})
+        assert r.status_code == 200
+        assert r.json() == {**created, "name": "new", "day_start": stored}
+
+        r = client.patch(url, headers=auth_headers, json={"color": "#222222", "tasks": [{"title": "b"}]})
+        assert (r.json()["name"], r.json()["color"]) == ("new", "#222222")
+        assert [task["title"] for task in r.json()["tasks"]] == ["b"]
+
+    @pytest.mark.parametrize("kind, method, suffix, body", [
+        ("day", "PATCH", "", {"name": "x"}),
+        ("day", "DELETE", "", None),
+        ("day", "POST", "/apply/2027-01-04", None),
+        ("week", "PATCH", "", {"name": "x"}),
+        ("week", "DELETE", "", None),
+        ("week", "POST", "/apply", {"week_start": "2027-01-04"}),
+    ])
+    def test_other_users_template_is_not_found(
+        self, client, db, other_user, auth_headers, kind, method, suffix, body
+    ):
+        from db import DayTemplate, WeekTemplate
+
+        model = DayTemplate if kind == "day" else WeekTemplate
+        theirs = model(user_id=other_user.id, name="theirs", color="#fff", tasks_json=[])
+        db.add(theirs)
+        db.commit()
+
+        r = client.request(
+            method, f"/{kind}-templates/{theirs.id}{suffix}", headers=auth_headers, json=body
+        )
+        expected = "Template not found" if kind == "day" else "Week template not found"
+        assert (r.status_code, r.json()["detail"]) == (404, expected)
+        db.expire_all()
+        assert db.get(model, theirs.id).name == "theirs"
+
+    def test_day_template_longer_than_two_days_is_not_applied(self, client, db, user, auth_headers):
+        from db import DayTask
+
+        tpl = client.post("/day-templates", headers=auth_headers, json={
+            "name": "tpl", "tasks": [{"title": "long", "duration_min": 2881}],
+        }).json()
+        r = client.post(f"/day-templates/{tpl['id']}/apply/{TODAY}", headers=auth_headers)
+        assert (r.status_code, r.json()["detail"]) == (400, "План не может продолжаться более 48 часов.")
+        assert db.query(DayTask).filter(DayTask.user_id == user.id).count() == 0
+
+    def test_unreadable_day_start_is_ignored(self, client, auth_headers):
+        tpl = client.post("/day-templates", headers=auth_headers, json={
+            "name": "tpl", "tasks": [{"title": "a"}], "day_start": "soon",
+        }).json()
+        assert client.post(f"/day-templates/{tpl['id']}/apply/{TODAY}", headers=auth_headers).status_code == 200
+        assert client.get(f"/day/{TODAY}/settings", headers=auth_headers).json()["start_time"] == "06:00"

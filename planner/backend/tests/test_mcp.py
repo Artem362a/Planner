@@ -624,3 +624,27 @@ def test_audit_log_hides_every_free_text_argument(client, mcp_user, auth_headers
     audit = client.get("/experimental/mcp/audit", headers=auth_headers)
     assert len(audit.json()) == 2
     assert "SECRET" not in audit.text
+
+
+@pytest.mark.parametrize("tool, arguments, message", [
+    ("get_day_plan", {"day": "soon"}, "Bad date format, use YYYY-MM-DD"),
+    ("get_day_note", {"day": "soon"}, "Invalid date format"),
+    ("edit_day_task", {"day": "soon", "task_id": 1}, "Bad date format, use YYYY-MM-DD"),
+    ("complete_day_task", {"day": "2027-01-04", "task_id": 999999999}, "Task not found"),
+    ("create_day_task", {"day": "soon", "title": "t"}, "Bad date format, use YYYY-MM-DD"),
+    ("reschedule_day_task", {"task_id": 999999999, "new_date": "2027-01-04"}, "Task not found"),
+    ("edit_week_task", {"task_id": 999999999}, "Week task not found"),
+    ("delete_week_task", {"task_id": 999999999}, "Week task not found"),
+    ("edit_inbox_item", {"task_id": 999999999}, "Inbox task not found"),
+    ("create_goal_stage", {"goal_id": 999999999, "title": "s"}, "Goal not found"),
+    ("set_day_start", {"day": "2027-01-04", "start_time": "soon"}, "Bad time format, use HH:MM"),
+    ("snooze_reminder", {"reminder_id": 999999999, "minutes": 0}, "minutes must be 1..10080"),
+    ("snooze_reminder", {"reminder_id": 999999999, "minutes": 5}, "Reminder not found"),
+    ("apply_day_template", {"template_id": 999999999, "day": "soon"}, "Bad date format, use YYYY-MM-DD"),
+    ("apply_day_template", {"template_id": 999999999, "day": "2027-01-04"}, "Template not found"),
+    ("get_university_schedule", {"week_start": "2027-01-04", "lesson_type": "exam"}, "permission"),
+])
+def test_refused_calls_are_explained(mcp_user, tool, arguments, message):
+    result = _call_tool(tool, **arguments)
+    assert result.isError
+    assert message in result.content[0].text

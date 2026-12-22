@@ -963,3 +963,34 @@ class TestReorderWeekTasks:
             json={"ordered_ids": [a["id"], 99999]},
         )
         assert r.status_code == 404
+
+
+class TestWeekTaskRules:
+    @pytest.mark.parametrize("method, suffix, body", [
+        ("PATCH", "", {"name": "x", "start_date": "2025-06-02", "end_date": "2025-06-02"}),
+        ("PUT", "/week-status", {"week_start": "2025-06-02", "status": 1}),
+        ("PUT", "/volume", {"day": "2025-06-02", "done": 1}),
+        ("DELETE", "", None),
+    ])
+    def test_other_users_task_is_not_found(self, client, db, other_user, auth_headers, method, suffix, body):
+        from db import WeekTask
+
+        theirs = WeekTask(
+            user_id=other_user.id, name="theirs", start_date=MONDAY, end_date=SUNDAY, task_type="recurring"
+        )
+        db.add(theirs)
+        db.commit()
+        r = client.request(method, f"/week-tasks/{theirs.id}{suffix}", headers=auth_headers, json=body)
+        assert (r.status_code, r.json()["detail"]) == (404, "Week task not found")
+        db.expire_all()
+        assert db.get(WeekTask, theirs.id).name == "theirs"
+
+    def test_volume_is_only_for_volume_tasks(self, client, auth_headers):
+        task = _create_week_task(client, auth_headers).json()
+        r = client.put(
+            f"/week-tasks/{task['id']}/volume", headers=auth_headers,
+            json={"day": MONDAY.isoformat(), "done": 1},
+        )
+        assert (r.status_code, r.json()["detail"]) == (
+            400, "Объём можно отмечать только у объёмной задачи"
+        )

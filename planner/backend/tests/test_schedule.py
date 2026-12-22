@@ -410,6 +410,17 @@ class TestScheduleApi:
         assert body["connected"] is True
         assert [event["subject"] for event in body["events"]] == ["Базы данных"]
 
+    def test_week_view_without_a_subscription_is_empty(self, client, auth_headers):
+        r = client.get("/schedule/week?week_start=2027-01-04", headers=auth_headers)
+        assert (r.status_code, r.json()["connected"], r.json()["events"]) == (200, False, [])
+
+    def test_week_view_rejects_an_unknown_lesson_type(self, client, auth_headers):
+        r = client.get("/schedule/week?week_start=2027-01-04&lesson_type=exam", headers=auth_headers)
+        assert (r.status_code, r.json()["detail"]) == (400, "Неизвестный тип занятия")
+
+    def test_week_view_needs_a_week(self, client, auth_headers):
+        assert client.get("/schedule/week", headers=auth_headers).status_code == 422
+
 
 FEED_URL = "https://stud.l9labs.ru/bot/ics/test-token"
 
