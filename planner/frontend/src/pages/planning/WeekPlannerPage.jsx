@@ -5,6 +5,7 @@ import TemplateColorPicker from "../../components/planning/TemplateColorPicker";
 import { formatPlanDate } from "../../utils/dates";
 import CategorySelect from "../../components/forms/CategorySelect";
 import CategoryManagerModal from "../../components/categories/CategoryManagerModal";
+import ModalDialog from "../../components/ModalDialog";
 import { CategoryIcon, PlusIcon, ChevronIcon } from "../../components/icons";
 import { VOLUME_UNIT_SUGGESTIONS } from "../../utils/volume";
 import { actionErrorText } from "../../utils/actionError";
@@ -1703,13 +1704,14 @@ async function handleDragEnd() {
 
             {isModalOpen && (
               <div className="modal-overlay">
-                <div
+                <ModalDialog
+                  aria-labelledby="week-task-form-title"
                   className={
                     "modal" + (form.taskType === "recurring" ? " modal-wide" : "")
                   }
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <h3>
+                  <h3 id="week-task-form-title">
                     {editingTask
                       ? "Редактировать задачу недели"
                       : "Новая задача на неделю"}
@@ -1999,14 +2001,14 @@ async function handleDragEnd() {
                       </button>
                     </div>
                   </form>
-                </div>
+                </ModalDialog>
               </div>
             )}
 
             {isSaveTemplateOpen && (
               <div className="modal-overlay" onClick={closeSaveTemplateModal}>
-                <div className="modal" onClick={(e) => e.stopPropagation()}>
-                  <h3>Новый шаблон недели</h3>
+                <ModalDialog aria-labelledby="week-save-template-title" className="modal" onClick={(e) => e.stopPropagation()}>
+                  <h3 id="week-save-template-title">Новый шаблон недели</h3>
 
                   <div className="template-name-row">
                     <span className="template-name-label">Название:</span>
@@ -2060,7 +2062,7 @@ async function handleDragEnd() {
                       Отмена
                     </button>
                   </div>
-                </div>
+                </ModalDialog>
               </div>
             )}
 
@@ -2069,8 +2071,8 @@ async function handleDragEnd() {
                 className="modal-overlay"
                 onClick={closeApplyTemplateModal}
               >
-                <div className="modal apply-template-modal" onClick={(e) => e.stopPropagation()}>
-                  <div className="ui-modal-heading"><h3>Шаблоны недели</h3><button type="button" className="secondary-btn" onClick={closeApplyTemplateModal}>Закрыть</button></div>
+                <ModalDialog aria-labelledby="week-templates-title" className="modal apply-template-modal" onClick={(e) => e.stopPropagation()}>
+                  <div className="ui-modal-heading"><h3 id="week-templates-title">Шаблоны недели</h3><button type="button" className="secondary-btn" onClick={closeApplyTemplateModal}>Закрыть</button></div>
 
                   {errorNotice}
 
@@ -2121,7 +2123,7 @@ async function handleDragEnd() {
                       Сохрани шаблон недели и используй его для похожих планов
                     </div>
                   )}
-                </div>
+                </ModalDialog>
               </div>
             )}
 

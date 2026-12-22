@@ -11,6 +11,7 @@ import {
 import { fetchCategories } from "../../api/tasks";
 import CategorySelect from "../../components/forms/CategorySelect";
 import CategoryManagerModal from "../../components/categories/CategoryManagerModal";
+import ModalDialog from "../../components/ModalDialog";
 import PrioritySelect from "../../components/forms/PrioritySelect";
 import { PlusIcon, ChevronIcon, DisclosureIcon } from "../../components/icons";
 import { actionErrorText } from "../../utils/actionError";
@@ -447,8 +448,8 @@ export default function InboxPage() {
       {/* Create / Edit modal */}
       {isFormOpen && (
         <div className="task-modal-backdrop">
-          <div className="task-modal" onClick={(e) => e.stopPropagation()}>
-            <h3>{editingTask ? "Редактировать задачу" : "Новая задача"}</h3>
+          <ModalDialog aria-labelledby="inbox-form-title" className="task-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 id="inbox-form-title">{editingTask ? "Редактировать задачу" : "Новая задача"}</h3>
 
             <form onSubmit={handleSubmit} className="task-modal-form">
               <label>
@@ -504,15 +505,15 @@ export default function InboxPage() {
                 </button>
               </div>
             </form>
-          </div>
+          </ModalDialog>
         </div>
       )}
 
       {/* Assign to Day modal */}
       {assignDay && (
         <div className="task-modal-backdrop" onClick={closeAssign}>
-          <div className="task-modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Назначить на день</h3>
+          <ModalDialog aria-labelledby="inbox-assign-day-title" className="task-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 id="inbox-assign-day-title">Назначить на день</h3>
             <p className="inbox-modal-task-name">«{assignDay.title}»</p>
 
             <div className="task-modal-form">
@@ -536,15 +537,15 @@ export default function InboxPage() {
                 Отмена
               </button>
             </div>
-          </div>
+          </ModalDialog>
         </div>
       )}
 
       {/* Assign to Week modal */}
       {assignWeek && (
         <div className="task-modal-backdrop" onClick={closeAssign}>
-          <div className="task-modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Назначить на неделю</h3>
+          <ModalDialog aria-labelledby="inbox-assign-week-title" className="task-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 id="inbox-assign-week-title">Назначить на неделю</h3>
             <p className="inbox-modal-task-name">«{assignWeek.title}»</p>
 
             <div className="task-modal-form">
@@ -571,7 +572,7 @@ export default function InboxPage() {
                 Отмена
               </button>
             </div>
-          </div>
+          </ModalDialog>
         </div>
       )}
 

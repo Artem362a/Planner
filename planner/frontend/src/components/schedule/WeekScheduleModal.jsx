@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchScheduleWeek } from "../../api/schedule";
 import { ChevronIcon } from "../icons";
+import ModalDialog from "../ModalDialog";
 
 const TYPE_LABELS = {
   lecture: "Лекция",
@@ -131,10 +132,9 @@ export default function WeekScheduleModal({ weekStart, onClose }) {
 
   return (
     <div className="modal-overlay schedule-modal-overlay" onClick={onClose}>
-      <section
+      <ModalDialog
+        as="section"
         className="schedule-modal"
-        role="dialog"
-        aria-modal="true"
         aria-labelledby="schedule-modal-title"
         onClick={(event) => event.stopPropagation()}
       >
@@ -228,7 +228,7 @@ export default function WeekScheduleModal({ weekStart, onClose }) {
             </>
           )}
         </div>
-      </section>
+      </ModalDialog>
     </div>
   );
 }

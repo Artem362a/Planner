@@ -504,3 +504,24 @@ it("shows imported tasks and does not log their contents", async () => {
   expect(container.querySelector(".day-task-title").textContent).toBe("Отчёт");
   expect(log).not.toHaveBeenCalled();
 });
+
+it("opens its modals as named dialogs that hold the focus", async () => {
+  api.fetchDayTasks.mockResolvedValue([task(1, "Отчёт", { duration_min: 60 })]);
+  await openList(DAY);
+  const opener = container.querySelector(".day-task-edit");
+  opener.focus();
+  await click(opener);
+  const form = container.querySelector('[role="dialog"]');
+  expect(document.getElementById(form.getAttribute("aria-labelledby")).textContent).toBe("Редактировать задачу");
+  expect(form.contains(document.activeElement)).toBe(true);
+
+  await click(form.querySelector(".category-picker-trigger"));
+  await click(document.querySelector(".category-picker-manage"));
+  const manager = document.activeElement.closest('[role="dialog"]');
+  expect(document.getElementById(manager.getAttribute("aria-labelledby")).textContent).toBe("Управление категориями");
+  await click([...manager.querySelectorAll("button")].find((element) => element.textContent.trim() === "Закрыть"));
+  expect(document.activeElement).toBe(form.querySelector(".category-picker-trigger"));
+
+  await click(button("Отмена"));
+  expect(document.activeElement).toBe(opener);
+});

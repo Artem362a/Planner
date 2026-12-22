@@ -9,6 +9,7 @@ import {
 } from "../../../api/tasks";
 import { errorText } from "../errorText";
 import ErrorNotice from "./ErrorNotice";
+import ModalDialog from "../../ModalDialog";
 
 const MONTHS_RU = [
   "января","февраля","марта","апреля","мая","июня",
@@ -310,14 +311,15 @@ export default function OverdueModal({ onClose }) {
 
   return (
     <div className="task-modal-backdrop" onClick={onClose}>
-      <div
+      <ModalDialog
+        aria-labelledby="overdue-modal-title"
         className="overdue-modal"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="od-header">
           <div className="od-header-left">
-            <span className="od-header-title">Незакрытые задачи</span>
+            <span className="od-header-title" id="overdue-modal-title">Незакрытые задачи</span>
             {total > 0 && <span className="od-header-badge">{total}</span>}
           </div>
           <div className="od-header-right">
@@ -402,7 +404,7 @@ export default function OverdueModal({ onClose }) {
             </section>
           )}
         </div>
-      </div>
+      </ModalDialog>
     </div>
   );
 }

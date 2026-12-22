@@ -23,6 +23,7 @@ import TemplateColorPicker from "../TemplateColorPicker";
 import PrioritySelect from "../../forms/PrioritySelect";
 import CategorySelect from "../../forms/CategorySelect";
 import DurationInput from "../../forms/DurationInput";
+import ModalDialog from "../../ModalDialog";
 import CategoryManagerModal from "../../categories/CategoryManagerModal";
 import { CategoryIcon, PlusIcon, DisclosureIcon } from "../../icons";
 import {
@@ -2965,8 +2966,8 @@ const overdueImportCandidates = useMemo(
         const stTask = subtaskModalTask;
         return (
           <div className="task-modal-backdrop" onClick={() => setTimelineSubtaskTaskId(null)}>
-            <div className="task-modal task-modal--subtasks" onClick={(e) => e.stopPropagation()}>
-              <h3>{stTask.title}</h3>
+            <ModalDialog aria-labelledby="day-subtasks-title" className="task-modal task-modal--subtasks" onClick={(e) => e.stopPropagation()}>
+              <h3 id="day-subtasks-title">{stTask.title}</h3>
               {actionNotice}
               <ul className="subtasks-list">
                 {stTask.subtasks.map((s) => (
@@ -2992,16 +2993,16 @@ const overdueImportCandidates = useMemo(
               >
                 Закрыть
               </button>
-            </div>
+            </ModalDialog>
           </div>
         );
       })()}
 
       {isModalOpen && (
         <div className="task-modal-backdrop">
-          <div className="task-modal task-editor-modal">
+          <ModalDialog aria-labelledby="day-task-form-title" className="task-modal task-editor-modal">
             <div className="task-modal-heading">
-              <h3>
+              <h3 id="day-task-form-title">
                 {editingTaskId === null
                   ? "Новая задача"
                   : "Редактировать задачу"}
@@ -3211,14 +3212,14 @@ const overdueImportCandidates = useMemo(
                 </button>
               </div>
             </form>
-          </div>
+          </ModalDialog>
         </div>
       )}
 
       {conflictState && (
         <div className="task-modal-backdrop">
-          <div className="task-modal">
-            <h3>Конфликт времени</h3>
+          <ModalDialog aria-labelledby="day-conflict-title" className="task-modal">
+            <h3 id="day-conflict-title">Конфликт времени</h3>
             <p className="conflict-modal-text">
               Задача <strong>«{conflictState.conflictTask.title}»</strong> зафиксирована на{" "}
               <strong>
@@ -3251,7 +3252,7 @@ const overdueImportCandidates = useMemo(
                 Отмена
               </button>
             </div>
-          </div>
+          </ModalDialog>
         </div>
       )}
 
@@ -3260,8 +3261,8 @@ const overdueImportCandidates = useMemo(
           className="task-modal-backdrop"
           onClick={() => setIsSaveTemplateOpen(false)}
         >
-          <div className="task-modal save-template-modal" onClick={(e) => e.stopPropagation()}>
-            <h3 className="save-template-title">Сохранить шаблон</h3>
+          <ModalDialog aria-labelledby="day-save-template-title" className="task-modal save-template-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 id="day-save-template-title" className="save-template-title">Сохранить шаблон</h3>
 
             <div className="save-template-field">
               <label className="save-template-label">Название</label>
@@ -3333,7 +3334,7 @@ const overdueImportCandidates = useMemo(
                 Отмена
               </button>
             </div>
-          </div>
+          </ModalDialog>
         </div>
       )}
 
@@ -3342,8 +3343,8 @@ const overdueImportCandidates = useMemo(
           className="task-modal-backdrop"
           onClick={() => { setIsApplyTemplateOpen(false); setEditingTemplateId(null); setApplyTemplateError(""); }}
         >
-          <div className="task-modal apply-template-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="ui-modal-heading"><h3 className="save-template-title">Шаблоны дня</h3>
+          <ModalDialog aria-labelledby="day-templates-title" className="task-modal apply-template-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="ui-modal-heading"><h3 id="day-templates-title" className="save-template-title">Шаблоны дня</h3>
               <button type="button" className="secondary-btn" onClick={() => { setIsApplyTemplateOpen(false); setEditingTemplateId(null); setApplyTemplateError(""); }}>Закрыть</button></div>
             {applyTemplateError && (
               <p className="form-error-banner" role="alert">{applyTemplateError}</p>
@@ -3412,7 +3413,7 @@ const overdueImportCandidates = useMemo(
                 Сохрани шаблон дня и используй его для похожих планов
               </div>
             )}
-          </div>
+          </ModalDialog>
         </div>
       )}
 
@@ -3421,8 +3422,8 @@ const overdueImportCandidates = useMemo(
           className="task-modal-backdrop"
           onClick={() => setTemplateOverflowConfirm(null)}
         >
-          <div className="task-modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Расписание выйдет за полночь</h3>
+          <ModalDialog aria-labelledby="day-overflow-title" className="task-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 id="day-overflow-title">Расписание выйдет за полночь</h3>
             <p className="conflict-modal-text">
               После применения шаблона{" "}
               <strong>«{templateOverflowConfirm.tpl.name}»</strong> расписание
@@ -3447,17 +3448,18 @@ const overdueImportCandidates = useMemo(
                 Отмена
               </button>
             </div>
-          </div>
+          </ModalDialog>
         </div>
       )}
 
       {isImportWeekOpen && (
         <div className="task-modal-backdrop" onClick={closeImportWeekModal}>
-          <div
+          <ModalDialog
+            aria-labelledby="day-import-title"
             className="task-modal week-import-modal"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3>Импорт из плана на неделю</h3>
+            <h3 id="day-import-title">Импорт из плана на неделю</h3>
 
             {importLoading && <div className="day-task-empty">Загрузка...</div>}
 
@@ -3590,7 +3592,7 @@ const overdueImportCandidates = useMemo(
                 Отмена
               </button>
             </div>
-          </div>
+          </ModalDialog>
         </div>
       )}
 

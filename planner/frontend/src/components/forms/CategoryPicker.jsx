@@ -101,7 +101,8 @@ export default function CategoryPicker({ options, value, onChange, label = "Ка
     </span>;
   }
 
-  return <div className="category-picker">
+  // The popup is portaled out of a modal dialog; aria-owns keeps it part of the dialog.
+  return <div className="category-picker" aria-owns={open && !disabled ? `${id}-popup` : undefined}>
     <button ref={triggerRef} type="button" className="category-picker-trigger" aria-label={label} aria-haspopup="listbox"
       aria-expanded={open && !disabled} aria-controls={open && !disabled ? `${id}-options` : undefined} disabled={disabled}
       onClick={() => open ? close() : reveal()}
@@ -112,7 +113,7 @@ export default function CategoryPicker({ options, value, onChange, label = "Ка
       {icon(selected)}<span className="category-picker-title" title={selected.title}>{selected.title}</span>
       <svg className="category-picker-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
     </button>
-    {open && !disabled && createPortal(<div className="category-picker-popup" ref={popupRef} style={{ visibility: "hidden" }}>
+    {open && !disabled && createPortal(<div className="category-picker-popup" id={`${id}-popup`} ref={popupRef} style={{ visibility: "hidden" }}>
       <div className="category-picker-search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" /><path d="m15 15 5 5" /></svg>
         <input ref={searchRef} role="combobox" aria-label={`Поиск: ${label}`} aria-expanded="true" aria-controls={`${id}-options`}
@@ -128,7 +129,7 @@ export default function CategoryPicker({ options, value, onChange, label = "Ка
         </button>)}
       </div>
       {!filtered.length && <p className="category-picker-empty" role="status">Категории не найдены</p>}
-      {onManageClick && <button type="button" className="category-picker-manage" onClick={() => { close(); onManageClick(); }}>
+      {onManageClick && <button type="button" className="category-picker-manage" onClick={() => { close(true); onManageClick(); }}>
         <CategoryIcon name="tool" />Управление категориями
       </button>}
     </div>, portalTarget)}

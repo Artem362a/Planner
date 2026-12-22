@@ -14,6 +14,7 @@ import { fetchCategories } from "../../api/tasks";
 import { CategoryIcon, PlusIcon, ChevronIcon } from "../../components/icons";
 import CategorySelect from "../../components/forms/CategorySelect";
 import CategoryManagerModal from "../../components/categories/CategoryManagerModal";
+import ModalDialog from "../../components/ModalDialog";
 import GoalStagesEditor from "../../components/goals/GoalStagesEditor";
 import GoalStagesStrip from "../../components/goals/GoalStagesStrip";
 import { summarizeStages } from "../../utils/goalStages";
@@ -717,7 +718,8 @@ export default function GoalsPage() {
 
             {isCreateOpen && (
               <div className="modal-overlay" onClick={dismissModal}>
-                <div
+                <ModalDialog
+                  aria-labelledby="goal-form-title"
                   className={
                     "modal goal-create-modal goal-create-modal--soft" +
                     (createForm.has_stages ? " goal-create-modal--expanded" : "")
@@ -730,7 +732,7 @@ export default function GoalsPage() {
                 >
                   <div className="goal-create-modal-header">
                     <div>
-                      <h3>{isEditing ? "Редактировать цель" : "Новая цель"}</h3>
+                      <h3 id="goal-form-title">{isEditing ? "Редактировать цель" : "Новая цель"}</h3>
                     </div>
 
                     <button
@@ -904,7 +906,7 @@ export default function GoalsPage() {
                       </button>
                     </div>
                   </form>
-                </div>
+                </ModalDialog>
               </div>
             )}
           </div>

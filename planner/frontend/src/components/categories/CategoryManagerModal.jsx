@@ -7,6 +7,7 @@ import {
 } from "../../api/tasks";
 import { CategoryIcon, DisclosureIcon } from "../icons";
 import { CATEGORY_ICONS } from "../icons/categoryIcons";
+import ModalDialog from "../ModalDialog";
 import { actionErrorText } from "../../utils/actionError";
 
 const CATEGORY_TITLE_MAX_LENGTH = 50;
@@ -297,14 +298,15 @@ export default function CategoryManagerModal({
     <div className="task-modal-backdrop" onClick={onClose} onKeyDown={event => {
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
     }}>
-      <div
+      <ModalDialog
+        aria-labelledby="category-manager-title"
         className={
           "task-modal category-manager-modal" +
           (isEditing ? " category-manager-modal--editing" : "")
         }
         onClick={(e) => e.stopPropagation()}
       >
-        <h3>Управление категориями</h3>
+        <h3 id="category-manager-title">Управление категориями</h3>
 
         <div
           className={
@@ -451,7 +453,7 @@ export default function CategoryManagerModal({
             Закрыть
           </button>
         </div>
-      </div>
+      </ModalDialog>
     </div>,
     portalTarget
   );

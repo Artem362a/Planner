@@ -6,6 +6,7 @@ import {
   updateDayTask,
 } from "../../../api/tasks";
 import { CategoryIcon, DisclosureIcon } from "../../icons";
+import ModalDialog from "../../ModalDialog";
 import { errorText } from "../errorText";
 import ErrorNotice from "./ErrorNotice";
 import { useTaskChanges, withSubtaskDone } from "./useTaskChanges";
@@ -706,8 +707,8 @@ function ImportantToday({ selectedDay }) {
           const stTask = subtaskModalTask;
           return (
             <div className="task-modal-backdrop" onClick={() => setSubtaskTaskId(null)}>
-              <div className="task-modal task-modal--subtasks" onClick={(e) => e.stopPropagation()}>
-                <h3>{stTask.title}</h3>
+              <ModalDialog aria-labelledby="overview-subtasks-title" className="task-modal task-modal--subtasks" onClick={(e) => e.stopPropagation()}>
+                <h3 id="overview-subtasks-title">{stTask.title}</h3>
                 {actionNotice}
                 <ul className="subtasks-list">
                   {stTask.subtasks.map((s) => (
@@ -733,7 +734,7 @@ function ImportantToday({ selectedDay }) {
                 >
                   Закрыть
                 </button>
-              </div>
+              </ModalDialog>
             </div>
           );
         })()}

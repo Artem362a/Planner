@@ -360,3 +360,16 @@ describe("a double click on save", () => {
     expect(q('[role="alert"]')).toBeNull();
   });
 });
+
+it("opens the task form as a named dialog and returns focus when it closes", async () => {
+  await act(async () => root.render(
+    <MemoryRouter initialEntries={["/week-plan?date=2026-10-07"]}><WeekPlannerPage /></MemoryRouter>
+  ));
+  q(".fab-button").focus();
+  await click(q(".fab-button"));
+  const dialog = q('[role="dialog"]');
+  expect(document.getElementById(dialog.getAttribute("aria-labelledby")).textContent).toBe("Новая задача на неделю");
+  expect(document.activeElement).toBe(dialog);
+  await click(button("Отмена"));
+  expect(document.activeElement).toBe(q(".fab-button"));
+});

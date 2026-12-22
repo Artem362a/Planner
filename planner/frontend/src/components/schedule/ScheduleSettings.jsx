@@ -6,6 +6,7 @@ import {
   syncScheduleNow,
 } from "../../api/schedule";
 import { ArrowIcon } from "../icons";
+import ModalDialog from "../ModalDialog";
 
 function formatDateTime(value) {
   if (!value) return "ещё не выполнялась";
@@ -225,10 +226,9 @@ export default function ScheduleSettings() {
             if (!saving) setDisconnectOpen(false);
           }}
         >
-          <section
+          <ModalDialog
+            as="section"
             className="schedule-disconnect-modal"
-            role="dialog"
-            aria-modal="true"
             aria-labelledby="schedule-disconnect-title"
             onClick={(event) => event.stopPropagation()}
           >
@@ -264,7 +264,7 @@ export default function ScheduleSettings() {
             >
               {saving ? "Отключаем…" : "Отмена"}
             </button>
-          </section>
+          </ModalDialog>
         </div>
       )}
     </form>
