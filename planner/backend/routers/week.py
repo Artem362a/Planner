@@ -663,6 +663,7 @@ def api_log_week_task_volume(
     он создаётся. Значение за день абсолютное, как и в плане дня.
     """
     current_user_row = cast(Any, current_user)
+    lock_user_plan(db, current_user_row.id)
     row = (
         db.query(WeekTask)
         .filter(WeekTask.id == task_id, WeekTask.user_id == current_user_row.id)

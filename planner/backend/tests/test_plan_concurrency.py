@@ -164,6 +164,35 @@ def test_deleting_a_task_while_its_week_is_being_opened(parallel):
     assert _days(sessions) == []
 
 
+@pytest.mark.parametrize("method, url, body", [
+    ("PATCH", "/day/{day}/tasks/{id}", {"title": "renamed"}),
+    ("PUT", "/day/{day}/tasks/{id}/volume", {"done": 3}),
+    ("POST", "/day/{day}/reorder", {"ordered_ids": [1]}),
+    ("DELETE", "/day/{day}/tasks/{id}", None),
+    ("DELETE", "/day-tasks/{id}/dismiss", None),
+    ("POST", "/day-tasks/{id}/reschedule", {"new_date": "2999-01-01"}),
+    ("PUT", "/week-tasks/{week_id}/volume", {"day": MONDAY.isoformat(), "done": 3}),
+], ids=["edit", "volume", "reorder", "delete", "dismiss", "reschedule", "week_volume"])
+def test_changing_a_task_removed_meanwhile_is_not_found(parallel, method, url, body):
+    client, sessions, user_id = parallel
+    week_id = _add_week_task(sessions, user_id, end_date=MONDAY, task_type="volume", volume_value=10)
+    with sessions() as db:
+        row = DayTask(user_id=user_id, day=MONDAY, title="t", source_week_task_id=week_id)
+        db.add(row)
+        db.commit()
+        assert row.id == 1
+
+    def remove():
+        with sessions() as db:
+            db.query(DayTask).delete()
+            db.query(WeekTask).delete()
+            db.commit()
+
+    with _just_before_lock(remove):
+        response = client.request(method, url.format(day=MONDAY, id=1, week_id=week_id), json=body)
+    assert response.status_code == 404
+
+
 def test_week_status_races_opening_the_week(parallel):
     client, sessions, user_id = parallel
     task_id = _add_week_task(sessions, user_id, end_date=date(2025, 7, 6), task_type="recurring", repeat_days=[0, 2])

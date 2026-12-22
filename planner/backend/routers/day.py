@@ -357,6 +357,7 @@ def update_task(
     except ValueError:
         raise HTTPException(400, "Bad date format, use YYYY-MM-DD")
 
+    lock_user_plan(db, current_user_row.id)
     db_task = (
         db.query(DayTask)
         .filter(
@@ -464,6 +465,7 @@ def log_task_volume(
     except ValueError:
         raise HTTPException(400, "Bad date format, use YYYY-MM-DD")
 
+    lock_user_plan(db, current_user_row.id)
     db_task = (
         db.query(DayTask)
         .filter(DayTask.id == task_id, DayTask.day == d, DayTask.user_id == current_user_row.id)
@@ -495,6 +497,7 @@ def reorder_day_tasks(
     except ValueError:
         raise HTTPException(400, "Bad date format, use YYYY-MM-DD")
 
+    lock_user_plan(db, current_user_row.id)
     db_rows = (
         db.query(DayTask)
         .filter(
@@ -536,6 +539,7 @@ def delete_task(
     except ValueError:
         raise HTTPException(400, "Bad date format, use YYYY-MM-DD")
 
+    lock_user_plan(db, current_user_row.id)
     task = (
         db.query(DayTask)
         .filter(
@@ -678,6 +682,7 @@ def dismiss_overdue_task(
     today = date.today()
     current_user_row = cast(Any, current_user)
 
+    lock_user_plan(db, current_user_row.id)
     task = (
         db.query(DayTask)
         .filter(
@@ -866,6 +871,7 @@ def reschedule_task(
     if body.new_date < today:
         raise HTTPException(400, "Новая дата не может быть в прошлом")
 
+    lock_user_plan(db, current_user_row.id)
     task = (
         db.query(DayTask)
         .filter(
