@@ -6,6 +6,7 @@ import importlib.util
 import logging
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -205,3 +206,112 @@ class TestLogsHideSecrets:
             assert "(Caused by X)" in record
             assert TOKEN not in record
             assert SECRET_TEXT not in record
+
+
+class TestLinkCodes:
+    @pytest.fixture(autouse=True)
+    def replies(self, planner_bot, monkeypatch):
+        sent = []
+        monkeypatch.setattr(planner_bot.bot, "send_message", lambda chat, text, **k: sent.append(text))
+        monkeypatch.setattr(planner_bot.bot, "reply_to", lambda msg, text, **k: sent.append(text))
+        return sent
+
+    def _start(self, bot, code, *, sender=5, chat=None):
+        bot.handle_start(
+            SimpleNamespace(
+                text=f"/start {code}",
+                chat=SimpleNamespace(id=chat or sender),
+                from_user=SimpleNamespace(id=sender),
+            )
+        )
+
+    def _expires(self, minutes=10):
+        return datetime.utcnow() + timedelta(minutes=minutes)
+
+    def test_valid_code_links_the_chat(self, planner_bot, db, user):
+        row = _link(db, user, chat=None, link_code="000200", link_code_expires=self._expires())
+        self._start(planner_bot, "000200")
+        db.expire_all()
+        assert row.chat_id == "5"
+        assert row.link_code is None
+
+    @pytest.mark.parametrize("many_chats", [False, True])
+    def test_guessing_is_limited_per_sender(self, planner_bot, db, user, replies, many_chats):
+        row = _link(db, user, chat="100", link_code="000020", link_code_expires=self._expires())
+        for n in range(21):
+            self._start(planner_bot, f"{n:06d}", sender=666, chat=1000 + n if many_chats else None)
+        db.expire_all()
+        assert row.chat_id == "100"
+        assert "Слишком много" in replies[-1]
+
+        # Чужие неудачи не мешают владельцу кода.
+        self._start(planner_bot, "000020", sender=5)
+        db.expire_all()
+        assert row.chat_id == "5"
+
+    def test_limit_expires(self, planner_bot, db, user, monkeypatch):
+        row = _link(db, user, chat=None, link_code="000200", link_code_expires=self._expires())
+        for _ in range(6):
+            self._start(planner_bot, "999999")
+        monkeypatch.setattr(planner_bot, "LINK_ATTEMPTS_WINDOW", timedelta(0))
+        self._start(planner_bot, "000200")
+        db.expire_all()
+        assert row.chat_id == "5"
+
+    def test_successful_link_is_free_but_keeps_earlier_failures(self, planner_bot, db, user, replies):
+        row = _link(db, user, chat=None)
+        for _ in range(6):
+            row.link_code = "000200"
+            row.link_code_expires = self._expires()
+            db.commit()
+            self._start(planner_bot, "000200")
+            db.expire_all()
+            assert row.link_code is None
+
+        for _ in range(4):
+            self._start(planner_bot, "999999")
+        row.link_code = "000200"
+        row.link_code_expires = self._expires()
+        db.commit()
+        self._start(planner_bot, "000200")
+        self._start(planner_bot, "999999")
+        assert "Слишком много" not in replies[-1]
+        self._start(planner_bot, "999999")
+        assert "Слишком много" in replies[-1]
+
+    def test_expired_row_does_not_hide_a_valid_code(self, planner_bot, db, user, other_user):
+        _link(db, user, chat=None, link_code="123456", link_code_expires=self._expires(-60))
+        valid = _link(db, other_user, chat=None, link_code="123456", link_code_expires=self._expires())
+        self._start(planner_bot, "123456")
+        db.expire_all()
+        assert valid.chat_id == "5"
+
+    def test_expired_code_is_refused(self, planner_bot, db, user):
+        row = _link(db, user, chat=None, link_code="123456", link_code_expires=self._expires(-1))
+        self._start(planner_bot, "123456")
+        db.expire_all()
+        assert row.chat_id is None
+
+    def test_ambiguous_code_is_refused(self, planner_bot, db, user, other_user):
+        rows = [
+            _link(db, owner, chat=None, link_code="123456", link_code_expires=self._expires())
+            for owner in (user, other_user)
+        ]
+        self._start(planner_bot, "123456")
+        db.expire_all()
+        assert [row.chat_id for row in rows] == [None, None]
+
+
+@pytest.mark.parametrize("minutes, expected", [(10, "000008"), (-10, "000007")])
+def test_api_does_not_issue_an_active_duplicate_code(
+    client, db, auth_headers, other_user, monkeypatch, minutes, expected
+):
+    import routers.telegram as telegram
+
+    expires = datetime.utcnow() + timedelta(minutes=minutes)
+    _link(db, other_user, chat=None, link_code="000007", link_code_expires=expires)
+    values = iter([7, 8, 9])
+    monkeypatch.setattr(telegram.secrets, "randbelow", lambda n: next(values))
+    response = client.post("/telegram/link-code", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json()["code"] == expected
