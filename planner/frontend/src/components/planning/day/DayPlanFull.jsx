@@ -281,6 +281,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const [editingTemplateColor, setEditingTemplateColor] = useState("#9B7BE8");
   const [applyTemplateError, setApplyTemplateError] = useState("");
   const [saveTemplateError, setSaveTemplateError] = useState("");
+  const [isTemplateSaving, setIsTemplateSaving] = useState(false);
   // Подтверждение, когда применение шаблона уводит расписание за полночь.
   const [templateOverflowConfirm, setTemplateOverflowConfirm] = useState(null);
 
@@ -301,6 +302,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const [selectedImportItems, setSelectedImportItems] = useState([]);
   const [importLoading, setImportLoading] = useState(false);
   const [importError, setImportError] = useState("");
+  const [isImporting, setIsImporting] = useState(false);
   const [timelineSubtaskTaskId, setTimelineSubtaskTaskId] = useState(null);
 
   const [conflictState, setConflictState] = useState(null);
@@ -554,7 +556,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   };
 
   const saveTemplateEdit = async () => {
-    if (!editingTemplate) return;
+    if (!editingTemplate || isTemplateSaving) return;
     const cleaned = tasks.map((t) => ({
       title: t.title || "",
       start_time: t.start_time ? t.start_time.slice(0, 5) : null,
@@ -568,6 +570,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     if (!name) return;
     const isSameView = watchView();
     setBulkActionError("");
+    setIsTemplateSaving(true);
     try {
       const updated = await updateDayTemplate(editingTemplate.id, {
         name,
@@ -583,6 +586,8 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     } catch (e) {
       console.error(e);
       setBulkActionError(errorText(e, "Не удалось сохранить шаблон."));
+    } finally {
+      setIsTemplateSaving(false);
     }
   };
 
@@ -1155,10 +1160,11 @@ const overdueImportCandidates = useMemo(
     selectedImportItems.includes(makeImportKey(item))
   );
 
-  if (selectedItems.length === 0) return;
+  if (selectedItems.length === 0 || isImporting) return;
 
   const isSameView = watchView();
   setImportError("");
+  setIsImporting(true);
   try {
     const created = await importWeekTasksToDay(
   dayString,
@@ -1177,6 +1183,8 @@ const overdueImportCandidates = useMemo(
   } catch (e) {
     console.error(e);
     setImportError(errorText(e, "Не удалось импортировать задачи."));
+  } finally {
+    setIsImporting(false);
   }
 };
 
@@ -2218,7 +2226,7 @@ const overdueImportCandidates = useMemo(
               <button
                 type="button"
                 className="primary-btn"
-                disabled={!editingTemplateName.trim()}
+                disabled={!editingTemplateName.trim() || isTemplateSaving}
                 onClick={saveTemplateEdit}
               >
                 Сохранить шаблон
@@ -3274,11 +3282,12 @@ const overdueImportCandidates = useMemo(
               <button
                 type="button"
                 className="primary-btn"
-                disabled={!templateName.trim()}
+                disabled={!templateName.trim() || isTemplateSaving}
                 onClick={async () => {
-                  if (!templateName.trim()) return;
+                  if (!templateName.trim() || isTemplateSaving) return;
 
                   setSaveTemplateError("");
+                  setIsTemplateSaving(true);
                   try {
                     await createDayTemplate({
                       name: templateName,
@@ -3291,6 +3300,8 @@ const overdueImportCandidates = useMemo(
                   } catch (e) {
                     console.error(e);
                     setSaveTemplateError(errorText(e, "Не удалось сохранить шаблон."));
+                  } finally {
+                    setIsTemplateSaving(false);
                   }
                 }}
               >
@@ -3549,7 +3560,7 @@ const overdueImportCandidates = useMemo(
                 type="button"
                 className="primary-btn"
                 onClick={submitImportWeekTasks}
-                disabled={selectedImportItems.length === 0}
+                disabled={selectedImportItems.length === 0 || isImporting}
               >
                 Импортировать
               </button>

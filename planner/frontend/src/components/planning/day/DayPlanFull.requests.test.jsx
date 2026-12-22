@@ -428,3 +428,40 @@ it("reports failures of the import from the week", async () => {
   await click(button("Импортировать"));
   expect(container.querySelector(".week-import-modal .form-error-banner").textContent).toContain("Не удалось");
 });
+
+it("creates one template on a double click", async () => {
+  api.createDayTemplate.mockReturnValue(deferred().promise);
+  await render();
+  await click(button("Сохранить как шаблон"));
+  await type(container.querySelector(".save-template-input"), "Шаблон");
+  const save = container.querySelector(".save-template-modal .primary-btn");
+  await click(save);
+  await click(save);
+  expect(api.createDayTemplate).toHaveBeenCalledTimes(1);
+  expect(save.disabled).toBe(true);
+});
+
+it("saves an edited template once on a double click and allows a retry after a failure", async () => {
+  const saving = deferred();
+  api.fetchDayTemplates.mockResolvedValue([{ id: 5, name: "Шаблон", color: "#9B7BE8", tasks: [] }]);
+  api.updateDayTemplate.mockReturnValue(saving.promise);
+  await render();
+  await click(button("Применить шаблон"));
+  await click(container.querySelector(".template-edit-btn"));
+  await click(button("Сохранить шаблон"));
+  await click(button("Сохранить шаблон"));
+  expect(api.updateDayTemplate).toHaveBeenCalledTimes(1);
+  await act(async () => saving.reject(new Error("502")));
+  expect(button("Сохранить шаблон").disabled).toBe(false);
+});
+
+it("imports tasks from the week once on a double click", async () => {
+  api.fetchWeekImportCandidates.mockResolvedValue([{ week_task_id: 3, import_day: DAY, title: "Отчёт" }]);
+  api.importWeekTasksToDay.mockReturnValue(deferred().promise);
+  await render();
+  await act(async () => { window.dispatchEvent(new CustomEvent("open-day-import-week")); });
+  await click(container.querySelector(".week-import-item input"));
+  await click(button("Импортировать"));
+  await click(button("Импортировать"));
+  expect(api.importWeekTasksToDay).toHaveBeenCalledTimes(1);
+});
