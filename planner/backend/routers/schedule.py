@@ -1,33 +1,31 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
-from db import DayTask, ScheduleEvent, ScheduleSubscription, User
+from db import DayTask, ScheduleSubscription, User
 from dependencies import get_current_user, get_db
 from rate_limit import limiter
 from schedule_sync import (
     ALLOWED_SUBGROUPS,
     SAMARA_TZ,
     ScheduleSyncError,
-    event_matches_subgroup,
     is_day_plan_protected,
     mask_feed_url,
     store_sync_error,
     sync_subscription,
     validate_feed_url,
-    _event_from_row,
 )
 from schemas import (
-    ScheduleEventOut,
     ScheduleSubscriptionIn,
     ScheduleSubscriptionOut,
     ScheduleSyncResultOut,
     ScheduleWeekOut,
 )
+from services import university_schedule
 
 
 router = APIRouter(prefix="/schedule", tags=["schedule"])
@@ -207,49 +205,4 @@ def get_schedule_week(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if lesson_type not in {"all", "lecture", "practice", "lab"}:
-        raise HTTPException(400, "Неизвестный тип занятия")
-
-    subscription = (
-        db.query(ScheduleSubscription)
-        .filter(ScheduleSubscription.user_id == current_user.id)
-        .first()
-    )
-    if subscription is None:
-        return ScheduleWeekOut(connected=False, events=[])
-
-    week_end = week_start + timedelta(days=6)
-    query = db.query(ScheduleEvent).filter(
-        ScheduleEvent.subscription_id == subscription.id,
-        ScheduleEvent.day >= week_start,
-        ScheduleEvent.day <= week_end,
-    )
-    if lesson_type != "all":
-        query = query.filter(ScheduleEvent.lesson_type == lesson_type)
-    rows = query.order_by(ScheduleEvent.day, ScheduleEvent.start_time, ScheduleEvent.id).all()
-
-    result: list[ScheduleEventOut] = []
-    for row in rows:
-        parsed = _event_from_row(row)
-        if not event_matches_subgroup(parsed, subscription.subgroup):
-            continue
-        result.append(
-            ScheduleEventOut(
-                id=row.id,
-                day=row.day,
-                start_time=row.start_time.strftime("%H:%M"),
-                end_time=row.end_time.strftime("%H:%M"),
-                duration_min=row.duration_min,
-                subject=row.subject,
-                teacher=row.teacher,
-                location=row.location,
-                lesson_type=cast(Any, row.lesson_type),
-                subgroup=row.subgroup,
-                conference_url=row.conference_url,
-            )
-        )
-    return ScheduleWeekOut(
-        connected=True,
-        subgroup=cast(Any, subscription.subgroup),
-        events=result,
-    )
+    return university_schedule.get_week(db, current_user, week_start, lesson_type)
