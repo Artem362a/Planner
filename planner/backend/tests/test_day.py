@@ -303,10 +303,10 @@ class TestDaySettings:
         (0, time(8, 0), time(6, 0)),
     ])
     def test_plan_limit_starts_where_the_shown_day_starts(self, db, user, offset, default, expected):
-        from routers.day import _day_start_for_limit
+        from services.day_plan import day_start_time
 
         user.default_day_start_time = default
-        assert _day_start_for_limit(db, user, date.today() + timedelta(days=offset)) == expected
+        assert day_start_time(db, user, date.today() + timedelta(days=offset)) == expected
 
     def test_get_returns_06_for_past_day_without_row(self, client, db, user, auth_headers):
         from datetime import time as _time
