@@ -13,6 +13,7 @@ import CategorySelect from "../../components/forms/CategorySelect";
 import CategoryManagerModal from "../../components/categories/CategoryManagerModal";
 import PrioritySelect from "../../components/forms/PrioritySelect";
 import { PlusIcon, ChevronIcon, DisclosureIcon } from "../../components/icons";
+import { actionErrorText } from "../../utils/actionError";
 
 function formatLocalDate(date) {
   const y = date.getFullYear();
@@ -91,6 +92,10 @@ export default function InboxPage() {
 
   const [assignWeek, setAssignWeek] = useState(null);
   const [assignWeekDate, setAssignWeekDate] = useState(formatLocalDate(new Date()));
+
+  // Общие для обоих окон назначения: повторный запрос создал бы вторую задачу.
+  const [assigning, setAssigning] = useState(false);
+  const [assignError, setAssignError] = useState("");
 
   async function loadCategories() {
     try {
@@ -182,33 +187,41 @@ export default function InboxPage() {
     }
   }
 
-  async function handleAssignDay() {
-    if (!assignDay || !assignDayDate) return;
-    try {
-      await assignInboxToDay(assignDay.id, assignDayDate);
-      const stampedAt = new Date().toISOString();
-      setTasks((prev) =>
-        prev.map((t) => (t.id === assignDay.id ? { ...t, assigned_at: stampedAt } : t))
-      );
-    } catch (err) {
-      console.error(err);
-    }
+  function closeAssign() {
+    if (assigning) return;
     setAssignDay(null);
+    setAssignWeek(null);
+    setAssignError("");
   }
 
-  async function handleAssignWeek() {
-    if (!assignWeek || !assignWeekDate) return;
-    const monday = getMonday(assignWeekDate);
+  async function assignTask(task, request) {
+    if (assigning) return;
+    setAssigning(true);
+    setAssignError("");
     try {
-      await assignInboxToWeek(assignWeek.id, monday);
+      await request();
       const stampedAt = new Date().toISOString();
       setTasks((prev) =>
-        prev.map((t) => (t.id === assignWeek.id ? { ...t, assigned_at: stampedAt } : t))
+        prev.map((t) => (t.id === task.id ? { ...t, assigned_at: stampedAt } : t))
       );
+      setAssignDay(null);
+      setAssignWeek(null);
     } catch (err) {
       console.error(err);
+      setAssignError(actionErrorText(err, "Не удалось назначить задачу. Попробуй ещё раз."));
+    } finally {
+      setAssigning(false);
     }
-    setAssignWeek(null);
+  }
+
+  function handleAssignDay() {
+    if (!assignDay || !assignDayDate) return;
+    assignTask(assignDay, () => assignInboxToDay(assignDay.id, assignDayDate));
+  }
+
+  function handleAssignWeek() {
+    if (!assignWeek || !assignWeekDate) return;
+    assignTask(assignWeek, () => assignInboxToWeek(assignWeek.id, getMonday(assignWeekDate)));
   }
 
   const weekLabel = assignWeekDate ? formatWeekLabel(getMonday(assignWeekDate)) : "";
@@ -469,7 +482,7 @@ export default function InboxPage() {
 
       {/* Assign to Day modal */}
       {assignDay && (
-        <div className="task-modal-backdrop" onClick={() => setAssignDay(null)}>
+        <div className="task-modal-backdrop" onClick={closeAssign}>
           <div className="task-modal" onClick={(e) => e.stopPropagation()}>
             <h3>Назначить на день</h3>
             <p className="inbox-modal-task-name">«{assignDay.title}»</p>
@@ -485,11 +498,13 @@ export default function InboxPage() {
               </label>
             </div>
 
+            {assignError && <p className="form-error-banner" role="alert">{assignError}</p>}
+
             <div className="modal-buttons">
-              <button className="week-add-btn" onClick={handleAssignDay}>
+              <button className="week-add-btn" onClick={handleAssignDay} disabled={assigning}>
                 Назначить
               </button>
-              <button className="modal-cancel-btn" onClick={() => setAssignDay(null)}>
+              <button className="modal-cancel-btn" onClick={closeAssign} disabled={assigning}>
                 Отмена
               </button>
             </div>
@@ -499,7 +514,7 @@ export default function InboxPage() {
 
       {/* Assign to Week modal */}
       {assignWeek && (
-        <div className="task-modal-backdrop" onClick={() => setAssignWeek(null)}>
+        <div className="task-modal-backdrop" onClick={closeAssign}>
           <div className="task-modal" onClick={(e) => e.stopPropagation()}>
             <h3>Назначить на неделю</h3>
             <p className="inbox-modal-task-name">«{assignWeek.title}»</p>
@@ -518,11 +533,13 @@ export default function InboxPage() {
               )}
             </div>
 
+            {assignError && <p className="form-error-banner" role="alert">{assignError}</p>}
+
             <div className="modal-buttons">
-              <button className="week-add-btn" onClick={handleAssignWeek}>
+              <button className="week-add-btn" onClick={handleAssignWeek} disabled={assigning}>
                 Назначить
               </button>
-              <button className="modal-cancel-btn" onClick={() => setAssignWeek(null)}>
+              <button className="modal-cancel-btn" onClick={closeAssign} disabled={assigning}>
                 Отмена
               </button>
             </div>

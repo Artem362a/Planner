@@ -1,9 +1,9 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import InboxPage from "./InboxPage";
-import { deleteInboxTask, fetchInboxTasks, updateInboxTask } from "../../api/inbox";
+import { assignInboxToDay, assignInboxToWeek, deleteInboxTask, fetchInboxTasks, updateInboxTask } from "../../api/inbox";
 import { fetchCategories } from "../../api/tasks";
 
 vi.mock("../../api/inbox", () => ({
@@ -23,6 +23,7 @@ let root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
+  fetchCategories.mockResolvedValue([]);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -35,6 +36,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 it("keeps the task on deletion failure and removes it after a successful retry", async () => {
@@ -94,4 +96,40 @@ it("clears the description and category on edit and leaves subtasks alone", asyn
   await act(async () => [...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === "Без категории").click());
   await submitForm();
   expect(updateInboxTask).toHaveBeenCalledWith(1, { title: "Купить", description: "", priority: "medium", category: "" });
+});
+
+describe.each([["day", assignInboxToDay], ["week", assignInboxToWeek]])("assigning to a %s", (kind, assign) => {
+  const confirmButton = () => container.querySelector(".task-modal .week-add-btn");
+  const cancelButton = () => container.querySelector(".task-modal .modal-cancel-btn");
+  const click = (element) => act(async () => element.click());
+
+  it("sends one request and stays open until it finishes", async () => {
+    let finish;
+    assign.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    await renderPage();
+    await click(container.querySelector(`.inbox-assign-btn--${kind}`));
+    await click(confirmButton());
+    await click(confirmButton());
+    await click(container.querySelector(".task-modal-backdrop"));
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(confirmButton()).not.toBeNull();
+    await act(async () => finish({}));
+    expect(confirmButton()).toBeNull();
+    expect(container.textContent).toContain("В плане");
+  });
+
+  it("shows the reason in the dialog when it fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    assign.mockRejectedValue(new TypeError("Failed to fetch"));
+    await renderPage();
+    await click(container.querySelector(`.inbox-assign-btn--${kind}`));
+    await click(confirmButton());
+    expect(container.querySelector('.task-modal [role="alert"]').textContent).toContain("Не удалось назначить задачу");
+    expect(confirmButton().disabled).toBe(false);
+    expect(container.textContent).not.toContain("В плане");
+
+    await click(cancelButton());
+    await click(container.querySelector(`.inbox-assign-btn--${kind}`));
+    expect(container.querySelector('.task-modal [role="alert"]')).toBeNull();
+  });
 });
