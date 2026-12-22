@@ -179,5 +179,9 @@ class TestStatistics:
         )
         assert response.status_code == 422
 
+    def test_period_before_the_first_date_is_rejected(self, client, auth_headers):
+        r = client.get("/statistics", params={"end_date": "0001-01-01"}, headers=auth_headers)
+        assert r.status_code == 422
+
     def test_requires_auth(self, client):
         assert client.get("/statistics").status_code in (401, 403)

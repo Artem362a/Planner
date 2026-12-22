@@ -61,7 +61,10 @@ def get_statistics(
     elif start_date is not None:
         selected_start_date = start_date
     else:
-        selected_start_date = selected_end_date - timedelta(days=period_days - 1)
+        try:
+            selected_start_date = selected_end_date - timedelta(days=period_days - 1)
+        except OverflowError as exc:
+            raise HTTPException(422, "Слишком ранний конец периода.") from exc
 
     # ── Day tasks in period ─────────────────────────────────────────────────
     day_tasks = (

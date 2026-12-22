@@ -149,6 +149,23 @@ class TestPasswordUpdate:
             json={"email": user.email, "password": "newpass99"},
         ).status_code == 200
 
+    def test_password_update_revokes_other_sessions(self, client, user, other_auth_headers):
+        def login():
+            r = client.post("/auth/login", json={"email": user.email, "password": "password123"})
+            return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+        other_device, current = login(), login()
+        r = client.patch(
+            "/auth/password",
+            headers=current,
+            json={"current_password": "password123", "new_password": "newpass99"},
+        )
+        assert r.status_code == 200
+
+        assert client.get("/auth/me", headers=other_device).status_code == 401
+        assert client.get("/auth/me", headers=current).status_code == 200
+        assert client.get("/auth/me", headers=other_auth_headers).status_code == 200
+
     def test_password_update_wrong_current(self, client, auth_headers):
         r = client.patch(
             "/auth/password",
@@ -317,6 +334,38 @@ class TestAccountDelete:
         assert r.status_code == 400
 
 
+    @pytest.mark.parametrize("password, status, kept", [("password123", 200, False), ("wrong", 400, True)])
+    def test_avatar_file_goes_with_the_account(
+        self, client, auth_headers, tmp_path, monkeypatch, password, status, kept
+    ):
+        from routers import auth_routes
+
+        monkeypatch.setattr(auth_routes, "AVATAR_UPLOAD_DIR", tmp_path)
+        files = {"file": ("avatar.png", b"private photo", "image/png")}
+        assert client.post("/auth/avatar", headers=auth_headers, files=files).status_code == 200
+
+        r = client.request("DELETE", "/auth/account", headers=auth_headers, json={"password": password})
+        assert r.status_code == status
+        assert bool(list(tmp_path.iterdir())) is kept
+
+    def test_undeletable_avatar_does_not_fail_account_deletion(
+        self, client, db, user, auth_headers, tmp_path, monkeypatch
+    ):
+        from db import User
+        from routers import auth_routes
+
+        monkeypatch.setattr(auth_routes, "AVATAR_UPLOAD_DIR", tmp_path)
+        uid = user.id
+        user.avatar = f"/uploads/avatars/user_{uid}_{'a' * 32}.png"
+        db.commit()
+        # A directory in place of the file makes unlink fail on every platform.
+        (tmp_path / f"user_{uid}_{'a' * 32}.png").mkdir()
+
+        r = client.request("DELETE", "/auth/account", headers=auth_headers, json={"password": "password123"})
+        assert r.status_code == 200
+        assert db.query(User).filter(User.id == uid).count() == 0
+
+
 class TestAvatarUpload:
     def test_profile_rejects_foreign_uploaded_avatar(self, client, auth_headers, other_user):
         r = client.patch("/auth/profile", headers=auth_headers, json={
@@ -446,6 +495,38 @@ class TestRevokeSingleSession:
 
         r = client.delete(f"/auth/sessions/{row.id}", headers=auth_headers)
         assert r.status_code == 404
+
+
+class TestUnverifiablePasswords:
+    """Passwords the hasher refuses to check count as wrong ones."""
+
+    BAD = pytest.mark.parametrize("bad", ["a1B2c" * 1000, "pass\x00word123"], ids=["overlong", "nul"])
+
+    @BAD
+    def test_login(self, client, user, bad):
+        r = client.post("/auth/login", json={"email": user.email, "password": bad})
+        assert r.status_code == 401
+
+    @BAD
+    def test_password_update(self, client, auth_headers, bad):
+        r = client.patch("/auth/password", headers=auth_headers,
+                         json={"current_password": bad, "new_password": "newpass99"})
+        assert r.status_code == 400
+
+    @BAD
+    def test_account_delete(self, client, auth_headers, bad):
+        r = client.request("DELETE", "/auth/account", headers=auth_headers, json={"password": bad})
+        assert r.status_code == 400
+
+    def test_new_password_with_nul(self, client, auth_headers):
+        r = client.patch("/auth/password", headers=auth_headers,
+                         json={"current_password": "password123", "new_password": "pass\x00word123"})
+        assert r.status_code == 400
+
+    def test_register_with_nul(self, client):
+        r = client.post("/auth/register",
+                        json={"email": "n@test.com", "username": "nul", "password": "pass\x00word123"})
+        assert r.status_code == 400
 
 
 class TestPasswordPolicy:

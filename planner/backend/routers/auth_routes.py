@@ -4,6 +4,7 @@ from db import DailySuccess
 from datetime import date, datetime, timedelta
 from datetime import time as _time
 from pathlib import Path
+import logging
 import re
 from uuid import uuid4
 from typing import Any, cast
@@ -46,6 +47,7 @@ from schemas import *
 from serializers import *
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 AVATAR_UPLOAD_DIR = Path(__file__).resolve().parents[1] / "uploads" / "avatars"
 MAX_AVATAR_SIZE_BYTES = 2 * 1024 * 1024
@@ -328,8 +330,10 @@ async def upload_avatar(
 
 
 @router.patch("/auth/password", response_model=MessageOut)
+@limiter.limit("10/minute")
 def update_password(
     body: UserPasswordUpdateIn,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -345,6 +349,11 @@ def update_password(
         raise HTTPException(status_code=400, detail=password_error)
 
     current_user_row.password_hash = hash_password(new_password)
+    # Whoever knew the old password must not stay signed in on another device.
+    db.query(UserSession).filter(
+        UserSession.user_id == current_user_row.id,
+        UserSession.jti != _current_jti(request),
+    ).delete(synchronize_session=False)
     db.commit()
 
     return MessageOut(message="Password updated successfully")
@@ -526,8 +535,10 @@ def export_account_data(
 
 
 @router.delete("/auth/account", response_model=MessageOut)
+@limiter.limit("10/minute")
 def delete_account(
     body: AccountDeleteIn,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -538,6 +549,7 @@ def delete_account(
         raise HTTPException(status_code=400, detail="Password is incorrect")
 
     uid = row.id
+    avatar_path = _owned_avatar_path(row.avatar or "", uid)
 
     # Goal stages first (FK to goals), then goals; checkins are FK to goals too.
     goal_ids = [g.id for g in db.query(Goal.id).filter(Goal.user_id == uid).all()]
@@ -573,4 +585,10 @@ def delete_account(
     db.query(UserSession).filter(UserSession.user_id == uid).delete(synchronize_session=False)
     db.query(User).filter(User.id == uid).delete(synchronize_session=False)
     db.commit()
+    if avatar_path is not None:
+        try:
+            avatar_path.unlink(missing_ok=True)
+        except OSError:
+            # The account is already gone: a stuck file must not turn that into a 500.
+            logger.exception("avatar of a deleted account was not removed")
     return MessageOut(message="Account deleted")

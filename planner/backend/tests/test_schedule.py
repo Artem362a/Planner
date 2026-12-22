@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
+from urllib.error import HTTPError, URLError
+from urllib.request import Request
+
+import pytest
+from sqlalchemy.orm import Session
 
 
 def _event(
@@ -249,6 +254,32 @@ class TestScheduleApi:
         assert response.json()["connected"] is False
         assert response.json()["auto_sync_times"] == ["08:00", "20:00"]
 
+    @pytest.mark.parametrize("existing", [False, True], ids=["create", "update"])
+    @pytest.mark.parametrize("url, message", [
+        ("http://stud.l9labs.ru/bot/ics/x", "https://"),
+        ("https://example.com/x.ics", "stud.l9labs.ru"),
+        # urlparse itself fails on this one, before our own checks.
+        ("https://[bad", "недопустимый формат"),
+    ])
+    def test_bad_link_is_reported_and_changes_nothing(
+        self, client, db, user, auth_headers, existing, url, message
+    ):
+        from db import ScheduleSubscription
+
+        if existing:
+            _subscription(db, user)
+        response = client.post(
+            "/schedule/subscription", headers=auth_headers, json={"feed_url": url, "subgroup": "1"}
+        )
+
+        assert response.status_code == 400
+        assert message in response.json()["detail"]
+        db.expire_all()
+        rows = db.query(ScheduleSubscription).filter(ScheduleSubscription.user_id == user.id).all()
+        assert [(row.feed_url, row.subgroup) for row in rows] == (
+            [("https://stud.l9labs.ru/bot/ics/test-token", "all")] if existing else []
+        )
+
     def test_disconnect_can_keep_imported_tasks(self, client, db, user, auth_headers):
         from db import DayTask, ScheduleSubscription
 
@@ -378,3 +409,300 @@ class TestScheduleApi:
         body = response.json()
         assert body["connected"] is True
         assert [event["subject"] for event in body["events"]] == ["Базы данных"]
+
+
+FEED_URL = "https://stud.l9labs.ru/bot/ics/test-token"
+
+
+def _resolve_to(monkeypatch, *addresses: str) -> None:
+    monkeypatch.setattr(
+        "schedule_sync.socket.getaddrinfo",
+        lambda *args, **kwargs: [(None, None, None, "", (address, 443)) for address in addresses],
+    )
+
+
+class TestFeedAddressGuard:
+    @pytest.mark.parametrize(
+        "addresses",
+        [
+            ("127.0.0.1",),
+            ("10.0.0.5",),
+            ("192.168.1.10",),
+            ("169.254.169.254",),
+            ("0.0.0.0",),
+            ("224.0.0.1",),
+            ("::1",),
+            ("fd00::1",),
+            ("8.8.8.8", "127.0.0.1"),
+            (),
+        ],
+    )
+    def test_feed_is_not_requested_from_a_non_public_address(self, monkeypatch, addresses):
+        from schedule_sync import ScheduleSyncError, fetch_ics
+
+        _resolve_to(monkeypatch, *addresses)
+        monkeypatch.setattr(
+            "schedule_sync.build_opener", lambda *handlers: pytest.fail("the feed was requested")
+        )
+        with pytest.raises(ScheduleSyncError):
+            fetch_ics(FEED_URL)
+
+    def test_unresolvable_host_is_a_sync_error(self, monkeypatch):
+        from schedule_sync import ScheduleSyncError, fetch_ics
+
+        def fail(*args, **kwargs):
+            raise OSError("no such host")
+
+        monkeypatch.setattr("schedule_sync.socket.getaddrinfo", fail)
+        with pytest.raises(ScheduleSyncError):
+            fetch_ics(FEED_URL)
+
+    @staticmethod
+    def _redirect(new_url: str):
+        from schedule_sync import _SafeRedirectHandler
+
+        return _SafeRedirectHandler().redirect_request(Request(FEED_URL), None, 302, "Found", {}, new_url)
+
+    def test_redirect_to_a_foreign_host_is_rejected(self, monkeypatch):
+        from schedule_sync import ScheduleSyncError
+
+        _resolve_to(monkeypatch, "8.8.8.8")
+        with pytest.raises(ScheduleSyncError):
+            self._redirect("https://evil.example/ics")
+
+    def test_redirect_to_an_allowed_host_with_a_private_address_is_rejected(self, monkeypatch):
+        from schedule_sync import ScheduleSyncError
+
+        _resolve_to(monkeypatch, "10.0.0.5")
+        with pytest.raises(ScheduleSyncError):
+            self._redirect("https://files.stud.l9labs.ru/ics")
+
+    def test_redirect_inside_the_service_is_followed(self, monkeypatch):
+        _resolve_to(monkeypatch, "8.8.8.8")
+        request = self._redirect("https://files.stud.l9labs.ru/ics")
+        assert request.full_url == "https://files.stud.l9labs.ru/ics"
+
+
+class _FeedResponse:
+    def __init__(self, payload: bytes, content_length: str | None = None):
+        self.payload = payload
+        self.headers = {} if content_length is None else {"Content-Length": content_length}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, limit: int) -> bytes:
+        return self.payload[:limit]
+
+
+class TestFeedDownload:
+    @pytest.fixture
+    def serve(self, monkeypatch):
+        import schedule_sync
+
+        _resolve_to(monkeypatch, "8.8.8.8")
+
+        def install(outcome):
+            class Opener:
+                def open(self, request, timeout):
+                    if isinstance(outcome, Exception):
+                        raise outcome
+                    return outcome
+
+            def build(*handlers):
+                assert any(isinstance(item, schedule_sync._SafeRedirectHandler) for item in handlers)
+                return Opener()
+
+            monkeypatch.setattr(schedule_sync, "build_opener", build)
+
+        return install
+
+    def test_feed_is_decoded_without_the_bom(self, serve):
+        from schedule_sync import fetch_ics
+
+        serve(_FeedResponse("\ufeffРасписание".encode("utf-8"), "not-a-number"))
+        assert fetch_ics(FEED_URL) == "Расписание"
+
+    def test_size_limit_is_inclusive(self, serve):
+        from schedule_sync import MAX_ICS_BYTES, fetch_ics
+
+        serve(_FeedResponse(b"x" * MAX_ICS_BYTES, str(MAX_ICS_BYTES)))
+        assert len(fetch_ics(FEED_URL)) == MAX_ICS_BYTES
+
+    @pytest.mark.parametrize("declared", [True, False])
+    def test_oversized_feed_is_rejected(self, serve, declared):
+        from schedule_sync import MAX_ICS_BYTES, ScheduleSyncError, fetch_ics
+
+        if declared:
+            serve(_FeedResponse(b"", str(MAX_ICS_BYTES + 1)))
+        else:
+            serve(_FeedResponse(b"x" * (MAX_ICS_BYTES + 1)))
+        with pytest.raises(ScheduleSyncError, match="больше 2 МБ"):
+            fetch_ics(FEED_URL)
+
+    @pytest.mark.parametrize(
+        "outcome, message",
+        [
+            (_FeedResponse("Расписание".encode("cp1251")), "UTF-8"),
+            (HTTPError(FEED_URL, 503, "Service Unavailable", {}, None), "HTTP 503"),
+            (URLError("connection refused"), "Не удалось загрузить"),
+            (TimeoutError(), "Не удалось загрузить"),
+        ],
+    )
+    def test_download_problem_is_a_sync_error(self, serve, outcome, message):
+        from schedule_sync import ScheduleSyncError, fetch_ics
+
+        serve(outcome)
+        with pytest.raises(ScheduleSyncError, match=message):
+            fetch_ics(FEED_URL)
+
+
+class TestSubscriptionEndpoints:
+    @pytest.fixture
+    def feed(self, monkeypatch):
+        """Stands in for the remote service: answers with `text` or raises `error`."""
+
+        class Feed:
+            text = _ics(_event(date.today() + timedelta(days=8), subject="Базы данных (1)"))
+            error: Exception | None = None
+
+        state = Feed()
+        state.requested = []
+
+        def fetch(url: str) -> str:
+            state.requested.append(url)
+            if state.error is not None:
+                raise state.error
+            return state.text
+
+        monkeypatch.setattr("schedule_sync.fetch_ics", fetch)
+        return state
+
+    @staticmethod
+    def _save(client, headers, **body):
+        return client.post("/schedule/subscription", headers=headers, json=body)
+
+    def test_first_save_downloads_the_schedule(self, client, db, user, auth_headers, feed):
+        from db import DayTask
+
+        response = self._save(client, auth_headers, feed_url=FEED_URL, subgroup="1")
+
+        assert response.status_code == 200
+        assert response.json()["events"] == 1
+        assert feed.requested == [FEED_URL]
+        assert db.query(DayTask).filter(DayTask.user_id == user.id).count() == 1
+        state = client.get("/schedule/subscription", headers=auth_headers).json()
+        assert state["connected"] is True
+        assert state["subgroup"] == "1"
+        assert state["last_synced_at"] is not None
+        assert "test-token" not in state["feed_url_masked"]
+
+    def test_first_save_needs_a_link(self, client, auth_headers, feed):
+        assert self._save(client, auth_headers, subgroup="all").status_code == 400
+        assert feed.requested == []
+
+    def test_changing_the_subgroup_applies_an_unchanged_feed_again(
+        self, client, db, user, auth_headers, feed
+    ):
+        from db import DayTask
+
+        assert self._save(client, auth_headers, feed_url=FEED_URL, subgroup="1").status_code == 200
+        response = self._save(client, auth_headers, subgroup="2")
+
+        assert response.status_code == 200
+        assert response.json()["unchanged"] is False
+        assert feed.requested == [FEED_URL, FEED_URL]
+        assert db.query(DayTask).filter(DayTask.user_id == user.id).count() == 0
+
+    def test_new_link_replaces_the_old_one(self, client, db, user, auth_headers, feed):
+        from db import ScheduleSubscription
+
+        subscription_id = _subscription(db, user).id
+        new_url = "https://stud.l9labs.ru/bot/ics/another-token"
+        assert self._save(client, auth_headers, feed_url=new_url, subgroup="all").status_code == 200
+
+        db.expire_all()
+        row = db.query(ScheduleSubscription).filter(ScheduleSubscription.user_id == user.id).one()
+        assert (row.id, row.feed_url) == (subscription_id, new_url)
+        assert feed.requested == [new_url]
+
+    def test_sync_now_reports_an_unchanged_feed(self, client, db, user, auth_headers, feed):
+        _subscription(db, user)
+        first = client.post("/schedule/sync", headers=auth_headers)
+        second = client.post("/schedule/sync", headers=auth_headers)
+        assert (first.status_code, first.json()["unchanged"]) == (200, False)
+        assert (second.status_code, second.json()["unchanged"]) == (200, True)
+
+    def test_sync_now_uses_only_the_callers_subscription(
+        self, client, db, other_user, auth_headers, feed
+    ):
+        _subscription(db, other_user)
+        assert client.post("/schedule/sync", headers=auth_headers).status_code == 404
+        assert feed.requested == []
+
+    @pytest.mark.parametrize("path", ["/schedule/subscription", "/schedule/sync"])
+    def test_failed_download_is_reported_and_stored(self, client, db, user, auth_headers, feed, path):
+        from schedule_sync import ScheduleSyncError
+
+        subscription = _subscription(db, user)
+        feed.error = ScheduleSyncError("Сервис расписания вернул ошибку HTTP 503")
+        body = {"subgroup": "all"} if path.endswith("subscription") else None
+
+        response = client.post(path, headers=auth_headers, json=body)
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == "Сервис расписания вернул ошибку HTTP 503"
+        db.refresh(subscription)
+        assert subscription.last_error == "Сервис расписания вернул ошибку HTTP 503"
+        assert subscription.last_synced_at is None
+
+
+class TestScheduleWorker:
+    @pytest.mark.parametrize(
+        "error, stored",
+        [("download", "Сервис недоступен"), ("crash", "Внутренняя ошибка синхронизации")],
+    )
+    def test_one_broken_feed_does_not_stop_the_others(
+        self, monkeypatch, _txn, db, user, other_user, developer, error, stored
+    ):
+        import schedule_worker
+        from schedule_sync import ScheduleSyncError
+
+        broken = _subscription(db, user)
+        broken.feed_url = "https://stud.l9labs.ru/bot/ics/broken"
+        good = _subscription(db, other_user)
+        good.feed_url = "https://stud.l9labs.ru/bot/ics/good"
+        good.last_attempt_at = datetime(2026, 9, 1, 7, 59)
+        slot = datetime(2026, 9, 1, 8)
+        attempted = _subscription(db, developer)
+        attempted.feed_url = "https://stud.l9labs.ru/bot/ics/attempted"
+        attempted.last_attempt_at = slot
+        db.commit()
+        requested = []
+
+        def fetch(url: str) -> str:
+            requested.append(url.rsplit("/", 1)[-1])
+            if url.endswith("broken"):
+                raise ScheduleSyncError(stored) if error == "download" else RuntimeError("boom")
+            return _ics(_event(date.today() + timedelta(days=8)))
+
+        monkeypatch.setattr("schedule_sync.fetch_ics", fetch)
+        # The worker opens its own sessions; keep them inside the rolled back transaction.
+        monkeypatch.setattr(
+            schedule_worker,
+            "SessionLocal",
+            lambda: Session(bind=_txn, join_transaction_mode="create_savepoint"),
+        )
+
+        schedule_worker._sync_all(slot)
+
+        db.expire_all()
+        assert sorted(requested) == ["broken", "good"]
+        assert broken.last_error == stored
+        assert broken.last_synced_at is None
+        assert good.last_error is None
+        assert good.last_synced_at is not None
+        assert attempted.last_attempt_at == slot

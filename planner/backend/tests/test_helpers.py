@@ -1,28 +1,19 @@
-"""Tests for pure helper functions that don't touch the database."""
+"""Wording rules of the texts that the backend builds for the user."""
 from __future__ import annotations
+
+from datetime import date, timedelta
 
 import pytest
 
-
-# The _pluralize helper lives inside the route function, so re-implement the
-# same rule here and lock the contract via tests. If notifications.py changes,
-# this test will tell us. Russian pluralization rules:
-#   - 11..19 -> "задач"
-#   - last digit 1 -> "задача"
-#   - last digit 2..4 -> "задачи"
-#   - everything else -> "задач"
-def _pluralize(n: int) -> str:
-    if 11 <= n % 100 <= 19:
-        return "задач"
-    r = n % 10
-    if r == 1:
-        return "задача"
-    if 2 <= r <= 4:
-        return "задачи"
-    return "задач"
+from db import DayTask, Notification
 
 
 class TestPluralize:
+    """The rule is nested in create_overdue_reminder, so check the message it builds.
+
+    11..19 -> "задач", last digit 1 -> "задача", 2..4 -> "задачи", otherwise "задач".
+    """
+
     @pytest.mark.parametrize(
         "n,expected",
         [
@@ -48,5 +39,16 @@ class TestPluralize:
             (1001, "задача"),
         ],
     )
-    def test_pluralize(self, n, expected):
-        assert _pluralize(n) == expected
+    def test_pluralize(self, client, db, user, auth_headers, n, expected):
+        yesterday = date.today() - timedelta(days=1)
+        db.add_all(
+            DayTask(user_id=user.id, day=yesterday, title="late", priority="medium", status=0, order_index=i)
+            for i in range(n)
+        )
+        db.commit()
+
+        r = client.post("/notifications/overdue-reminder", headers=auth_headers)
+
+        assert r.json()["count"] == n
+        message = db.query(Notification.message).filter(Notification.created_by_user_id == user.id).scalar()
+        assert f" {n} просроченных {expected}. " in message

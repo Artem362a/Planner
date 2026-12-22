@@ -5,6 +5,9 @@ on:
     branches: [main, v0.1]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Ruff (backend + bot)
