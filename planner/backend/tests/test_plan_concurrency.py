@@ -1,7 +1,7 @@
 """Parallel requests of one user must not duplicate day rows, settings, notes or check-ins."""
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
 from threading import Barrier, BrokenBarrierError
 from uuid import uuid4
 
@@ -12,7 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from auth import create_access_token
-from db import Base, SCHEMAS, DayNote, DaySettings, DayTask, Goal, GoalCheckin, User, UserSession, WeekTask, engine
+from db import Base, SCHEMAS, DayNote, DaySettings, DayTask, Goal, GoalCheckin, Reminder, User, UserSession, WeekTask, engine
 from dependencies import get_db
 from main import app
 
@@ -190,6 +190,30 @@ def test_changing_a_task_removed_meanwhile_is_not_found(parallel, method, url, b
 
     with _just_before_lock(remove):
         response = client.request(method, url.format(day=MONDAY, id=1, week_id=week_id), json=body)
+    assert response.status_code == 404
+
+
+def test_answering_a_reminder_of_a_task_removed_meanwhile_is_not_found(parallel):
+    client, sessions, user_id = parallel
+    with sessions() as db:
+        task = DayTask(user_id=user_id, day=MONDAY, title="t")
+        db.add(task)
+        db.flush()
+        reminder = Reminder(
+            user_id=user_id, text="t", remind_at=datetime(2025, 6, 2, 9), sent=True,
+            kind="task", source_task_id=task.id,
+        )
+        db.add(reminder)
+        db.commit()
+        reminder_id = reminder.id
+
+    def remove():
+        with sessions() as db:
+            db.query(DayTask).delete()
+            db.commit()
+
+    with _just_before_lock(remove):
+        response = client.post(f"/reminders/{reminder_id}/ack", json={"status": "done"})
     assert response.status_code == 404
 
 

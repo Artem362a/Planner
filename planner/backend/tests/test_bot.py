@@ -6,13 +6,14 @@ import html
 import importlib.util
 import logging
 import re
+from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import requests
-from sqlalchemy import event
+from sqlalchemy import delete, event
 from sqlalchemy.orm import Session
 from telebot import types
 from telebot.apihelper import ApiTelegramException
@@ -52,6 +53,23 @@ def planner_bot(_txn, monkeypatch):
         yield module
     finally:
         module.bot.stop_bot()
+
+
+@contextmanager
+def _removed_before_lock(task_id):
+    """Задачу удаляют, пока бот ждёт очереди на изменение плана."""
+    pending = [task_id]
+
+    def run(conn, cursor, statement, *_):
+        if "pg_advisory_xact_lock" in statement and pending:
+            conn.execute(delete(DayTask).where(DayTask.id == pending.pop()))
+
+    event.listen(engine, "before_cursor_execute", run)
+    try:
+        yield
+    finally:
+        event.remove(engine, "before_cursor_execute", run)
+    assert not pending
 
 
 def _link(db, user, chat="1", **kw):
@@ -856,6 +874,24 @@ class TestPlanButtons:
         chat.press(plan)
         assert chat.answers[-1] == "Задача уже удалена"
         assert "На сегодня задач нет" in chat.edits[-1]
+
+    def test_task_deleted_while_waiting_is_reported(self, chat, db, user):
+        task = self._task(db, user)
+        plan = self._plan(chat)
+        with _removed_before_lock(task.id):
+            chat.press(plan)
+        assert chat.answers[-1] == "Задача уже удалена"
+
+    def test_reminder_of_a_task_deleted_while_waiting(self, chat, db, user):
+        task = self._task(db, user)
+        reminder = Reminder(
+            user_id=user.id, text="t", remind_at=datetime.now(), sent=True,
+            kind="task", source_task_id=task.id,
+        )
+        db.add(reminder)
+        db.commit()
+        with _removed_before_lock(task.id):
+            assert chat.bot._ack_reminder(user.id, reminder.id, "done") is None
 
     def test_buttons_sent_before_the_update_still_toggle(self, chat, db, user):
         task = self._task(db, user)

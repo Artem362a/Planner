@@ -57,6 +57,7 @@ from reminder_rules import (  # noqa: E402
     latest_occurrence,
     reschedule_recurring,
 )
+from schedule_sync import lock_user_plan  # noqa: E402
 from task_progress import set_task_status, sync_task_reminder  # noqa: E402
 
 TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -401,6 +402,7 @@ def _overdue_count(user_id: int, day: date) -> int:
 def _toggle_day_task(user_id: int, task_id: int, status: int | None = None) -> bool:
     """Поставить задаче status; без него — переключить. False — задачи нет."""
     with SessionLocal() as db:
+        lock_user_plan(db, user_id)
         task = (
             db.query(DayTask)
             .filter(DayTask.id == task_id, DayTask.user_id == user_id)
@@ -1401,6 +1403,7 @@ def _ack_reminder(user_id: int, reminder_id: int, status: str) -> tuple[str, dat
     (например, уже отложено с другой кнопки); None — не найдено.
     """
     with SessionLocal() as db:
+        lock_user_plan(db, user_id)
         r = (
             db.query(Reminder)
             .filter(Reminder.id == reminder_id, Reminder.user_id == user_id)

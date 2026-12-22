@@ -6,6 +6,7 @@ from typing import Any, cast
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, contains_eager
 from overdue import overdue_tasks
+from schedule_sync import lock_user_plan
 from task_progress import set_task_status
 
 from db import (
@@ -443,6 +444,7 @@ def ack_reminder(
     """
     current_user_row = cast(Any, current_user)
 
+    lock_user_plan(db, current_user_row.id)
     row = (
         db.query(Reminder)
         .filter(
