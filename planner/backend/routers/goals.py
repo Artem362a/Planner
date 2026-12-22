@@ -636,6 +636,7 @@ def delete_goal(
     if row is None:
         raise HTTPException(404, "Goal not found")
 
+    db.query(GoalCheckin).filter(GoalCheckin.goal_id == goal_id).delete(synchronize_session=False)
     db.delete(row)
     db.commit()
     return {"ok": True}

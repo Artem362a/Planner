@@ -168,6 +168,23 @@ class TestDeleteGoal:
         assert r.status_code == 200
         assert db.query(Goal).filter(Goal.user_id == user.id).count() == 0
 
+    def test_delete_goal_with_checkin(self, client, db, auth_headers):
+        from db import Goal, GoalCheckin
+
+        today = date.today().isoformat()
+        goal_id = client.post("/goals", headers=auth_headers, json={
+            "title": "Run", "goal_type": "recurring", "repeat_unit": "day", "target_date": today,
+        }).json()["id"]
+        r = client.patch("/goals/day-item/toggle", headers=auth_headers, json={"goal_id": goal_id, "day": today})
+        assert r.status_code == 200
+        assert db.query(GoalCheckin).filter(GoalCheckin.goal_id == goal_id).count() == 1
+
+        r = client.delete(f"/goals/{goal_id}", headers=auth_headers)
+        assert r.status_code == 200
+        db.expire_all()
+        assert db.query(Goal).filter(Goal.id == goal_id).first() is None
+        assert db.query(GoalCheckin).filter(GoalCheckin.goal_id == goal_id).count() == 0
+
     def test_delete_other_users_goal_returns_404(self, client, db, other_user, auth_headers):
         from db import Goal
 
