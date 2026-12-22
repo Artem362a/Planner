@@ -862,3 +862,103 @@ class TestPlanButtons:
             chat.press_data(plan, f"tgl:{task.id}")
             db.expire_all()
             assert task.status == expected
+
+
+class TestTelegramSizeLimits:
+    def _tasks(self, db, user, count, title):
+        db.add_all(
+            DayTask(
+                user_id=user.id, day=date.today(), title=title, status=0, subtasks=[], order_index=i
+            )
+            for i in range(count)
+        )
+        db.commit()
+
+    @pytest.mark.parametrize(
+        "count, title",
+        [(101, "t"), (30, "д" * 200), (30, "<&>" * 60), (30, "🙂" * 100), (1, "д" * 5000)],
+        ids=["buttons", "text", "html", "emoji", "title"],
+    )
+    def test_long_plan_is_sent(self, chat, db, user, count, title):
+        self._tasks(db, user, count, title)
+        db.add(DayTask(user_id=user.id, day=date.today() - timedelta(days=1), title="o", status=0))
+        db.commit()
+        chat.say("/today")
+        chat.bot._send_daily_digest()
+        assert len(chat.sent) == 2
+        for message in chat.sent:
+            assert "Просрочено задач" in message.text
+            shown = message.text.count("▫️")
+            assert shown > 0
+            assert (f"и ещё задач: {count - shown}" in message.text) == (shown < count)
+
+    def test_short_plan_is_not_cut(self, chat, db, user):
+        self._tasks(db, user, 3, "д" * 200)
+        chat.say("/today")
+        assert chat.sent[-1].text.count("д" * 200) == 3
+        assert "и ещё" not in chat.sent[-1].text
+        assert len(chat.sent[-1].reply_markup.keyboard) == 3
+
+    @pytest.mark.parametrize("char", ["д", "🙂", "&"])
+    def test_long_notifications_are_sent(self, chat, db, user, char):
+        text = char * 4090
+        now = datetime.now()
+        fired = now - timedelta(minutes=31)
+        db.add_all([
+            Reminder(user_id=user.id, text=text, remind_at=now - timedelta(minutes=1)),
+            Reminder(user_id=user.id, text=text, remind_at=fired, sent=True, sent_at=fired),
+            Goal(user_id=user.id, title=text, status="active", target_date=date.today()),
+            ScheduleSyncAlert(user_id=user.id, message=text),
+        ])
+        db.commit()
+        _tick(chat.bot)
+        chat.bot._send_goal_deadline_alerts()
+        chat.bot._deliver_schedule_alerts()
+        assert len(chat.sent) == 4
+        assert _bell_count(db, user) == 2
+
+    def test_long_inbox_text_is_kept_in_the_description(self, chat, db):
+        text = "начало " + "д" * 4000 + " конец"
+        chat.say(chat.bot.BTN_INBOX)
+        chat.say(text)
+        task = db.query(InboxTask).one()
+        assert task.title == text[:500]
+        assert task.description == text
+        assert "описании" in chat.sent[-1].text
+
+    def test_short_inbox_text_has_no_description(self, chat, db):
+        chat.say("/inbox молоко")
+        assert db.query(InboxTask).one().description is None
+        assert chat.sent[-1].text == "📥 Во «Входящие»: <b>молоко</b>"
+
+    def test_shortened_day_task_is_reported(self, chat, db):
+        chat.say("/add " + "д" * 4000)
+        assert len(db.query(DayTask).one().title) == 500
+        assert "только первые 500" in chat.sent[-1].text
+
+    @pytest.mark.parametrize("button, model", [("BTN_DAY", DayTask), ("BTN_WEEK", WeekTask)])
+    def test_shortened_picked_task_is_reported(self, chat, db, button, model):
+        chat.say(getattr(chat.bot, button))
+        chat.say("д" * 4090)
+        chat.press(chat.sent[-1], "Завтра")
+        assert db.query(model).count() == 1
+        assert "только первые 500" in chat.edits[-1]
+
+    @pytest.mark.parametrize(
+        "button, note", [("📥 Во входящие", "описании"), ("🗓 В план дня", "только первые 500")]
+    )
+    def test_long_captured_text_is_confirmed(self, chat, button, note):
+        text = "д" * 4090
+        chat.say(text)
+        question = chat.sent[-1]
+        question.reply_to_message = SimpleNamespace(text=text)
+        chat.press(question, button)
+        assert note in chat.edits[-1]
+
+    def test_shortened_reminder_is_reported(self, chat, db):
+        chat.say("/remind")
+        chat.say("д" * 4090)
+        chat.press(chat.sent[-1], "Завтра")
+        chat.say("12:00")
+        assert len(db.query(Reminder).one().text) == 1000
+        assert "только первые 1000" in chat.sent[-1].text

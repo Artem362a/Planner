@@ -96,6 +96,43 @@ class _RedactRequestUrl(logging.Filter):
 telebot.logger.addFilter(_RedactRequestUrl())
 
 
+# ---------------------------------------------------------------- limits
+
+# Telegram принимает до 4096 символов и 100 инлайн-кнопок. Запас — на
+# заголовок и приписку «Сделано»/«Отложено» к уже отправленному.
+MESSAGE_LIMIT = 3900
+KEYBOARD_LIMIT = 100
+TITLE_LIMIT = 500
+REMINDER_LIMIT = 1000
+
+
+def _tg_len(text: str) -> int:
+    """Длина в единицах Telegram (UTF-16): эмодзи считается за два символа."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _cut(text: str, limit: int = MESSAGE_LIMIT) -> str:
+    """Укоротить исходный текст до вставки в HTML: резать разметку нельзя."""
+    if _tg_len(text) <= limit:
+        return text
+    return text.encode("utf-16-le")[: (limit - 1) * 2].decode("utf-16-le", "ignore") + "…"
+
+
+def _saved_text(text: str, limit: int = TITLE_LIMIT) -> str:
+    """Подтверждение: текст в том виде, в каком сохранён."""
+    saved = f"<b>{html.escape(text[:limit])}</b>"
+    if len(text) > limit:
+        saved += f"\n\n✂️ Текст длинный, сохранил только первые {limit} символов."
+    return saved
+
+
+def _saved_inbox_text(text: str) -> str:
+    saved = f"<b>{html.escape(text[:TITLE_LIMIT])}</b>"
+    if len(text) > TITLE_LIMIT:
+        saved += "\n\nПолный текст — в описании."
+    return saved
+
+
 # ---------------------------------------------------------------- helpers
 
 
@@ -197,7 +234,7 @@ def _add_day_task(user_id: int, title: str, day: date) -> None:
             DayTask(
                 user_id=user_id,
                 day=day,
-                title=title.strip()[:500],
+                title=title.strip()[:TITLE_LIMIT],
                 start_time=None,
                 duration_min=None,
                 priority="medium",
@@ -213,7 +250,7 @@ def _add_day_task(user_id: int, title: str, day: date) -> None:
 def _add_week_task(user_id: int, title: str, day: date) -> None:
     """Создаёт недельную задачу на один день (start=end=day) и, как в
     приложении, зеркалит её в план дня (DayTask с source_week_task_id)."""
-    title = title.strip()[:500]
+    title = title.strip()[:TITLE_LIMIT]
     with SessionLocal() as db:
         max_wo = (
             db.query(WeekTask.order_index)
@@ -263,12 +300,13 @@ def _add_week_task(user_id: int, title: str, day: date) -> None:
 
 
 def _add_inbox(user_id: int, text: str) -> None:
+    text = text.strip()
     with SessionLocal() as db:
         db.add(
             InboxTask(
                 user_id=user_id,
-                title=text.strip()[:500],
-                description=None,
+                title=text[:TITLE_LIMIT],
+                description=text if len(text) > TITLE_LIMIT else None,
                 priority="medium",
                 category=None,
                 subtasks=[],
@@ -283,7 +321,7 @@ def _add_reminder(user_id: int, text: str, remind_at: datetime) -> None:
         db.add(
             Reminder(
                 user_id=user_id,
-                text=text.strip()[:1000],
+                text=text.strip()[:REMINDER_LIMIT],
                 remind_at=remind_at.replace(second=0, microsecond=0),
             )
         )
@@ -426,12 +464,18 @@ def _format_plan(user_id: int, day: date) -> str:
 
     done = sum(1 for t in tasks if t.status == 1)
     lines = [f"{header}  ·  выполнено {done}/{len(tasks)}", ""]
-    for t in tasks:
+    size = 0
+    for shown, t in enumerate(tasks):
         mark = "✅" if t.status == 1 else "▫️"
         when = ""
         if t.start_time:
             when = f"  <i>{t.start_time.strftime('%H:%M')}</i>"
-        title = html.escape(t.title)
+        title = _cut(t.title, TITLE_LIMIT)
+        size += _tg_len(f"{mark} {title}{when}\n")
+        if size > MESSAGE_LIMIT:
+            lines.append(f"… и ещё задач: {len(tasks) - shown}")
+            break
+        title = html.escape(title)
         if t.status == 1:
             title = f"<s>{title}</s>"
         lines.append(f"{mark} {title}{when}")
@@ -449,7 +493,7 @@ def _today_keyboard(user_id: int, day: date) -> types.InlineKeyboardMarkup | Non
     if not tasks:
         return None
     kb = types.InlineKeyboardMarkup()
-    for t in tasks:
+    for t in tasks[:KEYBOARD_LIMIT]:
         mark = "✅" if t.status == 1 else "▫️"
         label = f"{mark} {t.title}"
         if len(label) > 40:
@@ -730,10 +774,10 @@ def cb_pick(call):
 
     if pending["dest"] == "week":
         _add_week_task(pending["user_id"], text, day)
-        result = f"📅 В план на неделю ({label}): <b>{html.escape(text)}</b>"
+        result = f"📅 В план на неделю ({label}): {_saved_text(text)}"
     else:
         _add_day_task(pending["user_id"], text, day)
-        result = f"🗓 В план дня ({label}): <b>{html.escape(text)}</b>"
+        result = f"🗓 В план дня ({label}): {_saved_text(text)}"
 
     try:
         bot.edit_message_text(result, chat_id, call.message.message_id)
@@ -774,7 +818,7 @@ def _step_remind_time(message, user_id, text, day: date):
     label = f"{_RU_WD[day.weekday()]} {day.day:02d}.{day.month:02d}"
     bot.reply_to(
         message,
-        f"⏰ Напомню {label} в {hh:02d}:{mm:02d}: <b>{html.escape(text)}</b>",
+        f"⏰ Напомню {label} в {hh:02d}:{mm:02d}: {_saved_text(text, REMINDER_LIMIT)}",
     )
 
 
@@ -883,7 +927,7 @@ def handle_add(message):
         return
 
     _add_day_task(user_id, title, date.today())
-    bot.reply_to(message, f"🗓 Добавил в план на сегодня: <b>{html.escape(title)}</b>")
+    bot.reply_to(message, f"🗓 Добавил в план на сегодня: {_saved_text(title)}")
 
 
 @bot.message_handler(commands=["today"])
@@ -914,7 +958,7 @@ def handle_inbox(message):
         return
 
     _add_inbox(user_id, text)
-    bot.reply_to(message, f"📥 Во «Входящие»: <b>{html.escape(text)}</b>")
+    bot.reply_to(message, f"📥 Во «Входящие»: {_saved_inbox_text(text)}")
 
 
 @bot.message_handler(func=lambda m: True, content_types=["text"])
@@ -991,10 +1035,10 @@ def cb_capture(call):
     dest = call.data.split(":", 1)[1]
     if dest == "day":
         _add_day_task(user_id, text, date.today())
-        result = f"🗓 В план на сегодня: <b>{html.escape(text)}</b>"
+        result = f"🗓 В план на сегодня: {_saved_text(text)}"
     else:
         _add_inbox(user_id, text)
-        result = f"📥 Во «Входящие»: <b>{html.escape(text)}</b>"
+        result = f"📥 Во «Входящие»: {_saved_inbox_text(text)}"
 
     try:
         bot.edit_message_text(result, call.message.chat.id, call.message.message_id)
@@ -1011,7 +1055,7 @@ def _step_add_day(message, user_id):
         bot.reply_to(message, "Отменено.")
         return
     _add_day_task(user_id, text, date.today())
-    bot.reply_to(message, f"🗓 В план на сегодня: <b>{html.escape(text)}</b>")
+    bot.reply_to(message, f"🗓 В план на сегодня: {_saved_text(text)}")
 
 
 def _step_add_inbox(message, user_id):
@@ -1022,7 +1066,7 @@ def _step_add_inbox(message, user_id):
         bot.reply_to(message, "Отменено.")
         return
     _add_inbox(user_id, text)
-    bot.reply_to(message, f"📥 Во «Входящие»: <b>{html.escape(text)}</b>")
+    bot.reply_to(message, f"📥 Во «Входящие»: {_saved_inbox_text(text)}")
 
 
 @bot.callback_query_handler(func=lambda c: c.data and c.data.startswith("menu:"))
@@ -1259,7 +1303,7 @@ def _send_goal_deadline_alerts() -> None:
     if sent:
         print(f"goal deadline alerts: {sent}, tg={len(tg_targets)}", flush=True)
     for chat_id, user_id, message in tg_targets:
-        text = f"🎯 <b>{html.escape(message)}</b>"
+        text = f"🎯 <b>{html.escape(_cut(message))}</b>"
         try:
             bot.send_message(chat_id, text)
         except Exception as e:  # noqa: BLE001
@@ -1522,7 +1566,7 @@ def _deliver_due_reminders() -> None:
 
     print(f"delivered {len(due)} reminder(s), tg={len(tg_targets)}", flush=True)
     for chat_id, user_id, text, reminder_id, remind_at in tg_targets:
-        text = f"⏰ <b>Напоминание</b>\n\n{html.escape(text)}"
+        text = f"⏰ <b>Напоминание</b>\n\n{html.escape(_cut(text))}"
         try:
             bot.send_message(chat_id, text, reply_markup=_reminder_keyboard(reminder_id))
         except Exception as e:  # noqa: BLE001
@@ -1593,7 +1637,7 @@ def _redeliver_unacked() -> None:
         try:
             bot.send_message(
                 chat_id,
-                f"🔔 <b>Напоминание</b> <i>(повтор {n}/{total})</i>\n\n{html.escape(text)}",
+                f"🔔 <b>Напоминание</b> <i>(повтор {n}/{total})</i>\n\n{html.escape(_cut(text))}",
                 reply_markup=_reminder_keyboard(reminder_id),
             )
         except Exception as e:  # noqa: BLE001
@@ -1671,7 +1715,7 @@ def _deliver_schedule_alerts() -> None:
         try:
             bot.send_message(
                 chat_id,
-                "📚 <b>Расписание изменилось</b>\n\n" + html.escape(message),
+                "📚 <b>Расписание изменилось</b>\n\n" + html.escape(_cut(message)),
             )
         except Exception as exc:  # noqa: BLE001
             print(f"schedule alert send failed for {chat_id}: {_describe_error(exc)}", flush=True)
