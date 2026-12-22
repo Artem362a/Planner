@@ -79,6 +79,21 @@ it("ignores tasks and settings of the previous day arriving last", async () => {
   expect(container.querySelector('.day-start-bar input[type="time"]').value).toBe("09:00");
 });
 
+it("does not replace a day start saved while the settings were still loading", async () => {
+  const settings = deferred();
+  let stored = null;
+  api.fetchDaySettings.mockImplementation((day) =>
+    day === DAY && !stored ? settings.promise : Promise.resolve({ start_time: stored }));
+  api.saveDaySettings.mockImplementation(async (_day, value) => { stored = value; });
+  await render();
+  const input = container.querySelector('.day-start-bar input[type="time"]');
+  await type(input, "08:00");
+  await act(async () => input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  expect(api.saveDaySettings).toHaveBeenCalledWith(DAY, "08:00");
+  await act(async () => settings.resolve({ start_time: "06:00" }));
+  expect(input.value).toBe("08:00");
+});
+
 it("keeps the newest of two refetches of one day", async () => {
   await openList();
   const older = deferred();

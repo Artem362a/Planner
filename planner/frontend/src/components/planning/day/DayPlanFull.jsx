@@ -395,9 +395,15 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const loadDayStart = useCallback(async () => {
     const view = viewRef.current;
     if (view.day !== dayString) return;
-    // Недавний ввод мог ещё не дойти до сервера — иначе получим старое время.
-    await dayStartSaveRef.current;
-    const data = await fetchDaySettings(dayString);
+    let saves;
+    let data;
+    do {
+      // Недавний ввод мог ещё не дойти до сервера — иначе получим старое время.
+      // Если время сохранили во время загрузки, ответ устарел: читаем заново.
+      saves = dayStartSaveRef.current;
+      await saves;
+      data = await fetchDaySettings(dayString);
+    } while (viewRef.current === view && dayStartSaveRef.current !== saves);
     if (viewRef.current === view) setSavedDayStart(data?.start_time || "06:00");
   }, [dayString]);
 
