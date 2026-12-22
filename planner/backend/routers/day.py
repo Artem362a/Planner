@@ -31,7 +31,7 @@ def _parse_clock(value: str, field_name: str) -> _time:
     try:
         parts = value.split(":")
         return _time(hour=int(parts[0]), minute=int(parts[1]))
-    except (ValueError, IndexError):
+    except (ValueError, IndexError, OverflowError):
         raise HTTPException(400, f"Bad {field_name} format, use HH:MM")
 
 

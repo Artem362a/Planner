@@ -126,6 +126,7 @@ class TestCreateTask:
     @pytest.mark.parametrize("fields, detail", [
         ({"start_time": "25:00"}, "Bad start_time format, use HH:MM"),
         ({"start_time": "10"}, "Bad start_time format, use HH:MM"),
+        ({"start_time": "99999999999:00"}, "Bad start_time format, use HH:MM"),
         ({"start_time": "10:00", "start_day_offset": 2}, "day offset must be between 0 and 1"),
         ({"start_time": "10:00", "start_day_offset": -1}, "day offset must be between 0 and 1"),
         ({"remind_anchor_time": "x:y"}, "Bad remind_anchor_time format, use HH:MM"),
