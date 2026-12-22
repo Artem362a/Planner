@@ -19,7 +19,12 @@ from services.day_plan import (
     validate_day_offset,
     validate_timeline_limit,
 )
-from task_progress import planned_remind_at, sync_task_progress, sync_task_reminder
+from task_progress import (
+    planned_remind_at,
+    set_task_status,
+    sync_task_progress,
+    sync_task_reminder,
+)
 from volume_progress import day_tasks_to_out, set_day_volume
 
 
@@ -202,6 +207,19 @@ def update_task(db: Session, user: Any, day: date, task_id: int, body: TaskIn) -
     db.refresh(task)
 
     return day_tasks_to_out(db, user.id, [task])[0]
+
+
+def set_status(db: Session, user: Any, task_id: int, status: int | None = None) -> int:
+    """Поставить задаче status, без него — переключить; вернуть новый статус."""
+    lock_user_plan(db, user.id)
+    task = get_own_task(db, user.id, task_id)
+    if status is None:
+        status = 0 if task.status == 1 else 1
+    if task.status != status:
+        set_task_status(db, user.id, task, status)
+        sync_task_reminder(db, user.id, task)
+        db.commit()
+    return status
 
 
 def log_volume(db: Session, user: Any, day: date, task_id: int, done: int) -> TaskOut:
