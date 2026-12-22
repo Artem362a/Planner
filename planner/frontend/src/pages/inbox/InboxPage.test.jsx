@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import InboxPage from "./InboxPage";
-import { deleteInboxTask, fetchInboxTasks } from "../../api/inbox";
+import { deleteInboxTask, fetchInboxTasks, updateInboxTask } from "../../api/inbox";
 import { fetchCategories } from "../../api/tasks";
 
 vi.mock("../../api/inbox", () => ({
@@ -72,4 +72,26 @@ it("hides completed tasks until expanded and combines category and text filters"
   expect(container.textContent).toContain("Прочесть книгу");
   expect(container.textContent).not.toContain("Купить книгу");
   expect(container.textContent).not.toContain("Законченная книга");
+});
+
+const setValue = (element, value) => act(async () => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value").set.call(element, value);
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const renderPage = () => act(async () => root.render(<MemoryRouter><InboxPage /></MemoryRouter>));
+const submitForm = () => act(async () => container.querySelector(".task-modal form").requestSubmit());
+
+it("clears the description and category on edit and leaves subtasks alone", async () => {
+  fetchInboxTasks.mockResolvedValue([
+    { id: 1, title: "Купить", description: "старое", category: "study", priority: "medium", subtasks: [{ id: 1, title: "хлеб" }] },
+  ]);
+  fetchCategories.mockResolvedValue([{ key: "study", title: "Учёба" }]);
+  updateInboxTask.mockResolvedValue({ id: 1, title: "Купить", priority: "medium" });
+  await renderPage();
+  await act(async () => container.querySelector('button[title="Редактировать"]').click());
+  await setValue(container.querySelector(".inbox-textarea"), "");
+  await act(async () => container.querySelector('.task-modal [aria-label="Категория"]').click());
+  await act(async () => [...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === "Без категории").click());
+  await submitForm();
+  expect(updateInboxTask).toHaveBeenCalledWith(1, { title: "Купить", description: "", priority: "medium", category: "" });
 });

@@ -143,18 +143,25 @@ export default function InboxPage() {
     if (!form.title.trim()) return;
     setSubmitting(true);
     try {
-      const payload = {
-        title: form.title.trim(),
-        description: form.description.trim() || null,
-        priority: form.priority,
-        category: form.category || null,
-        subtasks: [],
-      };
+      const title = form.title.trim();
+      const description = form.description.trim();
       if (editingTask) {
-        const updated = await updateInboxTask(editingTask.id, payload);
+        // PATCH считает null «не менять», поле очищает пустая строка.
+        const updated = await updateInboxTask(editingTask.id, {
+          title,
+          description,
+          priority: form.priority,
+          category: form.category || "",
+        });
         setTasks((prev) => prev.map((t) => (t.id === editingTask.id ? updated : t)));
       } else {
-        const created = await createInboxTask(payload);
+        const created = await createInboxTask({
+          title,
+          description: description || null,
+          priority: form.priority,
+          category: form.category || null,
+          subtasks: [],
+        });
         setTasks((prev) => [created, ...prev]);
       }
       closeForm();
