@@ -15,8 +15,8 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 import mcp_server
 from auth import create_access_token
 from db import (
-    Base, SCHEMAS, DayNote, DaySettings, DayTask, Goal, GoalCheckin, McpAllowlistEntry, Reminder, User,
-    UserSession, WeekTask, engine,
+    Base, SCHEMAS, DayNote, DaySettings, DayTask, Goal, GoalCheckin, GoalStage, McpAllowlistEntry, Reminder,
+    User, UserSession, WeekTask, engine,
 )
 from dependencies import get_db
 from main import app
@@ -73,26 +73,29 @@ def mcp_parallel(parallel, monkeypatch):
     return parallel
 
 
-def _run_together(sessions, *calls):
+def _run_together(sessions, *calls, written=None):
     """Hold each first insert until every request is about to insert.
+    With a model in `written`, hold instead until every request has written such a row.
 
     Requests that take turns never meet here, so the wait for a partner ends early.
     """
     barrier = Barrier(len(calls))
 
     def rendezvous(session, *_):
-        if session.new:
+        rows = [*session.new, *session.dirty, *session.deleted]
+        if any(isinstance(row, written) for row in rows) if written else session.new:
             try:
                 barrier.wait(timeout=1)
             except BrokenBarrierError:
                 pass
 
-    event.listen(sessions, "before_flush", rendezvous)
+    moment = "after_flush" if written else "before_flush"
+    event.listen(sessions, moment, rendezvous)
     try:
         with ThreadPoolExecutor(max_workers=len(calls)) as pool:
             responses = [future.result() for future in [pool.submit(call) for call in calls]]
     finally:
-        event.remove(sessions, "before_flush", rendezvous)
+        event.remove(sessions, moment, rendezvous)
     assert [r.status_code for r in responses] == [200] * len(calls), [r.text for r in responses]
 
 
@@ -354,3 +357,46 @@ def test_mcp_reminder_of_a_new_task_counts_a_task_added_meanwhile(mcp_parallel):
         mcp_server.create_day_task(day=MONDAY.isoformat(), title="second", remind_lead_min=10)
     with sessions() as db:
         assert db.query(DayTask.remind_anchor_time).filter(DayTask.title == "second").scalar() == time(9)
+
+
+def _add_goal_with_stages(sessions, user_id, *done):
+    with sessions() as db:
+        db.add(Goal(user_id=user_id, title="g", target_date=MONDAY, has_stages=True, stages=[
+            GoalStage(title=f"stage {index}", done=value, order_index=index) for index, value in enumerate(done)
+        ]))
+        db.commit()
+
+
+@pytest.mark.parametrize("method, url, body, expected", [
+    ("PATCH", "/goals/1/stages/2", {"title": "stage 1", "done": True}, "done"),
+    ("PATCH", "/goals/week-item/toggle", {
+        "kind": "stage", "goal_id": 1, "stage_id": 2, "week_start": MONDAY.isoformat(),
+    }, "done"),
+    ("DELETE", "/goals/1/stages/2", None, "done"),
+    ("POST", "/goals/1/stages", {"title": "one more"}, "active"),
+], ids=["edit", "toggle", "delete", "create"])
+def test_goal_status_follows_two_stage_changes_at_once(parallel, method, url, body, expected):
+    client, sessions, user_id = parallel
+    _add_goal_with_stages(sessions, user_id, False, *([False] if expected == "done" else []))
+    _run_together(
+        sessions,
+        lambda: client.patch("/goals/1/stages/1", json={"title": "stage 0", "done": True}),
+        lambda: client.request(method, url, json=body),
+        written=GoalStage,
+    )
+    with sessions() as db:
+        assert db.query(Goal.status).scalar() == expected
+
+
+def test_mcp_stage_edit_wins_over_a_change_made_meanwhile(mcp_parallel):
+    client, sessions, user_id = mcp_parallel
+    _add_goal_with_stages(sessions, user_id, True)
+
+    def reopen():
+        response = client.patch("/goals/1/stages/1", json={"title": "stage 0", "done": False})
+        assert response.status_code == 200
+
+    with _just_before_lock(reopen):
+        mcp_server.edit_goal_stage(goal_id=1, stage_id=1, done=True)
+    with sessions() as db:
+        assert (db.query(GoalStage.done).scalar(), db.query(Goal.status).scalar()) == (True, "done")

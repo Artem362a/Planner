@@ -27,6 +27,7 @@ def _validate_goal_date(value: date | None) -> None:
 
 
 def _sync_goal_status_with_stages(goal: Any) -> None:
+    # Callers hold lock_user_plan: of two changes at once, neither would count the other.
     # An archived goal leaves the archive only by an explicit status change.
     if goal.status != "archived":
         _sync_goal_status(goal)
@@ -291,6 +292,7 @@ def toggle_goal_week_item(
         if body.stage_id is None:
             raise HTTPException(status_code=400, detail="Stage id is required")
 
+        lock_user_plan(db, current_user_row.id)
         stage = (
             db.query(GoalStage)
             .filter(
@@ -700,6 +702,7 @@ def create_goal_stage(
 ):
     current_user_row = cast(Any, current_user)
 
+    lock_user_plan(db, current_user_row.id)
     goal = (
         db.query(Goal)
         .filter(
@@ -752,6 +755,7 @@ def update_goal_stage(
 ):
     current_user_row = cast(Any, current_user)
 
+    lock_user_plan(db, current_user_row.id)
     goal = (
         db.query(Goal)
         .filter(
@@ -807,6 +811,7 @@ def delete_goal_stage(
 ):
     current_user_row = cast(Any, current_user)
 
+    lock_user_plan(db, current_user_row.id)
     goal = (
         db.query(Goal)
         .filter(

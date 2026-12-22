@@ -1043,6 +1043,7 @@ def edit_goal_stage(
     arguments = locals().copy()
 
     def operation(db, user):
+        lock_user_plan(db, user.id)
         row = db.query(GoalStage).join(Goal, Goal.id == GoalStage.goal_id).filter(
             GoalStage.id == stage_id,
             GoalStage.goal_id == goal_id,
