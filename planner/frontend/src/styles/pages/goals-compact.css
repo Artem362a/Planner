@@ -14,18 +14,9 @@
   margin-bottom: 4px;
 }
 
-.goals-page-head-left {
-  gap: 5px;
-}
-
 .goals-page-title {
   font-size: 26px;
   line-height: 1.15;
-}
-
-.goals-page-subtitle {
-  font-size: 13px;
-  line-height: 1.4;
 }
 
 .goals-list--clean {
@@ -60,12 +51,6 @@
 .goal-progress-percent {
   min-width: 38px;
   font-size: 13px;
-}
-
-.goal-stages-wrap--soft {
-  margin-top: 12px;
-  padding: 12px;
-  border-radius: 12px;
 }
 
 .goal-create-modal--soft {
@@ -106,8 +91,7 @@
   box-shadow: 0 6px 14px rgba(111, 84, 219, 0.18);
 }
 
-.goal-form-grid,
-.goal-advanced-block {
+.goal-form-grid {
   gap: 10px;
 }
 
@@ -125,37 +109,6 @@
   font-size: 13px;
   color: #2f2c46;
   background: #ffffff;
-}
-
-.goal-advanced-toggle {
-  margin-top: 2px;
-  border-radius: 10px;
-  padding: 10px 12px;
-  font-size: 13px;
-  background: #f1ecff;
-}
-
-.goal-checkbox-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  width: fit-content;
-  padding: 7px 10px;
-  border: 1px solid #e3dcf5;
-  border-radius: 10px;
-  background: #ffffff;
-  color: #4c4768;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.goal-checkbox-row input[type="checkbox"] {
-  width: 15px;
-  height: 15px;
-  min-width: 15px;
-  margin: 0;
-  accent-color: #7f5dff;
 }
 
 .subtasks-form-block--soft {
@@ -178,19 +131,6 @@
   width: 36px;
   height: 36px;
   min-width: 36px;
-}
-
-.goal-auto-plan-note {
-  border-radius: 10px;
-  padding: 8px 10px;
-  font-size: 12px;
-}
-
-.goal-stage-draft input[type="date"] {
-  width: 132px;
-  min-height: 32px;
-  border-radius: 8px;
-  font-size: 12px;
 }
 
 .goal-create-modal--soft .modal-buttons {
@@ -220,13 +160,5 @@
 
   .goal-type-switch {
     flex-wrap: wrap;
-  }
-
-  .goal-stage-draft {
-    grid-template-columns: 1fr;
-  }
-
-  .goal-stage-draft input[type="date"] {
-    width: 100%;
   }
 }

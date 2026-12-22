@@ -397,57 +397,6 @@
   transition: width 0.3s;
 }
 
-/* ── Priority bar ────────────────────────────────────────────────────────── */
-.stats-priority-bar {
-  height: 16px;
-  border-radius: 999px;
-  display: flex;
-  overflow: hidden;
-  background: #ede8f8;
-}
-
-.stats-priority-seg--high {
-  background: #e8756a;
-  height: 100%;
-  transition: width 0.3s;
-}
-
-.stats-priority-seg--medium {
-  background: #f5c84a;
-  height: 100%;
-  transition: width 0.3s;
-}
-
-.stats-priority-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin-top: 4px;
-}
-
-.stats-priority-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: #6e668d;
-}
-
-.stats-pdot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.stats-pdot--high {
-  background: #e8756a;
-}
-
-.stats-pdot--medium {
-  background: #f5c84a;
-}
-
 /* ── Goals boxes ─────────────────────────────────────────────────────────── */
 .stats-goals-row {
   display: flex;

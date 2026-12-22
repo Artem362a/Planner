@@ -104,11 +104,7 @@
 .success-journal-category { display: block; margin-top: 2px; color: var(--text-soft); font-size: .76rem; }
 [data-theme="dark"] .success-journal-day { background: #17191f; }
 @media (max-width: 900px) { .success-journal { grid-template-columns: minmax(0, 1fr); } }
-.successes-toggle { display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; cursor: pointer; color: var(--text-main); }
-.successes-toggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); color-scheme: light; }
-.daily-successes-setting .successes-setting-hint { margin-top: 10px; font-size: .85rem; }
 [data-theme="dark"] .daily-successes-panel, [data-theme="dark"] .successes-history { --success-input-bg: #111218; }
-[data-theme="dark"] .successes-toggle input { color-scheme: dark; }
 [data-theme="dark"] .success-entry { background: #17191f; }
 @media (max-width: 600px) {
   .daily-successes-setting .experimental-card-title-row { flex-direction: column; align-items: flex-start; }

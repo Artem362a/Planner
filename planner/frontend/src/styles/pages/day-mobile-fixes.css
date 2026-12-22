@@ -253,8 +253,7 @@
   }
 
   .day-task-delete,
-  .day-task-edit,
-  .day-task-inline-add {
+  .day-task-edit {
     width: 28px;
     height: 28px;
     font-size: 16px;
@@ -340,18 +339,10 @@
   }
 
 
-  .fab-add-task,
-  .fab-secondary-task {
+  .fab-add-task {
     width: 50px;
     height: 50px;
   }
-}
-.auth-success {
-  color: #0f5132;
-  background: #d1e7dd;
-  border-radius: 10px;
-  padding: 10px 12px;
-  font-size: 14px;
 }
 .day-page-layout {
   position: relative;
@@ -385,8 +376,7 @@
   gap: 12px;
 }
 
-.fab-add-task,
-.fab-secondary-task {
+.fab-add-task {
   width: 58px;
   height: 58px;
   border-radius: 50%;
@@ -404,8 +394,7 @@
     border-color 0.16s ease;
 }
 
-.fab-add-task:hover,
-.fab-secondary-task:hover {
+.fab-add-task:hover {
   transform: translateY(-1px);
   box-shadow: 0 14px 34px rgba(74, 60, 111, 0.22);
 }
@@ -414,14 +403,6 @@
   background: linear-gradient(180deg, #9d5ae0 0%, #8747cb 100%);
   color: #fff;
   font-size: 34px;
-  line-height: 1;
-}
-
-.fab-secondary-task {
-  background: rgba(255, 255, 255, 0.96);
-  color: #7b5ecf;
-  border: 1px solid #ddd6f8;
-  font-size: 24px;
   line-height: 1;
 }
 
@@ -440,8 +421,7 @@
     bottom: 22px;
   }
 
-  .fab-add-task,
-  .fab-secondary-task {
+  .fab-add-task {
     width: 56px;
     height: 56px;
   }
@@ -455,18 +435,13 @@
     gap: 10px;
   }
 
-  .fab-add-task,
-  .fab-secondary-task {
+  .fab-add-task {
     width: 54px;
     height: 54px;
   }
 
   .fab-add-task {
     font-size: 32px;
-  }
-
-  .fab-secondary-task {
-    font-size: 22px;
   }
 }
 .task-modal-backdrop {

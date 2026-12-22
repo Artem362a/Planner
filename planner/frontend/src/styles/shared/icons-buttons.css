@@ -12,52 +12,6 @@
   align-items: center;
 }
 
-.icon-calendar-bars {
-  width: 26px;
-  height: 22px;
-  border-radius: 6px;
-  border: 3px solid #7b5ecf;
-  position: relative;
-}
-
-.icon-calendar-bars::before,
-.icon-calendar-bars::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  height: 3px;
-  background: #7b5ecf;
-}
-
-.icon-calendar-bars::before {
-  top: 6px;
-}
-
-.icon-calendar-bars::after {
-  bottom: 6px;
-}
-
-.icon-user {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 3px solid #7b5ecf;
-  position: relative;
-}
-
-.icon-user::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  bottom: -8px;
-  height: 8px;
-  border-radius: 14px 14px 0 0;
-  border: 3px solid #7b5ecf;
-  border-bottom: none;
-}
-
 /* =========================
    BUTTONS
    ========================= */
@@ -94,17 +48,4 @@
 .secondary-btn:hover,
 .modal-cancel-btn:hover {
   background: #ddd0ff;
-}
-
-.icon-button {
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  font-size: 18px;
-  line-height: 1;
-  padding: 4px;
-}
-
-.icon-button--danger {
-  color: #d64545;
 }

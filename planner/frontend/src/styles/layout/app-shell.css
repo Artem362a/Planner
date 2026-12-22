@@ -131,8 +131,7 @@
 }
 
 
-.day-open-link,
-.week-open-link {
+.day-open-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -147,8 +146,7 @@
   transition: background 0.18s ease, transform 0.18s ease;
 }
 
-.day-open-link:hover,
-.week-open-link:hover {
+.day-open-link:hover {
   background: #e6d9ff;
   transform: translateY(-1px);
 }

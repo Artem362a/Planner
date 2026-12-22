@@ -310,23 +310,6 @@
   transform: rotate(45deg);
 }
 
-.week-range-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 13px;
-}
-
-.week-select {
-  min-width: 72px;
-  padding: 6px 8px;
-  border-radius: 999px;
-  border: 1px solid #ddd;
-  font-size: 13px;
-  background: #fff;
-}
-
 .week-repeat-block,
 .week-volume-block {
   margin-top: 4px;

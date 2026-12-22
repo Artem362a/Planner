@@ -177,11 +177,6 @@
     border-radius: 12px;
   }
 
-  .icon-calendar-bars {
-    width: 22px;
-    height: 18px;
-  }
-
   .app-header-center {
     font-size: 0.95rem;
     letter-spacing: 0.04em;
@@ -219,8 +214,7 @@
   }
 
   .fab-button,
-  .fab-add-task,
-  .fab-secondary-task {
+  .fab-add-task {
     width: 48px;
     height: 48px;
   }
@@ -282,15 +276,6 @@
   .template-name-row {
     flex-direction: column;
     align-items: stretch;
-  }
-
-  .week-range-row {
-    align-items: stretch;
-  }
-
-  .week-select {
-    min-width: 0;
-    flex: 1 1 120px;
   }
 
   .about-page {
@@ -387,8 +372,7 @@
   position: relative;
 }
 
-.day-page-floating-actions,
-.day-floating-actions {
+.day-page-floating-actions {
   position: absolute;
   right: 24px;
   left: auto;
@@ -411,7 +395,6 @@
 
 /* сами круглые кнопки */
 .fab-add-task,
-.fab-secondary-task,
 .fab-button {
   width: 56px;
   height: 56px;
@@ -437,18 +420,8 @@
   line-height: 1;
 }
 
-/* вторая кнопка, если есть */
-.fab-secondary-task {
-  background: #ffffff;
-  color: #7b5ecf;
-  border: 1px solid #ddd6f8;
-  font-size: 22px;
-  line-height: 1;
-}
-
 /* ховер */
 .fab-add-task:hover,
-.fab-secondary-task:hover,
 .fab-button:hover {
   transform: translateY(-1px);
   box-shadow: 0 10px 20px rgba(93, 84, 132, 0.16);
