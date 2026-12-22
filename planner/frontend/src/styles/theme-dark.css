@@ -1411,6 +1411,9 @@
 :root[data-theme="dark"] .task-modal h3 {
   color: var(--text-main);
 }
+:root[data-theme="dark"] .conflict-modal-text {
+  color: var(--text-soft);
+}
 
 :root[data-theme="dark"] .task-modal-form label,
 :root[data-theme="dark"] .modal label {
