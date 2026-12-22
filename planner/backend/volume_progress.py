@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from db import DayTask, WeekTask
 from schemas import TaskOut, VolumeProgressOut
 from serializers import _task_to_out
-from task_progress import set_task_status, sync_task_reminder
+from task_progress import complete_week_task_days, set_task_status, sync_task_reminder
 
 MAX_VOLUME = 1_000_000
 MAX_UNIT_LENGTH = 24
@@ -191,3 +191,7 @@ def set_day_volume(db: Session, user_id: int, task: Any, done: int) -> None:
             sync_task_reminder(db, user_id, row)
     elif task.status == 0:
         set_task_status(db, user_id, task, 1)
+    elif week_row.status != 1:
+        # Цель набрана записью в уже закрытый день заново открытой задачи.
+        week_row.status = 1
+        complete_week_task_days(db, user_id, week_row.id)

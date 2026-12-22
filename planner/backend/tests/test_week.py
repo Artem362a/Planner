@@ -586,6 +586,136 @@ class TestEditKeepsMovedInstance:
         assert sorted(self._instances(db, week_id)) == [0]
 
 
+class TestStatusChangeReachesDays:
+    """Offsets are days from today."""
+
+    def _body(self, start, end, **overrides):
+        today = date.today()
+        return {
+            "name": "w",
+            "start_date": (today + timedelta(days=start)).isoformat(),
+            "end_date": (today + timedelta(days=end)).isoformat(),
+            **overrides,
+        }
+
+    def _create(self, client, headers, start, end, **overrides):
+        r = client.post("/week-tasks", headers=headers, json=self._body(start, end, **overrides))
+        assert r.status_code == 200, r.text
+        return r.json()["id"]
+
+    def _patch(self, client, headers, week_id, start, end, **overrides):
+        r = client.patch(
+            f"/week-tasks/{week_id}", headers=headers, json=self._body(start, end, **overrides)
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def _statuses(self, db, week_id):
+        return {offset: row.status for offset, row in self._rows(db, week_id).items()}
+
+    def _rows(self, db, week_id):
+        from db import DayTask
+
+        db.expire_all()
+        rows = db.query(DayTask).filter(DayTask.source_week_task_id == week_id).order_by(DayTask.day)
+        return {(row.day - date.today()).days: row for row in rows}
+
+    @pytest.mark.parametrize("start, end, expected", [
+        (-3, -1, {-3: 1, -2: 1, -1: 1}),
+        (-1, 2, {-1: 1, 0: 1}),
+        (2, 4, {2: 1}),
+    ], ids=["past", "current", "future"])
+    def test_completion_closes_days(self, client, db, auth_headers, start, end, expected):
+        week_id = self._create(client, auth_headers, start, end)
+        self._patch(client, auth_headers, week_id, start, end, status=1)
+        assert self._statuses(db, week_id) == expected
+        assert client.get("/day-tasks/overdue", headers=auth_headers).json() == []
+
+    def test_completion_removes_reminders(self, client, db, auth_headers):
+        from db import Reminder
+
+        week_id = self._create(client, auth_headers, 1, 2)
+        row = self._rows(db, week_id)[1]
+        client.patch(
+            f"/day/{row.day}/tasks/{row.id}", headers=auth_headers,
+            json={"title": "w", "start_time": "12:00", "duration_min": 30, "remind_lead_min": 10},
+        )
+        reminders = db.query(Reminder).filter(Reminder.source_task_id == row.id)
+        assert reminders.count() == 1
+        self._patch(client, auth_headers, week_id, 1, 2, status=1)
+        assert reminders.count() == 0
+
+    def test_completed_task_survives_a_day_edit(self, client, db, auth_headers):
+        from db import WeekTask
+
+        week_id = self._create(client, auth_headers, -1, 1)
+        self._patch(client, auth_headers, week_id, -1, 1, status=1)
+        row = self._rows(db, week_id)[-1]
+        r = client.patch(
+            f"/day/{row.day}/tasks/{row.id}", headers=auth_headers,
+            json={"title": "w", "duration_min": 40, "status": row.status},
+        )
+        assert r.status_code == 200
+        db.expire_all()
+        assert db.get(WeekTask, week_id).status == 1
+
+    def test_reopening_opens_the_current_day_and_restores_later_ones(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, -1, 2)
+        self._patch(client, auth_headers, week_id, -1, 2, status=1)
+        self._patch(client, auth_headers, week_id, -1, 2, status=0)
+        assert self._statuses(db, week_id) == {-1: 1, 0: 0, 1: 0, 2: 0}
+
+    def test_reopening_a_past_task_opens_its_last_day(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, -3, -2)
+        self._patch(client, auth_headers, week_id, -3, -2, status=1)
+        self._patch(client, auth_headers, week_id, -3, -2, status=0)
+        assert self._statuses(db, week_id) == {-3: 1, -2: 0}
+
+    def test_volume_day_after_today_is_closed_not_removed(self, client, db, auth_headers):
+        volume = {"task_type": "volume", "volume_value": 10}
+        week_id = self._create(client, auth_headers, 0, 2, **volume)
+        self._log(client, auth_headers, week_id, 1, 4)
+        body = self._patch(client, auth_headers, week_id, 0, 2, status=1, **volume)
+        assert body["volume_done"] == 4
+        assert self._statuses(db, week_id) == {0: 1, 1: 1}
+
+    def _log(self, client, headers, week_id, offset, done):
+        r = client.put(
+            f"/week-tasks/{week_id}/volume", headers=headers,
+            json={"day": (date.today() + timedelta(days=offset)).isoformat(), "done": done},
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    @pytest.mark.parametrize("log_offset", [0, -1], ids=["open_day", "closed_day"])
+    def test_reopened_volume_task_closes_on_reaching_the_target(
+        self, client, db, auth_headers, log_offset
+    ):
+        volume = {"task_type": "volume", "volume_value": 10}
+        week_id = self._create(client, auth_headers, -1, 1, **volume)
+        assert self._log(client, auth_headers, week_id, 0, 10)["status"] == 1
+        # The target is raised together with reopening, so there is something left to log.
+        volume["volume_value"] = 30
+        assert self._patch(client, auth_headers, week_id, -1, 1, status=0, **volume)["status"] == 0
+        assert self._statuses(db, week_id) == {-1: 1, 0: 0, 1: 0}
+
+        assert self._log(client, auth_headers, week_id, log_offset, 30)["status"] == 1
+        assert self._statuses(db, week_id) == {-1: 1, 0: 1}
+
+    def test_stopping_a_recurring_task_does_not_complete_its_days(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, -2, 0, task_type="recurring")
+        self._patch(client, auth_headers, week_id, -2, 0, task_type="recurring", status=1)
+        assert self._statuses(db, week_id) == {-2: 0, -1: 0, 0: 0}
+
+    def test_overdue_skips_days_left_open_under_a_completed_task(self, client, db, auth_headers):
+        from db import WeekTask
+
+        week_id = self._create(client, auth_headers, -3, -2)
+        db.get(WeekTask, week_id).status = 1
+        db.commit()
+        assert client.get("/day-tasks/overdue", headers=auth_headers).json() == []
+
+
 class TestDeleteWeekTask:
     def test_delete_removes_pending_day_tasks(self, client, db, user, auth_headers):
         from db import DayTask, WeekTask

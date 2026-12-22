@@ -13,7 +13,7 @@ from db import (
     WeekTask,
 )
 from dependencies import get_current_user, get_db
-from task_progress import sync_task_reminder
+from task_progress import complete_week_task_days, reopen_week_task_day, sync_task_reminder
 from volume_progress import is_volume_task, normalize_volume_fields, set_day_volume, week_volume_summary
 from schedule_sync import lock_day_plan
 from schemas import *
@@ -535,6 +535,13 @@ def api_update_week_task(
             lambda d: not was_scheduled(d)
             or (old_status == 1 and (last_day is None or d > last_day)),
         )
+
+    # У recurring status=1 значит «повтор остановлен», её дни сами по себе.
+    if row.task_type != "recurring":
+        if row.status == 1 and old_status != 1:
+            complete_week_task_days(db, current_user_row.id, task_id)
+        elif row.status != 1 and old_status == 1:
+            reopen_week_task_day(db, current_user_row.id, task_id)
 
     # Подтягиваем подзадачи в уже существующие дневные задачи, у которых их нет
     # (например, подзадачи добавили в недельную задачу уже после её создания —

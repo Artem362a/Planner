@@ -4,7 +4,7 @@ These helpers mutate the caller's transaction; committing remains its responsibi
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, cast
 
 from sqlalchemy.orm import Session
@@ -72,6 +72,58 @@ def sync_task_reminder(db: Session, user_id: int, task: Any) -> None:
         rem_row.ack = None
         rem_row.ack_at = None
         rem_row.repeat_count = 0
+
+
+def _week_task_days(db: Session, user_id: int, week_task_id: int) -> list[Any]:
+    db.flush()
+    return cast(
+        list[Any],
+        db.query(DayTask)
+        .filter(DayTask.user_id == user_id, DayTask.source_week_task_id == week_task_id)
+        .order_by(DayTask.day.asc(), DayTask.id.asc())
+        .all(),
+    )
+
+
+def _close_pending_days(db: Session, user_id: int, pending: list[Any], last_done_day: date) -> None:
+    """Закрывает дни по last_done_day включительно, а более поздние убирает.
+
+    День с уже записанным объёмом не удаляем: это факт, его потеря уменьшила бы
+    прогресс.
+    """
+    for row in pending:
+        if row.day <= last_done_day or row.volume_done is not None:
+            row.status = 1
+            sync_task_reminder(db, user_id, row)
+        else:
+            db.delete(row)
+    db.flush()
+
+
+def complete_week_task_days(db: Session, user_id: int, week_task_id: int) -> None:
+    """Недельную задачу (не recurring) выполнили целиком: закрываем её дни.
+
+    Если все её дни ещё впереди, выполненным остаётся первый из них.
+    """
+    days = _week_task_days(db, user_id, week_task_id)
+    if not days:
+        return
+    pending = [row for row in days if row.status == 0]
+    _close_pending_days(db, user_id, pending, max(date.today(), days[0].day))
+
+
+def reopen_week_task_day(db: Session, user_id: int, week_task_id: int) -> None:
+    """Недельную задачу (не recurring) вернули в работу: открываем её последний
+    наступивший день. Более ранние остаются выполненными, как и в плане дня."""
+    days = [row for row in _week_task_days(db, user_id, week_task_id) if not row.dismissed]
+    if not days:
+        return
+    last_day = max(date.today(), days[0].day)
+    current = [row for row in days if row.day <= last_day][-1]
+    if current.status == 1:
+        current.status = 0
+        sync_task_reminder(db, user_id, current)
+        db.flush()
 
 
 def sync_task_progress(

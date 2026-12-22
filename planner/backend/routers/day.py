@@ -613,6 +613,8 @@ def get_overdue_tasks(
             wt = cast(Any, week_task)
             if wt.end_date >= today:
                 continue
+            if wt.status == 1 and wt.task_type != "recurring":
+                continue
 
             seen_week_task_ids.add(t.source_week_task_id)
             result.append(OverdueTaskOut(
