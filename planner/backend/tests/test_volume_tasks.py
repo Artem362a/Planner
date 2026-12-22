@@ -354,6 +354,43 @@ def test_logging_volume_from_the_week_plan(client, db, user, auth_headers):
     assert done["volume_done"] == 100 and done["status"] == 1
 
 
+def _log_monday(client, headers, week_id, done):
+    r = client.put(
+        f"/week-tasks/{week_id}/volume", headers=headers, json={"day": MONDAY.isoformat(), "done": done}
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.mark.parametrize("overrides", [{}, {"task_type": "recurring"}], ids=["period", "weekly"])
+def test_correcting_a_mistyped_volume_reopens_the_task(client, db, user, auth_headers, overrides):
+    week_id = _create(client, auth_headers, **overrides).json()["id"]
+    _log_monday(client, auth_headers, week_id, 100)
+    assert {t.status for t in _instances(db, user, week_id).values()} == {1}
+
+    body = _log_monday(client, auth_headers, week_id, 10)
+    assert (body["volume_done"], body["status"]) == (10, 0)
+    db.expire_all()
+    days = {day: t.status for day, t in _instances(db, user, week_id).items()}
+    assert days == {MONDAY: 0, date(2025, 6, 3): 0, WEDNESDAY: 0}
+
+
+def test_correction_above_the_target_keeps_the_task_done(client, db, user, auth_headers):
+    week_id = _create(client, auth_headers, volume_value=50).json()["id"]
+    _log_monday(client, auth_headers, week_id, 100)
+    assert _log_monday(client, auth_headers, week_id, 60)["status"] == 1
+
+
+def test_correction_below_the_target_keeps_a_manual_completion(client, db, user, auth_headers):
+    week_id = _create(client, auth_headers).json()["id"]
+    _log_monday(client, auth_headers, week_id, 40)
+    monday = _instances(db, user, week_id)[MONDAY]
+    client.patch(
+        f"/day/{MONDAY}/tasks/{monday.id}", headers=auth_headers, json={"title": "t", "status": 1}
+    )
+    assert _log_monday(client, auth_headers, week_id, 30)["status"] == 1
+
+
 def test_week_volume_rejects_non_repeat_day_and_foreign_task(client, db, user, auth_headers, other_auth_headers):
     week_id = _recurring(client, auth_headers).json()["id"]
     tuesday = date(2025, 6, 3)
