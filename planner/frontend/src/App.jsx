@@ -300,6 +300,7 @@ function OAuthProtectedRoute({ isAuthenticated, children }) {
 
 const App = () => {
   const [authChecked, setAuthChecked] = React.useState(false);
+  const [authFailed, setAuthFailed] = React.useState(false);
   const [isAuthenticated, setIsAuthenticated] = React.useState(false);
   const [user, setUser] = React.useState(null);
 
@@ -312,10 +313,7 @@ const App = () => {
     }
   }, []);
 
-  React.useEffect(() => {
-    // Apply whatever was last seen so the first paint isn't a flash of the wrong theme.
-    applyTheme(localStorage.getItem("theme") || "light");
-
+  const checkAuth = React.useCallback(() => {
     const token = getToken();
 
     if (!token) {
@@ -325,20 +323,32 @@ const App = () => {
       return;
     }
 
+    setAuthFailed(false);
     fetchMe(token)
       .then((userData) => {
         setIsAuthenticated(true);
         setUser(userData);
+        setAuthChecked(true);
       })
-      .catch(() => {
+      .catch((error) => {
+        // Only a 401 means the session is over. An outage must not log the user out.
+        if (error.status !== 401) {
+          setAuthFailed(true);
+          return;
+        }
         removeToken();
         setIsAuthenticated(false);
         setUser(null);
-      })
-      .finally(() => {
         setAuthChecked(true);
       });
   }, []);
+
+  React.useEffect(() => {
+    // Apply whatever was last seen so the first paint isn't a flash of the wrong theme.
+    applyTheme(localStorage.getItem("theme") || "light");
+
+    checkAuth();
+  }, [checkAuth]);
 
   React.useEffect(() => {
     const theme = user?.theme || "light";
@@ -351,6 +361,24 @@ const App = () => {
     setIsAuthenticated(false);
     setUser(null);
     window.location.href = "/";
+  }
+
+  if (authFailed) {
+    return (
+      <div className="auth-page">
+        <div className="auth-card">
+          <h2>Загрузка...</h2>
+          <div className="auth-form">
+            <div className="auth-error" role="alert">
+              Не удалось связаться с сервером
+            </div>
+            <button type="button" className="primary-btn" onClick={checkAuth}>
+              Повторить
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!authChecked) {

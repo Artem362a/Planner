@@ -1,3 +1,9 @@
+function httpError(message, status) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
 export async function handleResponse(res, errorText, options = {}) {
   // On most endpoints a 401 means the token expired — clear it and bounce to login.
   // Auth endpoints (login, password change, account deletion) return 401 for a wrong
@@ -5,11 +11,11 @@ export async function handleResponse(res, errorText, options = {}) {
   if (res.status === 401 && !options.skipAuthRedirect) {
     localStorage.removeItem("access_token");
     window.location.href = "/login";
-    throw new Error("Unauthorized");
+    throw httpError("Unauthorized", res.status);
   }
   if (!res.ok) {
     const error = await res.json().catch(() => ({}));
-    throw new Error(error.detail || errorText);
+    throw httpError(error.detail || errorText, res.status);
   }
   return res.json();
 }
