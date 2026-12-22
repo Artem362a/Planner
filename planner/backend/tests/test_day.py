@@ -1,7 +1,9 @@
 """Tests for /day/* and /day-tasks/* endpoints."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, time, timedelta
+
+import pytest
 
 
 TODAY = date.today().isoformat()
@@ -248,6 +250,26 @@ class TestDaySettings:
         yesterday = (date.today() - timedelta(days=1)).isoformat()
         r = client.get(f"/day/{yesterday}/settings", headers=auth_headers)
         assert r.json()["start_time"] == "06:00"
+
+    @pytest.mark.parametrize("offset, expected", [(2, "09:00"), (0, "06:00")])
+    @pytest.mark.parametrize("method, path, body", [
+        ("POST", "/day/{day}/tasks", {"title": "t"}),
+        ("PUT", "/day-notes/{day}", {"text": "note"}),
+    ], ids=["task", "note"])
+    def test_first_action_keeps_the_start_shown_before_it(
+        self, client, db, user, auth_headers, offset, expected, method, path, body
+    ):
+        user.default_day_start_time = time(9, 0)
+        db.commit()
+        day = (date.today() + timedelta(days=offset)).isoformat()
+
+        def start_time():
+            return client.get(f"/day/{day}/settings", headers=auth_headers).json()["start_time"]
+
+        assert start_time() == expected
+        r = client.request(method, path.format(day=day), headers=auth_headers, json=body)
+        assert r.status_code == 200
+        assert start_time() == expected
 
     def test_save_settings_persists(self, client, auth_headers):
         r = client.put(
