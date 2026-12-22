@@ -7,6 +7,7 @@ import {
 } from "../../api/tasks";
 import { CategoryIcon, DisclosureIcon } from "../icons";
 import { CATEGORY_ICONS } from "../icons/categoryIcons";
+import { actionErrorText } from "../../utils/actionError";
 
 const CATEGORY_TITLE_MAX_LENGTH = 50;
 
@@ -166,6 +167,7 @@ export default function CategoryManagerModal({
   const [newTitle, setNewTitle] = useState("");
   const [newColor, setNewColor] = useState(() => getFirstAvailableColor(new Set()));
   const [newIcon, setNewIcon] = useState("tag");
+  const [error, setError] = useState("");
 
   const isEditing = !!editingKey || creatingNew;
   const closeRef = useRef(null);
@@ -183,7 +185,24 @@ export default function CategoryManagerModal({
     return result;
   };
 
+  const reportFailure = (e, fallback) => {
+    console.error(e);
+    setError(actionErrorText(e, fallback));
+  };
+
+  // Сама категория уже сохранена, поэтому сбой обновления списка — не повод
+  // создавать её ещё раз.
+  const refreshCategories = async () => {
+    try {
+      await onCategoriesChanged();
+    } catch (e) {
+      console.error(e);
+      setError("Изменения сохранены, но список категорий не обновился");
+    }
+  };
+
   const startEdit = (key, item) => {
+    setError("");
     setCreatingNew(false);
     setEditingKey(key);
     setEditingTitle(item.title);
@@ -201,6 +220,7 @@ export default function CategoryManagerModal({
       return;
     }
 
+    setError("");
     try {
       await updateCategory(item.id, {
         title: trimmed,
@@ -211,25 +231,29 @@ export default function CategoryManagerModal({
       setEditingTitle("");
       setEditingColor(CATEGORY_COLOR_PALETTE[0].value);
       setEditingIcon("tag");
-      await onCategoriesChanged();
     } catch (e) {
-      console.error(e);
+      reportFailure(e, "Не удалось сохранить категорию");
+      return;
     }
+    await refreshCategories();
   };
 
   const handleDelete = async (key, item) => {
     const ok = window.confirm(`Удалить категорию "${item.title}"?`);
     if (!ok) return;
 
+    setError("");
     try {
       await deleteCategory(item.id);
-      await onCategoriesChanged();
     } catch (e) {
-      console.error(e);
+      reportFailure(e, "Не удалось удалить категорию");
+      return;
     }
+    await refreshCategories();
   };
 
   const handleStartNew = () => {
+    setError("");
     setEditingKey(null);
     setNewTitle("");
     setNewIcon("tag");
@@ -242,18 +266,21 @@ export default function CategoryManagerModal({
     if (!trimmed || trimmed.length > CATEGORY_TITLE_MAX_LENGTH) return;
     if (usedColors.has(normalizeColor(newColor))) return;
 
+    setError("");
     try {
       await createCategory({ title: trimmed, color: newColor, icon: newIcon });
       setCreatingNew(false);
       setNewTitle("");
       setNewIcon("tag");
-      await onCategoriesChanged();
     } catch (e) {
-      console.error(e);
+      reportFailure(e, "Не удалось создать категорию");
+      return;
     }
+    await refreshCategories();
   };
 
   const handleCancelNew = () => {
+    setError("");
     setCreatingNew(false);
     setNewTitle("");
   };
@@ -317,7 +344,10 @@ export default function CategoryManagerModal({
                   <button
                     type="button"
                     className="secondary-btn"
-                    onClick={() => setEditingKey(null)}
+                    onClick={() => {
+                      setError("");
+                      setEditingKey(null);
+                    }}
                   >
                     Отмена
                   </button>
@@ -400,6 +430,8 @@ export default function CategoryManagerModal({
             </div>
           )}
         </div>
+
+        {error && <p className="form-error-banner" role="alert">{error}</p>}
 
         <div className="task-modal-buttons">
           {!creatingNew && !editingKey && (

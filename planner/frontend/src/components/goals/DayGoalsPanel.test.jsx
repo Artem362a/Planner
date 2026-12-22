@@ -109,3 +109,22 @@ it("does not show a failed load as a day without goals", async () => {
   expect(container.textContent).toContain("Зарядка");
   expect(q('[role="alert"]')).toBeNull();
 });
+
+it("reports a failed quick goal and keeps its title", async () => {
+  createGoal.mockRejectedValue(new TypeError("Failed to fetch"));
+  await render("2026-10-09");
+  await typeQuickGoal("Разовая");
+  await submitQuickGoal();
+  expect(q('[role="alert"]').textContent).toBe("Не удалось добавить цель");
+  expect(q(".day-goals-quick-form input").value).toBe("Разовая");
+});
+
+it("reports a failed mark only on the day it belongs to", async () => {
+  fetchGoalsForDay.mockResolvedValue([makeGoal(1, "Зарядка")]);
+  toggleGoalDayItem.mockRejectedValue(new TypeError("Failed to fetch"));
+  await render("2026-10-09");
+  await click(q(".day-goals-card input"));
+  expect(q('[role="alert"]').textContent).toBe("Не удалось сохранить отметку");
+  await render("2026-10-10");
+  expect(q('[role="alert"]')).toBeNull();
+});

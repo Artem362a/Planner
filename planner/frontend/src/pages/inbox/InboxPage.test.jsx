@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import InboxPage from "./InboxPage";
-import { assignInboxToDay, assignInboxToWeek, deleteInboxTask, fetchInboxTasks, updateInboxTask } from "../../api/inbox";
+import { assignInboxToDay, assignInboxToWeek, createInboxTask, deleteInboxTask, fetchInboxTasks, updateInboxTask } from "../../api/inbox";
 import { fetchCategories } from "../../api/tasks";
 
 vi.mock("../../api/inbox", () => ({
@@ -151,4 +151,15 @@ it("shows inbox tasks when only the categories fail to load", async () => {
   fetchCategories.mockRejectedValue(new TypeError("Failed to fetch"));
   await renderPage();
   expect(container.textContent).toContain("Не потерять задачу");
+});
+
+it("keeps the form open with the reason when saving fails", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  createInboxTask.mockRejectedValue(new TypeError("Failed to fetch"));
+  await renderPage();
+  await act(async () => container.querySelector('button[title="Добавить во входящие"]').click());
+  await setValue(container.querySelector('.task-modal input[type="text"]'), "Новая");
+  await submitForm();
+  expect(container.querySelector('.task-modal [role="alert"]').textContent).toContain("Не удалось сохранить задачу");
+  expect(container.querySelector('.task-modal input[type="text"]').value).toBe("Новая");
 });

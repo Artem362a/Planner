@@ -7,6 +7,7 @@ import {
   toggleGoalDayItem,
 } from "../../api/goals";
 import { summarizeStages } from "../../utils/goalStages";
+import { actionErrorText } from "../../utils/actionError";
 import { ChevronIcon } from "../icons";
 
 function formatShortDate(dateStr) {
@@ -175,6 +176,7 @@ export default function DayGoalsPanel({ selectedDay }) {
   const [upcomingGoals, setUpcomingGoals] = React.useState([]);
   const [loading, setLoading] = React.useState(false);
   const [loadError, setLoadError] = React.useState(false);
+  const [actionError, setActionError] = React.useState("");
   const [quickTitle, setQuickTitle] = React.useState("");
   const [isQuickOpen, setIsQuickOpen] = React.useState(false);
   // Свёрнутость блока переживает перезагрузку — на мобилках блок съедает
@@ -201,6 +203,7 @@ export default function DayGoalsPanel({ selectedDay }) {
     try {
       setLoading(true);
       setLoadError(false);
+      setActionError("");
       const data = await fetchGoalsForDay(selectedDay);
       if (isStale()) return;
       const list = Array.isArray(data) ? data : [];
@@ -230,6 +233,12 @@ export default function DayGoalsPanel({ selectedDay }) {
     loadItems();
   }, [selectedDay, loadItems]);
 
+  // request — загрузка, при которой начали действие: в другом дне ошибку не показываем.
+  function reportFailure(error, fallback, request) {
+    console.error(error);
+    if (requestRef.current === request) setActionError(actionErrorText(error, fallback));
+  }
+
   function replaceGoal(updatedGoal) {
     setGoals((prev) =>
       prev
@@ -240,6 +249,7 @@ export default function DayGoalsPanel({ selectedDay }) {
 
   async function handleToggleGoal(goal) {
     const request = requestRef.current;
+    setActionError("");
     try {
       const updatedGoal = await toggleGoalDayItem({
         goal_id: goal.id,
@@ -248,12 +258,13 @@ export default function DayGoalsPanel({ selectedDay }) {
       });
       if (requestRef.current === request) replaceGoal(updatedGoal);
     } catch (error) {
-      console.error(error);
+      reportFailure(error, "Не удалось сохранить отметку", request);
     }
   }
 
   async function handleToggleStage(goal, stage) {
     const request = requestRef.current;
+    setActionError("");
     try {
       const updatedGoal = await toggleGoalDayItem({
         goal_id: goal.id,
@@ -262,7 +273,7 @@ export default function DayGoalsPanel({ selectedDay }) {
       });
       if (requestRef.current === request) replaceGoal(updatedGoal);
     } catch (error) {
-      console.error(error);
+      reportFailure(error, "Не удалось сохранить отметку", request);
     }
   }
 
@@ -273,6 +284,7 @@ export default function DayGoalsPanel({ selectedDay }) {
     if (!title) return;
 
     const request = requestRef.current;
+    setActionError("");
     try {
       const created = await createGoal({
         title,
@@ -290,7 +302,7 @@ export default function DayGoalsPanel({ selectedDay }) {
       setQuickTitle("");
       setIsQuickOpen(false);
     } catch (error) {
-      console.error(error);
+      reportFailure(error, "Не удалось добавить цель", request);
     }
   }
 
@@ -344,6 +356,10 @@ export default function DayGoalsPanel({ selectedDay }) {
           />
           <button type="submit">Добавить</button>
         </form>
+      )}
+
+      {!collapsed && actionError && (
+        <p className="form-error-banner" role="alert">{actionError}</p>
       )}
 
       {!collapsed && loading && (

@@ -76,6 +76,7 @@ export default function InboxPage() {
   const [editingTask, setEditingTask] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
 
   const [isCategoryManagerOpen, setIsCategoryManagerOpen] = useState(false);
   const [expandedDesc, setExpandedDesc] = useState(new Set());
@@ -136,6 +137,7 @@ export default function InboxPage() {
   function openCreate() {
     setEditingTask(null);
     setForm({ ...EMPTY_FORM, category: Object.keys(categories)[0] || "" });
+    setFormError("");
     setIsFormOpen(true);
   }
 
@@ -147,6 +149,7 @@ export default function InboxPage() {
       priority: task.priority,
       category: task.category || "",
     });
+    setFormError("");
     setIsFormOpen(true);
   }
 
@@ -160,6 +163,7 @@ export default function InboxPage() {
     if (submitting) return;
     if (!form.title.trim()) return;
     setSubmitting(true);
+    setFormError("");
     try {
       const title = form.title.trim();
       const description = form.description.trim();
@@ -185,6 +189,7 @@ export default function InboxPage() {
       closeForm();
     } catch (err) {
       console.error(err);
+      setFormError(actionErrorText(err, "Не удалось сохранить задачу. Попробуй ещё раз."));
     } finally {
       setSubmitting(false);
     }
@@ -196,7 +201,7 @@ export default function InboxPage() {
       await deleteInboxTask(taskId);
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
     } catch (err) {
-      setDeleteError(err.message || "Не удалось удалить задачу. Попробуйте ещё раз.");
+      setDeleteError(actionErrorText(err, "Не удалось удалить задачу. Попробуйте ещё раз."));
     }
   }
 
@@ -485,6 +490,8 @@ export default function InboxPage() {
                   dropUp={true}
                 />
               </label>
+
+              {formError && <p className="form-error-banner" role="alert">{formError}</p>}
 
               <div className="modal-buttons">
                 <button type="submit" className="week-add-btn" disabled={submitting}>

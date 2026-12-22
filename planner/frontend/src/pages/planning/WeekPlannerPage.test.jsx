@@ -230,3 +230,96 @@ describe("a failed load", () => {
     expect(container.textContent).not.toContain(emptyText);
   });
 });
+
+describe("a failed action", () => {
+  const down = new TypeError("Failed to fetch");
+  const alerts = () => [...container.querySelectorAll('[role="alert"]')].map((el) => el.textContent);
+  const template = { id: 5, name: "Шаблон", color: "#9B7BE8", tasks: [] };
+
+  it("keeps the task form open with the reason", async () => {
+    api.createWeekTask.mockRejectedValue(down);
+    await render();
+    await click(q('[aria-label="Добавить задачу"]'));
+    await setValue(q('input[name="name"]'), "Новая");
+    await act(async () => q(".task-modal-form").requestSubmit());
+    expect(q(".task-modal-form [role='alert']").textContent).toBe("Не удалось сохранить задачу");
+    expect(alerts()).toHaveLength(1);
+    expect(q('input[name="name"]').value).toBe("Новая");
+
+    await click(button("Отмена"));
+    expect(alerts()).toEqual([]);
+  });
+
+  it("is reported for ticking and deleting a task", async () => {
+    api.fetchWeekTasks.mockResolvedValue([makeTask()]);
+    api.updateWeekTask.mockRejectedValue(new Error("Неделя закрыта"));
+    api.deleteWeekTask.mockRejectedValue(down);
+    await render();
+    await click(q(".week-row-title"));
+    expect(alerts()).toEqual(["Неделя закрыта"]);
+    await click(button("Редактирование"));
+    await click(q('[aria-label="Удалить «Бег»"]'));
+    expect(alerts()).toEqual(["Не удалось удалить задачу"]);
+    expect(container.textContent).toContain("Бег");
+  });
+
+  it("restores the order when dragging was not saved", async () => {
+    api.fetchWeekTasks.mockResolvedValue([
+      makeTask({ id: 1, name: "Первая" }), makeTask({ id: 2, name: "Вторая", order_index: 1 }),
+    ]);
+    api.reorderWeekTasks.mockRejectedValue(down);
+    await render();
+    await click(button("Редактирование"));
+    const names = () => [...container.querySelectorAll(".week-task-name-text")].map((el) => el.textContent);
+    const fire = (index, name) => act(async () => container.querySelectorAll(".week-grid-row-wrap")[index]
+      .dispatchEvent(new Event(name, { bubbles: true, cancelable: true })));
+    await fire(0, "dragstart");
+    await fire(1, "dragover");
+    expect(names()).toEqual(["Вторая", "Первая"]);
+    await fire(1, "dragend");
+    expect(api.reorderWeekTasks).toHaveBeenCalledWith([2, 1]);
+    expect(names()).toEqual(["Первая", "Вторая"]);
+    expect(alerts()).toEqual(["Не удалось сохранить порядок задач"]);
+  });
+
+  it("is reported when a template is not saved", async () => {
+    api.createWeekTemplate.mockRejectedValue(down);
+    await render();
+    await click(button("Сохранить как шаблон"));
+    await setValue(q(".template-name-input"), "Шаблон");
+    await click(q(".modal .week-add-btn"));
+    expect(q('.modal [role="alert"]').textContent).toBe("Не удалось сохранить шаблон");
+    expect(q(".template-name-input").value).toBe("Шаблон");
+  });
+
+  it("is reported in the template list", async () => {
+    api.fetchWeekTemplates.mockResolvedValue([template]);
+    api.applyWeekTemplate.mockRejectedValue(down);
+    api.deleteWeekTemplate.mockRejectedValue(down);
+    await render();
+    await click(button("Применить шаблон"));
+    await click(button("Применить"));
+    expect(q('.modal [role="alert"]').textContent).toBe("Не удалось применить шаблон");
+    await click(q(".template-delete-btn"));
+    expect(q('.modal [role="alert"]').textContent).toBe("Не удалось удалить шаблон");
+  });
+
+  it("does not show an unloaded template list as empty", async () => {
+    api.fetchWeekTemplates.mockRejectedValue(down);
+    await render();
+    await click(button("Применить шаблон"));
+    expect(q('.modal [role="alert"]').textContent).toBe("Не удалось загрузить шаблоны");
+    expect(container.textContent).not.toContain("Сохрани шаблон недели");
+  });
+
+  it("keeps the edited template on screen", async () => {
+    api.fetchWeekTemplates.mockResolvedValue([template]);
+    api.updateWeekTemplate.mockRejectedValue(down);
+    await render();
+    await click(button("Применить шаблон"));
+    await click(q(".template-edit-btn"));
+    await click(button("Сохранить шаблон"));
+    expect(alerts()).toEqual(["Не удалось сохранить шаблон"]);
+    expect(q(".template-edit-banner")).not.toBeNull();
+  });
+});
