@@ -174,11 +174,9 @@ def sync_task_progress(
                     task.status = 1
 
             if not is_recurring:
-                # Синхронизируем статус недельной задачи по итоговому статусу дневной
-                week_task_row.status = task.status
-
-                # Каскад смены статуса: удаление/восстановление дневных задач в других днях
+                # Каскад смены статуса: недельная задача и дневные задачи в других днях
                 if old_status != task.status:
+                    week_task_row.status = task.status
                     if task.status == 1:
                         # Помечаем прошлые незавершённые дни как выполненные
                         db.query(DayTask).filter(

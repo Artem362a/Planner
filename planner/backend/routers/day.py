@@ -380,6 +380,8 @@ def update_task(
 
     lock_day_plan(db, current_user_row.id, d)
     old_status = task.status
+    old_subtasks = [SubTask(**s).dict() for s in (task.subtasks or [])]
+    old_week_task_id = task.source_week_task_id
 
     if body.title is not None:
         task.title = body.title
@@ -415,8 +417,17 @@ def update_task(
     if task.start_time is None:
         task.start_day_offset = 0
 
+    # Клиенты присылают задачу целиком, поэтому сравниваем с сохранённым: иначе
+    # правка старого дня затёрла бы текущий прогресс его снимком подзадач.
     sync_task_progress(
-        db, current_user_row.id, task, old_status, subtasks_changed=body.subtasks is not None
+        db,
+        current_user_row.id,
+        task,
+        old_status,
+        subtasks_changed=(
+            list(task.subtasks or []) != old_subtasks
+            or task.source_week_task_id != old_week_task_id
+        ),
     )
 
     db.flush()

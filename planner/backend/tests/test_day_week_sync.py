@@ -281,6 +281,42 @@ class TestSubtasksSyncToWeek:
         assert done_map == {"s1": True, "s2": True}
 
 
+class TestEditCompletedPastDay:
+    def _reopened_with_progress(self, client, db, user, headers):
+        """Monday is closed with an old snapshot; Tuesday is open with "a" ticked."""
+        week_id = _create_week_task(client, headers, subtasks=self._subtasks(False))["id"]
+        for status, done in [(1, False), (0, False), (0, True)]:
+            self._patch(client, db, user, headers, week_id, TUESDAY, status=status, subtasks=self._subtasks(done))
+        return week_id
+
+    def _subtasks(self, a_done):
+        return [{"id": 1, "title": "a", "done": a_done}, {"id": 2, "title": "b", "done": False}]
+
+    def _patch(self, client, db, user, headers, week_id, day, **body):
+        task_id = _day_task_id(db, user.id, week_id, day)
+        r = client.patch(f"/day/{day}/tasks/{task_id}", headers=headers, json={"title": "wt", **body})
+        assert r.status_code == 200, r.text
+
+    def test_duration_edit_keeps_current_progress(self, client, db, user, auth_headers):
+        """The web editor sends the unchanged status and subtasks along."""
+        from db import DayTask, WeekTask
+
+        week_id = self._reopened_with_progress(client, db, user, auth_headers)
+        self._patch(
+            client, db, user, auth_headers, week_id, MONDAY,
+            status=1, subtasks=self._subtasks(False), duration_min=45,
+        )
+
+        db.expire_all()
+        week_row = db.get(WeekTask, week_id)
+        tuesday = db.get(DayTask, _day_task_id(db, user.id, week_id, TUESDAY))
+        monday = db.get(DayTask, _day_task_id(db, user.id, week_id, MONDAY))
+        assert monday.duration_min == 45
+        assert (week_row.status, tuesday.status) == (0, 0)
+        assert [s["done"] for s in week_row.subtasks] == [True, False]
+        assert [s["done"] for s in tuesday.subtasks] == [True, False]
+
+
 class TestUncompleteRestoresFutureDays:
     def test_uncomplete_recreates_remaining_days(self, client, db, user, auth_headers):
         """After completing a week task on Wednesday (future days deleted),
