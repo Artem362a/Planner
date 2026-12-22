@@ -20,6 +20,7 @@ import re
 import sys
 import threading
 import time as _time
+from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -1031,6 +1032,9 @@ def _send_daily_digest() -> None:
             print(f"digest send failed for {chat_id}: {_describe_error(e)}", flush=True)
 
 
+GOAL_DEADLINE_TITLE = "Дедлайн цели"
+
+
 def _send_goal_deadline_alerts() -> None:
     """Предупреждения о дедлайнах целей: за goal_deadline_days дней (настройка
     пользователя, 0 = выключено) и в сам день дедлайна. Колокольчик + TG.
@@ -1056,6 +1060,19 @@ def _send_goal_deadline_alerts() -> None:
             for link in db.query(TelegramLink).filter(TelegramLink.chat_id.isnot(None)).all()
         }
 
+        # После перезапуска бота в час дайджеста не повторяем уже отправленное.
+        # Смотрим на само уведомление: получателя пользователь мог удалить.
+        midnight = datetime(today.year, today.month, today.day).astimezone()
+        already_sent = Counter(
+            (user_id, message)
+            for user_id, message in db.query(
+                Notification.created_by_user_id, Notification.message
+            ).filter(
+                Notification.title == GOAL_DEADLINE_TITLE,
+                Notification.created_at >= midnight,
+            )
+        )
+
         sent = 0
         for g, u in rows:
             lead_days = u.goal_deadline_days or 0
@@ -1072,8 +1089,12 @@ def _send_goal_deadline_alerts() -> None:
             else:
                 message = f"Через {days_left} дн. дедлайн цели «{title}» ({when})"
 
+            if already_sent[(g.user_id, message)] > 0:
+                already_sent[(g.user_id, message)] -= 1
+                continue
+
             notif = Notification(
-                title="Дедлайн цели",
+                title=GOAL_DEADLINE_TITLE,
                 message=message,
                 created_by_user_id=g.user_id,
                 audience_type="single",
@@ -1108,18 +1129,26 @@ def _digest_loop() -> None:
 
     Тело обёрнуто в try/except: разовая ошибка (БД/сеть) не должна убивать
     поток — иначе дайджест молча перестаёт приходить, хотя бот «работает».
+    Дайджест и цели отмечаются отдельно, чтобы сбой одного не повторял другое.
     """
     print(f"digest loop started (hour={DIGEST_HOUR}, tz local)", flush=True)
-    sent_for: date | None = None
+    digest_sent_for: date | None = None
+    goals_sent_for: date | None = None
     while True:
-        try:
-            now = datetime.now()
-            if now.hour == DIGEST_HOUR and sent_for != now.date():
-                _send_daily_digest()
-                _send_goal_deadline_alerts()
-                sent_for = now.date()
-        except Exception as e:  # noqa: BLE001
-            print(f"digest loop error: {_describe_error(e)}", flush=True)
+        now = datetime.now()
+        if now.hour == DIGEST_HOUR:
+            try:
+                if digest_sent_for != now.date():
+                    _send_daily_digest()
+                    digest_sent_for = now.date()
+            except Exception as e:  # noqa: BLE001
+                print(f"digest loop error: {_describe_error(e)}", flush=True)
+            try:
+                if goals_sent_for != now.date():
+                    _send_goal_deadline_alerts()
+                    goals_sent_for = now.date()
+            except Exception as e:  # noqa: BLE001
+                print(f"goal deadline loop error: {_describe_error(e)}", flush=True)
         _time.sleep(60)
 
 

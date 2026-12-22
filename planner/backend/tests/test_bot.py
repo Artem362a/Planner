@@ -315,3 +315,92 @@ def test_api_does_not_issue_an_active_duplicate_code(
     response = client.post("/telegram/link-code", headers=auth_headers)
     assert response.status_code == 200
     assert response.json()["code"] == expected
+
+
+class _StopLoop(BaseException):
+    pass
+
+
+class TestDigestLoop:
+    @pytest.fixture
+    def run_loop(self, planner_bot, monkeypatch):
+        """Запускает _digest_loop на заданное число минут часа дайджеста."""
+
+        def run(ticks):
+            left = [ticks]
+
+            def sleep(_):
+                left[0] -= 1
+                if left[0] <= 0:
+                    raise _StopLoop
+
+            monkeypatch.setattr(planner_bot, "_time", SimpleNamespace(sleep=sleep))
+            monkeypatch.setattr(planner_bot, "DIGEST_HOUR", datetime.now().hour)
+            with pytest.raises(_StopLoop):
+                planner_bot._digest_loop()
+
+        return run
+
+    @pytest.fixture
+    def sent(self, planner_bot, monkeypatch):
+        messages = []
+        monkeypatch.setattr(
+            planner_bot.bot, "send_message", lambda chat, text, **k: messages.append(text)
+        )
+        return messages
+
+    def _goal_bells(self, db, user):
+        return (
+            db.query(Notification)
+            .filter(
+                Notification.title == "Дедлайн цели",
+                Notification.created_by_user_id == user.id,
+            )
+            .count()
+        )
+
+    @pytest.mark.parametrize("failing", ["_send_daily_digest", "_send_goal_deadline_alerts"])
+    def test_steps_fail_and_retry_independently(self, planner_bot, monkeypatch, run_loop, failing):
+        calls = {"_send_daily_digest": 0, "_send_goal_deadline_alerts": 0}
+
+        def step(name):
+            def run():
+                calls[name] += 1
+                if name == failing and calls[name] < 3:
+                    raise RuntimeError("db")
+
+            return run
+
+        for name in calls:
+            monkeypatch.setattr(planner_bot, name, step(name))
+        run_loop(5)
+        assert calls.pop(failing) == 3
+        assert list(calls.values()) == [1]
+
+    def test_restart_does_not_repeat_goal_alert(self, db, user, run_loop, sent):
+        _link(db, user)
+        # Одинаковые цели — это две цели, а не повтор.
+        db.add_all(
+            Goal(user_id=user.id, title="G", status="active", target_date=date.today())
+            for _ in range(2)
+        )
+        db.commit()
+        for _ in range(2):
+            run_loop(1)
+        assert self._goal_bells(db, user) == 2
+        assert len([text for text in sent if "дедлайн" in text]) == 2
+
+    def test_yesterdays_alert_does_not_block_todays(self, planner_bot, db, user, sent):
+        db.add(Goal(user_id=user.id, title="G", status="active", target_date=date.today()))
+        db.add(
+            Notification(
+                title="Дедлайн цели",
+                message="Сегодня дедлайн цели «G»",
+                created_by_user_id=user.id,
+                audience_type="single",
+                created_at=datetime.now().astimezone() - timedelta(days=1),
+            )
+        )
+        db.commit()
+        planner_bot._send_goal_deadline_alerts()
+        assert self._goal_bells(db, user) == 2
