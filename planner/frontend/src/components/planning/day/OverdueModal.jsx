@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   carryOverUnfinished,
   dismissOverdueTask,
@@ -7,6 +7,8 @@ import {
   fetchOverdueTasks,
   rescheduleTask,
 } from "../../../api/tasks";
+import { errorText } from "../errorText";
+import ErrorNotice from "./ErrorNotice";
 
 const MONTHS_RU = [
   "января","февраля","марта","апреля","мая","июня",
@@ -176,14 +178,23 @@ export default function OverdueModal({ onClose }) {
   const [todayTasks, setTodayTasks] = useState([]);
   const [catMap, setCatMap] = useState({});
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [actionError, setActionError] = useState("");
   const [dismissingAll, setDismissingAll] = useState(false);
   const [carrying, setCarrying] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     const today = todayString();
+    let failed = false;
+    // Один упавший список не должен прятать второй.
+    const orFailed = (request) => request.catch((error) => {
+      console.error(error);
+      failed = true;
+      return [];
+    });
     Promise.all([
-      fetchOverdueTasks().catch(() => []),
-      fetchDayTasks(today).catch(() => []),
+      orFailed(fetchOverdueTasks()),
+      orFailed(fetchDayTasks(today)),
       fetchCategories().catch(() => []),
     ])
       .then(([overdueData, dayData, catData]) => {
@@ -207,9 +218,17 @@ export default function OverdueModal({ onClose }) {
             subtasks: t.subtasks || [],
           }));
         setTodayTasks(pending);
+        setLoadFailed(failed);
       })
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(load, [load]);
+
+  function retryLoad() {
+    setLoading(true);
+    load();
+  }
 
   // Показать название категории вместо ключа и подтянуть цвет.
   function withCategory(task) {
@@ -236,38 +255,58 @@ export default function OverdueModal({ onClose }) {
     setTodayTasks((prev) => prev.filter((t) => t.id !== taskId));
   }
 
+  function showActionError(error, fallback) {
+    console.error(error);
+    setActionError(errorText(error, fallback));
+  }
+
   async function handleDismiss(taskId) {
-    await dismissOverdueTask(taskId);
-    removeTask(taskId);
+    setActionError("");
+    try {
+      await dismissOverdueTask(taskId);
+      removeTask(taskId);
+    } catch (error) {
+      showActionError(error, "Не удалось скрыть задачу.");
+    }
   }
 
   async function handleReschedule(taskId, newDate) {
-    await rescheduleTask(taskId, newDate);
-    removeTask(taskId);
+    setActionError("");
+    try {
+      await rescheduleTask(taskId, newDate);
+      removeTask(taskId);
+    } catch (error) {
+      showActionError(error, "Не удалось перенести задачу.");
+    }
   }
 
   async function handleDismissAllOverdue() {
     setDismissingAll(true);
-    try {
-      await Promise.all(overdue.map((t) => dismissOverdueTask(t.id)));
-      setOverdue([]);
-    } finally {
-      setDismissingAll(false);
-    }
+    setActionError("");
+    const results = await Promise.allSettled(overdue.map((t) => dismissOverdueTask(t.id)));
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") removeTask(overdue[index].id);
+    });
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) showActionError(failed.reason, "Не удалось скрыть часть задач.");
+    setDismissingAll(false);
   }
 
   async function handleCarryAllToday() {
     setCarrying(true);
+    setActionError("");
     try {
       await carryOverUnfinished(todayString());
       setTodayTasks([]);
+    } catch (error) {
+      showActionError(error, "Не удалось перенести задачи на завтра.");
     } finally {
       setCarrying(false);
     }
   }
 
   const total = overdue.length + todayTasks.length;
-  const allClear = !loading && total === 0;
+  const allClear = !loading && !loadFailed && total === 0;
 
   return (
     <div className="task-modal-backdrop" onClick={onClose}>
@@ -291,6 +330,12 @@ export default function OverdueModal({ onClose }) {
         {/* Body */}
         <div className="od-list">
           {loading && <p className="od-empty">Загрузка…</p>}
+
+          <ErrorNotice message={actionError} onClose={() => setActionError("")} />
+
+          {!loading && loadFailed && (
+            <ErrorNotice message="Не удалось загрузить задачи." onRetry={retryLoad} />
+          )}
 
           {allClear && (
             <div className="od-all-clear">
