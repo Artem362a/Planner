@@ -10,9 +10,6 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import pytest
-from sqlalchemy.orm import Session
-
-from dependencies import get_db
 
 
 MONDAY = date(2025, 6, 2)
@@ -356,15 +353,9 @@ class TestRecurringImport:
             (MONDAY + timedelta(days=i)).isoformat() for i in range(3)
         ]
 
-    def test_importing_several_days_of_one_task_creates_it_once(self, _txn, client, db, user, auth_headers):
+    def test_importing_several_days_of_one_task_creates_it_once(self, client, db, user, auth_headers):
         from db import DayTask
 
-        # The shared client autoflushes, production sessions do not.
-        def override_get_db():
-            with Session(bind=_txn, join_transaction_mode="create_savepoint", autoflush=False) as session:
-                yield session
-
-        client.app.dependency_overrides[get_db] = override_get_db
         wt = _add_week_task(db, user.id, task_type="recurring", repeat_days=list(range(7)))
         days = self._import_days(client, auth_headers)
         assert len(days) == 3

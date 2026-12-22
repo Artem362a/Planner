@@ -22,7 +22,7 @@ def successes_access(monkeypatch, _txn, db, user):
         resource=MCP_RESOURCE_URL, claims={'grant_id': 0},
     )
     monkeypatch.setattr(mcp_server, 'get_access_token', lambda: access)
-    monkeypatch.setattr(mcp_server, 'SessionLocal', lambda: Session(bind=_txn, join_transaction_mode='create_savepoint'))
+    monkeypatch.setattr(mcp_server, 'SessionLocal', lambda: Session(bind=_txn, autoflush=False, join_transaction_mode='create_savepoint'))
     return access
 
 

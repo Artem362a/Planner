@@ -30,7 +30,6 @@ import pytest
 from alembic import command as alembic_command
 from alembic.config import Config as AlembicConfig
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
 # Bring the target DB (TEST_DATABASE_URL if set, else the dev DB) up to the
 # latest schema before anything imports models against it. Idempotent.
@@ -39,7 +38,7 @@ alembic_command.upgrade(AlembicConfig(str(BACKEND_DIR / "alembic.ini")), "head")
 from main import app  # noqa: E402
 from auth import create_access_token, hash_password  # noqa: E402
 from dependencies import get_db  # noqa: E402
-from db import User, UserSession, engine  # noqa: E402
+from db import SessionLocal, User, UserSession, engine  # noqa: E402
 
 
 @pytest.fixture
@@ -61,8 +60,9 @@ def _txn():
 def db(_txn):
     """Session for the test body. Joined into the outer transaction via
     SAVEPOINT, so commit() inside the test releases a savepoint but never
-    ends the outer transaction."""
-    session = Session(bind=_txn, join_transaction_mode="create_savepoint")
+    ends the outer transaction. Built by SessionLocal to keep the production
+    settings (autoflush off)."""
+    session = SessionLocal(bind=_txn, join_transaction_mode="create_savepoint")
     try:
         yield session
     finally:
@@ -75,7 +75,7 @@ def client(_txn):
     connection as the `db` fixture."""
 
     def override_get_db():
-        session = Session(bind=_txn, join_transaction_mode="create_savepoint")
+        session = SessionLocal(bind=_txn, join_transaction_mode="create_savepoint")
         try:
             yield session
         finally:
