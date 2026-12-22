@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { loginUser, saveToken } from "../../api/auth";
 import PasswordField from "../../components/forms/PasswordField";
+import { safeReturnPath } from "../../utils/returnPath";
 
 export default function LoginPage() {
   const [searchParams] = useSearchParams();
@@ -25,11 +26,7 @@ export default function LoginPage() {
     try {
       const data = await loginUser(form);
       saveToken(data.access_token);
-      const requestedReturn = searchParams.get("return_to") || "/";
-      const safeReturn = requestedReturn.startsWith("/") && !requestedReturn.startsWith("//")
-        ? requestedReturn
-        : "/";
-      window.location.href = safeReturn;
+      window.location.href = safeReturnPath(searchParams.get("return_to"));
     } catch (err) {
       setError(err.message || "Ошибка входа");
     } finally {

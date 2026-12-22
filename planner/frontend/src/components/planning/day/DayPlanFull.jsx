@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   fetchDayTasks,
   createDayTask,
@@ -15,8 +15,6 @@ import {
   fetchWeekImportCandidates,
   importWeekTasksToDay,
   updateDayTemplate,
-  fetchDayNote,
-  saveDayNote,
   logDayTaskVolume,
 } from "../../../api/tasks";
 import { VolumeLogControl } from "../VolumeProgress";
@@ -39,6 +37,11 @@ import { moveTaskGroup } from "../../../utils/dayTaskDrag";
 
 import DayGoalsPanel from "../../goals/DayGoalsPanel";
 import DailySuccessesButton from "./DailySuccessesButton";
+import DayNotes from "./DayNotes";
+import DayStartInput from "./DayStartInput";
+import { errorText } from "../errorText";
+import ErrorNotice from "./ErrorNotice";
+import { useTaskChanges, withSubtaskDone } from "./useTaskChanges";
 
 const PRIORITIES = [
   { value: "high", label: "Важный" },
@@ -216,11 +219,15 @@ function BellIcon({ size = 16, strokeWidth = 2, className }) {
 export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }) {
   // Дефолт «напомнить за N минут» из настроек аккаунта.
   const defaultRemindLead = user?.task_reminder_lead_min ?? 10;
-  const [tasks, setTasks] = useState([]);
+  // Строки с сервера; на экран идут tasks — с правками, которые ещё сохраняются.
+  const [taskRows, setTasks] = useState([]);
+  const { tasks, change: changeTask, enqueue } = useTaskChanges(taskRows, setTasks);
+  // Загрузились ли задачи того, что на экране: до этого день нельзя назвать пустым.
+  const [tasksLoaded, setTasksLoaded] = useState(false);
+  const [tasksLoadFailed, setTasksLoadFailed] = useState(false);
   const [viewMode, setViewMode] = useState("timeline");
   // Режим «🔔»: на задачах с временем показываются свичи напоминаний.
   const [remindMode, setRemindMode] = useState(false);
-  const [dayNotes, setDayNotes] = useState("");
   const [expandedTimelineGroupId, setExpandedTimelineGroupId] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [dragIndex, setDragIndex] = useState(null);
@@ -238,7 +245,11 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const bulkDeleteInFlightRef = useRef(false);
   const dragHoverTimerRef = useRef(null);
   const dragHoverTargetRef = useRef(null);
-  const [dayStartTime, setDayStartTime] = useState("06:00");
+  const [savedDayStart, setSavedDayStart] = useState("06:00");
+  // Введённое, но ещё не сохранённое начало дня; в режиме шаблона — начало дня шаблона.
+  const [dayStartEdit, setDayStartEdit] = useState(null);
+  const dayStartTime = dayStartEdit ?? savedDayStart;
+  const dayStartSaveRef = useRef(Promise.resolve());
   const [nextDayTasks, setNextDayTasks] = useState([]);
   const [nextDayStartTime, setNextDayStartTime] = useState("06:00");
 
@@ -274,6 +285,8 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const [editingTemplateName, setEditingTemplateName] = useState("");
   const [editingTemplateColor, setEditingTemplateColor] = useState("#9B7BE8");
   const [applyTemplateError, setApplyTemplateError] = useState("");
+  const [saveTemplateError, setSaveTemplateError] = useState("");
+  const [isTemplateSaving, setIsTemplateSaving] = useState(false);
   // Подтверждение, когда применение шаблона уводит расписание за полночь.
   const [templateOverflowConfirm, setTemplateOverflowConfirm] = useState(null);
 
@@ -293,9 +306,13 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const [weekImportCandidates, setWeekImportCandidates] = useState([]);
   const [selectedImportItems, setSelectedImportItems] = useState([]);
   const [importLoading, setImportLoading] = useState(false);
+  const [importError, setImportError] = useState("");
+  const [isImporting, setIsImporting] = useState(false);
   const [timelineSubtaskTaskId, setTimelineSubtaskTaskId] = useState(null);
 
   const [conflictState, setConflictState] = useState(null);
+  // Подтверждённый сдвиг, который не сохранился после создания задачи: { task, start, dayOffset }.
+  const [unsavedShift, setUnsavedShift] = useState(null);
   const [formError, setFormError] = useState(null);
   const [timeMode, setTimeMode] = useState("duration");
   // Защита от двойного сабмита: при плохом соединении пользователь жмёт
@@ -313,7 +330,6 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
 
   const dayString = formatLocalDate(selectedDate);
   const nextDayString = formatLocalDate(addLocalDays(selectedDate, 1));
-  const notesSaveTimerRef = useRef(null);
   const selectedTaskIdSet = useMemo(() => new Set(selectedTaskIds), [selectedTaskIds]);
 
   const taskItemRefs = useRef(new Map());
@@ -336,12 +352,69 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
       .catch(console.error);
   }, []);
 
+  // Что сейчас на экране: день или шаблон (day: null). Объект меняется при каждом
+  // переключении, поэтому ответ, начатый до него, узнаётся по старому объекту.
+  const viewRef = useRef({ day: null });
+  const tasksRequestRef = useRef(0);
+  // Пока открыт редактор или идёт перетаскивание, день не перезагружаем, но
+  // запоминаем, что пропустили обновление, и догоняем его после.
+  const holdRefresh =
+    isModalOpen || conflictState !== null || isSaving || dragIndex !== null;
+  const missedRefreshRef = useRef(false);
+
+  useLayoutEffect(() => {
+    viewRef.current = { day: isTemplateMode ? null : dayString };
+    return () => { viewRef.current = { day: null }; };
+  }, [dayString, isTemplateMode]);
+
+  const watchView = () => {
+    const view = viewRef.current;
+    return () => viewRef.current === view;
+  };
+
+  const loadTasks = useCallback(async () => {
+    const view = viewRef.current;
+    if (view.day !== dayString) return;
+    missedRefreshRef.current = false;
+    tasksRequestRef.current += 1;
+    const request = tasksRequestRef.current;
+    const isCurrent = () => viewRef.current === view && tasksRequestRef.current === request;
+    try {
+      const items = await fetchDayTasks(dayString);
+      if (!isCurrent()) return;
+      setTasks(items);
+      setTasksLoaded(true);
+      setTasksLoadFailed(false);
+    } catch (err) {
+      console.error(err);
+      if (isCurrent()) setTasksLoadFailed(true);
+    }
+  }, [dayString]);
+
+  const loadDayStart = useCallback(async () => {
+    const view = viewRef.current;
+    if (view.day !== dayString) return;
+    // Недавний ввод мог ещё не дойти до сервера — иначе получим старое время.
+    await dayStartSaveRef.current;
+    const data = await fetchDaySettings(dayString);
+    if (viewRef.current === view) setSavedDayStart(data?.start_time || "06:00");
+  }, [dayString]);
+
   useEffect(() => {
     if (isTemplateMode) return; // в режиме шаблона задачи засеяны локально
     previousTaskRectsRef.current = new Map();
     previousTaskOrderRef.current = [];
-    fetchDayTasks(dayString).then(setTasks).catch(console.error);
-  }, [dayString, isTemplateMode]);
+    setTasks([]);
+    setTasksLoaded(false);
+    setTasksLoadFailed(false);
+    setDayStartEdit(null);
+    const view = viewRef.current;
+    loadTasks();
+    loadDayStart().catch((err) => {
+      console.error(err);
+      if (viewRef.current === view) setSavedDayStart("06:00");
+    });
+  }, [loadTasks, loadDayStart, isTemplateMode]);
 
   useEffect(() => {
     setSelectedTaskIds([]);
@@ -356,6 +429,15 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const refreshTasks = useCallback(() => {
+    if (holdRefresh || bulkDeleteInFlightRef.current) missedRefreshRef.current = true;
+    else loadTasks();
+  }, [holdRefresh, loadTasks]);
+
+  useEffect(() => {
+    if (!holdRefresh && missedRefreshRef.current) loadTasks();
+  }, [holdRefresh, loadTasks]);
+
   // Вернулись на вкладку — подтягиваем свежие задачи (могли добавиться,
   // например, через Telegram-бота). Не дёргаем во время редактирования.
   useEffect(() => {
@@ -363,28 +445,22 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
 
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
-      if (isModalOpen || dragIndex !== null) return;
-      fetchDayTasks(dayString).then(setTasks).catch(console.error);
+      refreshTasks();
       setCurrentTime(new Date());
     };
 
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [dayString, isTemplateMode, isModalOpen, dragIndex]);
+  }, [refreshTasks, isTemplateMode]);
 
   // Задачи изменились в другом месте (модалка «Незакрытые»: перенос/игнор) —
   // подтягиваем свежий день, чтобы таймлайн не остался со старыми задачами.
   useEffect(() => {
     if (isTemplateMode) return;
 
-    const onChange = () => {
-      if (isModalOpen || dragIndex !== null || bulkDeleteInFlightRef.current) return;
-      fetchDayTasks(dayString).then(setTasks).catch(console.error);
-    };
-
-    window.addEventListener("day-tasks-changed", onChange);
-    return () => window.removeEventListener("day-tasks-changed", onChange);
-  }, [dayString, isTemplateMode, isModalOpen, dragIndex]);
+    window.addEventListener("day-tasks-changed", refreshTasks);
+    return () => window.removeEventListener("day-tasks-changed", refreshTasks);
+  }, [refreshTasks, isTemplateMode]);
 
   useLayoutEffect(() => {
     const currentOrder = tasks.map((t) => t.id);
@@ -432,40 +508,21 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
 
   useEffect(() => {
     if (isTemplateMode) return;
-    fetchDaySettings(dayString)
-      .then((data) => {
-        if (data?.start_time) {
-          setDayStartTime(data.start_time);
-        } else {
-          setDayStartTime("06:00");
-        }
-      })
-      .catch((err) => {
-        console.error(err);
-        setDayStartTime("06:00");
-      });
-  }, [dayString, isTemplateMode]);
-
-  useEffect(() => {
-    if (isTemplateMode) return;
+    let active = true;
     Promise.all([fetchDayTasks(nextDayString), fetchDaySettings(nextDayString)])
       .then(([nextTasks, nextSettings]) => {
+        if (!active) return;
         setNextDayTasks(nextTasks || []);
         setNextDayStartTime(nextSettings?.start_time || "06:00");
       })
       .catch((error) => {
         console.error(error);
+        if (!active) return;
         setNextDayTasks([]);
         setNextDayStartTime("06:00");
       });
+    return () => { active = false; };
   }, [nextDayString, isTemplateMode]);
-
-  useEffect(() => {
-    if (isTemplateMode) return;
-    fetchDayNote(dayString)
-      .then((data) => setDayNotes(data.text || ""))
-      .catch(() => setDayNotes(""));
-  }, [dayString, isTemplateMode]);
 
   // ===== Режим редактирования шаблона: вход/выход/сохранение + локальные CRUD =====
   const mapTemplateTaskToDay = (t, i) => ({
@@ -483,35 +540,50 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
 
   const enterTemplateEdit = (tpl) => {
     templateTaskIdRef.current = -1;
+    viewRef.current = { day: null };
     setEditingTemplate(tpl);
     setEditingTemplateName(tpl.name || "");
     setEditingTemplateColor(tpl.color || TEMPLATE_COLORS[0]);
     setTasks((tpl.tasks || []).map(mapTemplateTaskToDay));
+    setTasksLoaded(true);
+    setTasksLoadFailed(false);
     setViewMode("list");
     setIsApplyTemplateOpen(false);
     setExpandedTaskId(null);
-    setDayStartTime(tpl.day_start || "06:00");
+    setDayStartEdit(tpl.day_start || "06:00");
     setTemplateSaveDayStart(!!tpl.day_start);
     onTemplateModeChange?.(tpl);
   };
 
+  // Запросы идут по очереди, чтобы на сервере осталось последнее введённое время.
+  const saveDayStart = (value) => {
+    // Не watchView: при смене дня несохранённое время досылается уже после переключения.
+    const isShown = () => viewRef.current.day === dayString;
+    const clearEdit = () => setDayStartEdit((prev) => (prev === value ? null : prev));
+    dayStartSaveRef.current = dayStartSaveRef.current
+      .then(() => saveDaySettings(dayString, value))
+      .then(() => {
+        if (!isShown()) return;
+        setSavedDayStart(value);
+        clearEdit();
+      })
+      .catch((err) => {
+        console.error(err);
+        setBulkActionError(errorText(err, "Не удалось сохранить начало дня."));
+        if (isShown()) clearEdit();
+      });
+  };
+
   const unfinishedCount = tasks.filter((t) => Number(t.status) !== 1).length;
 
+  // Реальный день после выхода загружают эффекты, зависящие от isTemplateMode.
   const exitTemplateEdit = () => {
     setEditingTemplate(null);
     onTemplateModeChange?.(null);
-    // вернуть реальный день
-    fetchDayTasks(dayString).then(setTasks).catch(console.error);
-    fetchDaySettings(dayString)
-      .then((data) => setDayStartTime(data?.start_time || "06:00"))
-      .catch(() => setDayStartTime("06:00"));
-    fetchDayNote(dayString)
-      .then((d) => setDayNotes(d.text || ""))
-      .catch(() => setDayNotes(""));
   };
 
   const saveTemplateEdit = async () => {
-    if (!editingTemplate) return;
+    if (!editingTemplate || isTemplateSaving) return;
     const cleaned = tasks.map((t) => ({
       title: t.title || "",
       start_time: t.start_time ? t.start_time.slice(0, 5) : null,
@@ -523,6 +595,9 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     }));
     const name = editingTemplateName.trim();
     if (!name) return;
+    const isSameView = watchView();
+    setBulkActionError("");
+    setIsTemplateSaving(true);
     try {
       const updated = await updateDayTemplate(editingTemplate.id, {
         name,
@@ -534,9 +609,12 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
           templateSaveDayStart && dayStartTime ? dayStartTime.slice(0, 5) : "",
       });
       setTemplates((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-      exitTemplateEdit();
+      if (isSameView()) exitTemplateEdit();
     } catch (e) {
       console.error(e);
+      setBulkActionError(errorText(e, "Не удалось сохранить шаблон."));
+    } finally {
+      setIsTemplateSaving(false);
     }
   };
 
@@ -557,7 +635,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     return { ...existing, ...body, id };
   };
   const persistDelete = async (id) => {
-    if (!isTemplateMode) return await deleteDayTask(dayString, id);
+    if (!isTemplateMode) return await enqueue(id, () => deleteDayTask(dayString, id));
     return { ok: true };
   };
   const persistReorder = async (ids) => {
@@ -1046,14 +1124,6 @@ const overdueImportCandidates = useMemo(
     return result;
   }, [tasksWithComputedTime, minuteToTimelineY, getSmallGroupHeight]);
 
-  const saveDayNotes = (value) => {
-    setDayNotes(value);
-    if (notesSaveTimerRef.current) clearTimeout(notesSaveTimerRef.current);
-    notesSaveTimerRef.current = setTimeout(() => {
-      saveDayNote(dayString, value).catch(console.error);
-    }, 800);
-  };
-
   const buildTemplateFromTasks = () =>
     tasksWithComputedTime.map((t) => ({
       title: t.title,
@@ -1076,14 +1146,19 @@ const overdueImportCandidates = useMemo(
 
   const openImportWeekModal = async () => {
     if (isTemplateMode) return; // импорт из недели недоступен при редактировании шаблона
+    const isSameView = watchView();
+    setBulkActionError("");
+    setImportError("");
     try {
       setImportLoading(true);
       const items = await fetchWeekImportCandidates(dayString, 2, 7);
+      if (!isSameView()) return;
       setWeekImportCandidates(items || []);
       setSelectedImportItems([]);
       setIsImportWeekOpen(true);
     } catch (e) {
       console.error(e);
+      if (isSameView()) setBulkActionError(errorText(e, "Не удалось загрузить задачи недели."));
     } finally {
       setImportLoading(false);
     }
@@ -1112,10 +1187,13 @@ const overdueImportCandidates = useMemo(
     selectedImportItems.includes(makeImportKey(item))
   );
 
-  if (selectedItems.length === 0) return;
+  if (selectedItems.length === 0 || isImporting) return;
 
+  const isSameView = watchView();
+  setImportError("");
+  setIsImporting(true);
   try {
-    const created = await importWeekTasksToDay(
+    await importWeekTasksToDay(
   dayString,
   selectedItems.map((item) => ({
     week_task_id: item.week_task_id,
@@ -1124,16 +1202,13 @@ const overdueImportCandidates = useMemo(
   }))
 );
 
-    console.log("IMPORTED TASKS:", created);
-    console.log("CURRENT DAY:", dayString);
-
-    const updated = await fetchDayTasks(dayString);
-    console.log("UPDATED DAY TASKS:", updated);
-
-    setTasks(updated);
+    if (isSameView()) await loadTasks();
     closeImportWeekModal();
   } catch (e) {
     console.error(e);
+    setImportError(errorText(e, "Не удалось импортировать задачи."));
+  } finally {
+    setIsImporting(false);
   }
 };
 
@@ -1289,6 +1364,7 @@ const overdueImportCandidates = useMemo(
     const wasDroppedOnTrash = droppedOnTrashRef.current;
     const finalTasks = dragOrderRef.current || tasks;
     const draggedCount = draggedTaskIdsRef.current.length;
+    const isSameView = watchView();
     resetDragState();
 
     if (wasDroppedOnTrash) {
@@ -1305,15 +1381,18 @@ const overdueImportCandidates = useMemo(
         const changed = sorted.some((task, index) => task.id !== finalTasks[index].id);
         if (changed) {
           await persistReorder(sorted.map((task) => task.id));
-          setTasks(sorted.map((task, index) => ({ ...task, order_index: index })));
+          if (isSameView()) {
+            setTasks(sorted.map((task, index) => ({ ...task, order_index: index })));
+          }
           return;
         }
       }
       await persistReorder(finalTasks.map((task) => task.id));
     } catch (err) {
       console.error(err);
+      if (!isSameView()) return;
       setBulkActionError("Не удалось сохранить новый порядок задач.");
-      if (!isTemplateMode) fetchDayTasks(dayString).then(setTasks).catch(console.error);
+      loadTasks();
     }
   };
 
@@ -1324,6 +1403,7 @@ const overdueImportCandidates = useMemo(
 
     const previousTasks = Array.isArray(requestedIds) ? tasks : dragOrderRef.current || tasks;
     const deletedIdSet = new Set(taskIds);
+    const isSameView = watchView();
     droppedOnTrashRef.current = true;
     resetDragState();
     setTasks(previousTasks.filter((task) => !deletedIdSet.has(task.id)));
@@ -1336,15 +1416,17 @@ const overdueImportCandidates = useMemo(
       if (failed) throw failed.reason;
     } catch (err) {
       console.error(err);
+      if (!isSameView()) return;
       setBulkActionError("Не удалось удалить все выбранные задачи. План обновлён с сервера.");
       if (isTemplateMode) {
         setTasks(previousTasks);
         setSelectedTaskIds(taskIds);
       } else {
-        fetchDayTasks(dayString).then(setTasks).catch(console.error);
+        loadTasks();
       }
     } finally {
       bulkDeleteInFlightRef.current = false;
+      if (missedRefreshRef.current && isSameView()) loadTasks();
     }
   };
 
@@ -1488,6 +1570,7 @@ const overdueImportCandidates = useMemo(
 
     setNewSubtaskTitle("");
     setEditingTaskId(null);
+    setUnsavedShift(null);
     setInsertBeforeId(beforeTaskId);
     setIsModalOpen(true);
   };
@@ -1531,6 +1614,7 @@ const overdueImportCandidates = useMemo(
     setIsModalOpen(false);
     setEditingTaskId(null);
     setInsertBeforeId(null);
+    setUnsavedShift(null);
     setFormError(null);
     setTimeMode("duration");
   };
@@ -1610,40 +1694,41 @@ const overdueImportCandidates = useMemo(
       .map(({ task }) => task);
   };
 
-  const doCreateOrUpdate = async (
-    body,
-    conflictTask,
-    newFixedStart,
-    newFixedStartDayOffset = 0
-  ) => {
+  const doCreateOrUpdate = async (body, shift) => {
     if (isSaving) return;
     setIsSaving(true);
+    const isSameView = watchView();
+    let newTasks = taskRows;
+    let created = null;
+    let pendingShift = shift;
     try {
-      let newTasks;
-
       if (editingTaskId === null) {
-        const created = await persistCreate(body);
+        created = await persistCreate(body);
 
         if (insertBeforeId == null) {
-          newTasks = [...tasks, created];
+          newTasks = [...taskRows, created];
         } else {
-          const index = tasks.findIndex((t) => t.id === insertBeforeId);
-          const copy = [...tasks];
+          const index = taskRows.findIndex((t) => t.id === insertBeforeId);
+          const copy = [...taskRows];
           copy.splice(index === -1 ? copy.length : index, 0, created);
           newTasks = copy;
         }
-
-        if (conflictTask && newFixedStart) {
-          const updatedConflict = await persistUpdate(conflictTask.id, {
-            ...conflictTask,
-            start_time: newFixedStart,
-            start_day_offset: newFixedStartDayOffset,
-          });
-          newTasks = newTasks.map((t) => (t.id === conflictTask.id ? updatedConflict : t));
-        }
       } else {
-        const updated = await persistUpdate(editingTaskId, body);
-        newTasks = tasks.map((t) => (t.id === editingTaskId ? updated : t));
+        const updated = await enqueue(editingTaskId, () => persistUpdate(editingTaskId, body));
+        newTasks = taskRows.map((t) => (t.id === editingTaskId ? updated : t));
+      }
+
+      if (pendingShift) {
+        const { task, start, dayOffset } = pendingShift;
+        const shifted = await enqueue(task.id, (row) =>
+          persistUpdate(task.id, {
+            ...(row || task),
+            start_time: start,
+            start_day_offset: dayOffset,
+          })
+        );
+        newTasks = newTasks.map((t) => (t.id === shifted.id ? shifted : t));
+        pendingShift = null;
       }
 
       if (body.start_time) {
@@ -1655,11 +1740,26 @@ const overdueImportCandidates = useMemo(
         }
       }
 
-      setTasks(newTasks);
+      if (isSameView()) setTasks(newTasks);
       closeModal();
     } catch (err) {
       console.error(err);
-      setFormError(err?.message || "Не удалось сохранить задачу.");
+      const message = created
+        ? "Задача создана, но порядок или сдвиг задач не сохранился. Сохраните ещё раз."
+        : errorText(err, "Не удалось сохранить задачу.");
+      if (created && !isSameView()) {
+        closeModal();
+        setBulkActionError(message);
+        return;
+      }
+      if (created) {
+        // Повтор должен доделать оставшиеся шаги, а не создать вторую задачу.
+        setTasks(newTasks);
+        setEditingTaskId(created.id);
+        setInsertBeforeId(null);
+      }
+      setUnsavedShift(pendingShift);
+      setFormError(message);
       setIsModalOpen(true);
     } finally {
       setIsSaving(false);
@@ -1670,7 +1770,11 @@ const overdueImportCandidates = useMemo(
     if (!conflictState) return;
     const { body, conflictTask, newFixedStart, newFixedStartDayOffset } = conflictState;
     setConflictState(null);
-    doCreateOrUpdate(body, conflictTask, newFixedStart, newFixedStartDayOffset);
+    doCreateOrUpdate(body, {
+      task: conflictTask,
+      start: newFixedStart,
+      dayOffset: newFixedStartDayOffset,
+    });
   };
 
   // Применение шаблона. Если расписание (с учётом начала дня и уже
@@ -1720,17 +1824,15 @@ const overdueImportCandidates = useMemo(
       return;
     }
 
+    const isSameView = watchView();
     try {
       setIsSaving(true);
       setApplyTemplateError("");
       await applyDayTemplate(tpl.id, dayString);
-      const updated = await fetchDayTasks(dayString);
-      setTasks(updated);
-      // Шаблон мог задать начало дня — подтянем актуальные настройки.
-      if (tpl.day_start) {
-        fetchDaySettings(dayString)
-          .then((data) => setDayStartTime(data?.start_time || "06:00"))
-          .catch(() => {});
+      if (isSameView()) {
+        // Шаблон мог задать начало дня — подтянем актуальные настройки.
+        if (tpl.day_start) loadDayStart().catch(console.error);
+        await loadTasks();
       }
       setIsApplyTemplateOpen(false);
       setEditingTemplateId(null);
@@ -1798,6 +1900,8 @@ const overdueImportCandidates = useMemo(
       return;
     }
 
+    // PATCH без статуса тоже сбросил бы отметку: на бэкенде у поля дефолт 0.
+    const editedTask = tasks.find((t) => t.id === editingTaskId);
     const body = {
       title: form.title,
       start_time: startTime,
@@ -1805,7 +1909,7 @@ const overdueImportCandidates = useMemo(
       duration_min: durationMin,
       priority: form.priority,
       category: form.category,
-      status: 0,
+      status: editedTask?.status ?? 0,
       subtasks: form.subtasks,
       insert_before_id: editingTaskId === null ? insertBeforeId : null,
       // -1 явно снимает напоминание (null бэкенд трактует как «не менять»).
@@ -1900,50 +2004,55 @@ const overdueImportCandidates = useMemo(
       }
     }
 
-    await doCreateOrUpdate(body, null, null);
+    await doCreateOrUpdate(body, editingTaskId === null ? null : unsavedShift);
   };
+
+  // Возвращает, удалось ли сохранить. extra — поля только для запроса.
+  const saveTaskChange = async (taskId, apply, extra = {}) => {
+    setBulkActionError("");
+    try {
+      await changeTask(taskId, apply, (row) => persistUpdate(taskId, { ...row, ...extra }));
+      return true;
+    } catch (err) {
+      console.error(err);
+      setBulkActionError(errorText(err, "Не удалось сохранить изменения задачи."));
+      return false;
+    }
+  };
+
+  // Ошибку показывает сам VolumeLogControl.
+  const saveVolume = (taskId, done) =>
+    enqueue(taskId, () => logDayTaskVolume(dayString, taskId, done));
 
   const toggleTaskReminder = async (task) => {
     if (task.status === 1) return;
     // Вкл — с дефолтным N из настроек, выкл — «-1» снимает напоминание.
-    const nextLead = task.remind_lead_min != null ? -1 : defaultRemindLead;
-    const body = { ...task, remind_lead_min: nextLead };
+    const nextLead = task.remind_lead_min != null ? null : defaultRemindLead;
+    const extra = { remind_lead_min: nextLead ?? -1 };
     // Без фиксированного времени (режим «Длительность») серверу нужен
     // якорь — снимок текущего вычисленного времени начала задачи.
     if (!task.start_time) {
       const normalizedAnchor = splitExtendedTime(task.computed_start_time);
-      body.remind_anchor_time = normalizedAnchor.clock;
-      body.remind_anchor_day_offset = normalizedAnchor.dayOffset;
+      extra.remind_anchor_time = normalizedAnchor.clock;
+      extra.remind_anchor_day_offset = normalizedAnchor.dayOffset;
     }
-    try {
-      const updated = await persistUpdate(task.id, body);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
-    } catch (err) {
-      console.error(err);
-    }
+    await saveTaskChange(task.id, (t) => ({ ...t, remind_lead_min: nextLead }), extra);
   };
 
   const cycleStatus = async (task) => {
     const nextStatus = task.status === 1 ? 0 : 1;
-
-    try {
-      const updated = await persistUpdate(task.id, {
-        ...task,
-        status: nextStatus,
-      });
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
-    } catch (err) {
-      console.error(err);
-    }
+    await saveTaskChange(task.id, (t) => ({ ...t, status: nextStatus }));
   };
 
   const removeTask = async (task) => {
+    setBulkActionError("");
     try {
       await persistDelete(task.id);
       setTasks((prev) => prev.filter((t) => t.id !== task.id));
       setSelectedTaskIds((prev) => prev.filter((id) => id !== task.id));
     } catch (err) {
       console.error(err);
+      setBulkActionError(errorText(err, "Не удалось удалить задачу."));
     }
   };
 
@@ -1985,62 +2094,26 @@ const overdueImportCandidates = useMemo(
       done: false,
     };
 
-    const updatedTask = {
-      ...task,
-      subtasks: [...(task.subtasks || []), newSub],
-    };
-
-    try {
-      const saved = await persistUpdate(task.id, updatedTask);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? saved : t)));
-    } catch (e) {
-      console.error(e);
+    setInlineTitle(task.id, "");
+    const saved = await saveTaskChange(task.id, (t) => {
+      const subtasks = t.subtasks || [];
+      return subtasks.some((s) => s.id === newSub.id) ? t : { ...t, subtasks: [...subtasks, newSub] };
+    });
+    if (!saved) {
+      // Вернуть текст, если за это время не начали вводить новый.
+      setInlineSubtaskTitles((prev) => (prev[task.id] ? prev : { ...prev, [task.id]: title }));
     }
   };
 
   const removeSubtaskInline = async (task, subtaskId) => {
-    const updatedTask = {
-      ...task,
-      subtasks: (task.subtasks || []).filter((s) => s.id !== subtaskId),
-    };
-
-    try {
-      const saved = await persistUpdate(task.id, updatedTask);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? saved : t)));
-    } catch (e) {
-      console.error(e);
-    }
+    await saveTaskChange(task.id, (t) => ({
+      ...t,
+      subtasks: (t.subtasks || []).filter((s) => s.id !== subtaskId),
+    }));
   };
 
   const toggleSubtask = async (task, subtask) => {
-    const updatedSub = { ...subtask, done: !subtask.done };
-    const updatedTask = {
-      ...task,
-      subtasks: (task.subtasks || []).map((s) =>
-        s.id === subtask.id ? updatedSub : s
-      ),
-    };
-
-    const allDone =
-      updatedTask.subtasks.length > 0 &&
-      updatedTask.subtasks.every((s) => s.done);
-
-    if (allDone) {
-      updatedTask.status = 1;
-    }
-
-    const anyNotDone = updatedTask.subtasks.some((s) => !s.done);
-
-    if (anyNotDone) {
-      updatedTask.status = 0;
-    }
-
-    try {
-      const saved = await persistUpdate(task.id, updatedTask);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? saved : t)));
-    } catch (e) {
-      console.error(e);
-    }
+    await saveTaskChange(task.id, (t) => withSubtaskDone(t, subtask.id, !subtask.done));
   };
 
   const toggleExpandedTask = (taskId) => {
@@ -2075,6 +2148,7 @@ const overdueImportCandidates = useMemo(
           <input
             type="checkbox"
             checked={isDone}
+            aria-label={`Выполнить задачу: ${task.title}`}
             onChange={() => cycleStatus(task)}
           />
           <span />
@@ -2093,7 +2167,7 @@ const overdueImportCandidates = useMemo(
         {!isTemplateMode && task.volume && (
           <VolumeLogControl
             volume={task.volume}
-            onSave={(done) => logDayTaskVolume(dayString, task.id, done)}
+            onSave={(done) => saveVolume(task.id, done)}
           />
         )}
         <em>
@@ -2113,6 +2187,7 @@ const overdueImportCandidates = useMemo(
           <button
             type="button"
             className="day-timeline-attached-task day-timeline-attached-task--button"
+            aria-expanded={isExpanded}
             onClick={(e) => {
               e.stopPropagation();
               setExpandedTimelineGroupId((prev) =>
@@ -2139,24 +2214,18 @@ const overdueImportCandidates = useMemo(
     return renderSmallTaskRow(item);
   };
 
+  const subtaskModalTask = tasksWithComputedTime.find((t) => t.id === timelineSubtaskTaskId);
+  const actionNotice = (
+    <ErrorNotice message={bulkActionError} onClose={() => setBulkActionError("")} />
+  );
+
   const sidePanel = (
     <aside
       className={
         "day-side-panel" + (isTemplateMode ? " is-template-disabled" : "")
       }
     >
-      <section className="day-side-section">
-        <div className="day-side-title-row">
-          <h3>Заметки дня</h3>
-        </div>
-
-        <textarea
-          value={dayNotes}
-          disabled={isTemplateMode}
-          onChange={(e) => saveDayNotes(e.target.value)}
-          placeholder="Мысли, итоги, важные детали..."
-        />
-      </section>
+      <DayNotes key={dayString} day={dayString} disabled={isTemplateMode} />
 
       <DayGoalsPanel selectedDay={dayString} />
     </aside>
@@ -2183,7 +2252,7 @@ const overdueImportCandidates = useMemo(
               <button
                 type="button"
                 className="primary-btn"
-                disabled={!editingTemplateName.trim()}
+                disabled={!editingTemplateName.trim() || isTemplateSaving}
                 onClick={saveTemplateEdit}
               >
                 Сохранить шаблон
@@ -2210,7 +2279,7 @@ const overdueImportCandidates = useMemo(
               type="button"
               className="secondary-btn"
               disabled={isTemplateMode}
-              onClick={() => setIsSaveTemplateOpen(true)}
+              onClick={() => { setSaveTemplateError(""); setIsSaveTemplateOpen(true); }}
             >
               Сохранить как шаблон
             </button>
@@ -2220,12 +2289,14 @@ const overdueImportCandidates = useMemo(
               className="secondary-btn"
               disabled={isTemplateMode}
               onClick={async () => {
+                setBulkActionError("");
                 try {
                   const list = await fetchDayTemplates();
                   setTemplates(list);
                   setIsApplyTemplateOpen(true);
                 } catch (e) {
                   console.error(e);
+                  setBulkActionError(errorText(e, "Не удалось загрузить шаблоны."));
                 }
               }}
             >
@@ -2297,24 +2368,14 @@ const overdueImportCandidates = useMemo(
 
         <div className="day-start-bar">
           <span>Начало дня:</span>
-          <input
-            type="time"
+          {/* В режиме шаблона начало дня сохраняется вместе с шаблоном
+              (кнопка «Сохранить шаблон»), а не в настройки реального дня. */}
+          <DayStartInput
+            key={isTemplateMode ? "template" : dayString}
             value={dayStartTime}
             disabled={isTemplateMode && !templateSaveDayStart}
-            onChange={async (e) => {
-              const value = e.target.value;
-              setDayStartTime(value);
-
-              // В режиме шаблона начало дня сохраняется вместе с шаблоном
-              // (кнопка «Сохранить шаблон»), а не в настройки реального дня.
-              if (isTemplateMode) return;
-
-              try {
-                await saveDaySettings(dayString, value);
-              } catch (err) {
-                console.error(err);
-              }
-            }}
+            onChange={setDayStartEdit}
+            onSave={isTemplateMode ? undefined : saveDayStart}
           />
           {isTemplateMode && (
             <label className="day-start-tpl-check" title="При импорте шаблон установит это время начала дня">
@@ -2327,6 +2388,11 @@ const overdueImportCandidates = useMemo(
             </label>
           )}
         </div>
+
+        {!subtaskModalTask && actionNotice}
+        {tasksLoadFailed && (
+          <ErrorNotice message="Не удалось загрузить задачи этого дня." onRetry={loadTasks} />
+        )}
 
         {viewMode === "list" ? (
           <div className="day-timeline-layout">
@@ -2345,14 +2411,6 @@ const overdueImportCandidates = useMemo(
               </div>
             )}
             <ul className={"day-tasks-list" + (dragIndex !== null ? " day-tasks-list--dragging" : "")}>
-            {bulkActionError && (
-              <li className="day-task-bulk-error" role="alert">
-                <span>{bulkActionError}</span>
-                <button type="button" onClick={() => setBulkActionError("")} aria-label="Закрыть">
-                  ×
-                </button>
-              </li>
-            )}
             {tasksWithComputedTime.map((t, index) => {
             const nextTask = tasksWithComputedTime[index + 1];
             const isHovered = hoveredTaskId === t.id;
@@ -2475,7 +2533,7 @@ const overdueImportCandidates = useMemo(
                       {!isTemplateMode && t.volume && (
                         <VolumeLogControl
                           volume={t.volume}
-                          onSave={(done) => logDayTaskVolume(dayString, t.id, done)}
+                          onSave={(done) => saveVolume(t.id, done)}
                         />
                       )}
 
@@ -2545,7 +2603,6 @@ const overdueImportCandidates = useMemo(
                                   t,
                                   inlineSubtaskTitles[t.id] || ""
                                 );
-                                setInlineTitle(t.id, "");
                               }
                             }}
                           />
@@ -2558,7 +2615,6 @@ const overdueImportCandidates = useMemo(
                                 t,
                                 inlineSubtaskTitles[t.id] || ""
                               );
-                              setInlineTitle(t.id, "");
                             }}
                           >
                             +
@@ -2629,7 +2685,7 @@ const overdueImportCandidates = useMemo(
             );
             })}
 
-            {tasksWithComputedTime.length === 0 && (
+            {tasksLoaded && tasksWithComputedTime.length === 0 && (
               <li className="day-task-empty">Пока нет задач на этот день</li>
             )}
             </ul>
@@ -2736,6 +2792,7 @@ const overdueImportCandidates = useMemo(
                             )
                           }
                           aria-label="Показать короткие задачи"
+                          aria-expanded={isExpanded}
                         >
                           <DisclosureIcon open={isExpanded} />
                         </button>
@@ -2749,7 +2806,7 @@ const overdueImportCandidates = useMemo(
                           </div>
                         </div>
 
-                        <div className="day-timeline-group-list">
+                        <div className="day-timeline-group-list" inert={!isExpanded}>
                             {item.tasks.map(renderSmallTaskRow)}
                         </div>
                       </article>
@@ -2836,7 +2893,7 @@ const overdueImportCandidates = useMemo(
                           {!isTemplateMode && task.volume && (
                             <VolumeLogControl
                               volume={task.volume}
-                              onSave={(done) => logDayTaskVolume(dayString, task.id, done)}
+                              onSave={(done) => saveVolume(task.id, done)}
                             />
                           )}
                           {task.subtasks?.length > 0 && (
@@ -2872,7 +2929,7 @@ const overdueImportCandidates = useMemo(
                   );
                 })}
 
-                {tasksWithComputedTime.length === 0 && (
+                {tasksLoaded && tasksWithComputedTime.length === 0 && (
                   <div className="day-timeline-empty">
                     Пока нет задач на этот день
                   </div>
@@ -2904,13 +2961,13 @@ const overdueImportCandidates = useMemo(
         </div>
       )}
 
-      {timelineSubtaskTaskId && (() => {
-        const stTask = tasksWithComputedTime.find(t => t.id === timelineSubtaskTaskId);
-        if (!stTask) return null;
+      {subtaskModalTask && (() => {
+        const stTask = subtaskModalTask;
         return (
           <div className="task-modal-backdrop" onClick={() => setTimelineSubtaskTaskId(null)}>
             <div className="task-modal task-modal--subtasks" onClick={(e) => e.stopPropagation()}>
               <h3>{stTask.title}</h3>
+              {actionNotice}
               <ul className="subtasks-list">
                 {stTask.subtasks.map((s) => (
                   <li key={s.id} className="subtask-item">
@@ -3133,7 +3190,7 @@ const overdueImportCandidates = useMemo(
               </div>
 
               {formError && (
-                <p className="form-error-banner">{formError}</p>
+                <p className="form-error-banner" role="alert">{formError}</p>
               )}
 
               <div className="task-modal-buttons">
@@ -3234,14 +3291,20 @@ const overdueImportCandidates = useMemo(
               </div>
             </div>
 
+            {saveTemplateError && (
+              <p className="form-error-banner" role="alert">{saveTemplateError}</p>
+            )}
+
             <div className="task-modal-buttons">
               <button
                 type="button"
                 className="primary-btn"
-                disabled={!templateName.trim()}
+                disabled={!templateName.trim() || isTemplateSaving}
                 onClick={async () => {
-                  if (!templateName.trim()) return;
+                  if (!templateName.trim() || isTemplateSaving) return;
 
+                  setSaveTemplateError("");
+                  setIsTemplateSaving(true);
                   try {
                     await createDayTemplate({
                       name: templateName,
@@ -3253,6 +3316,9 @@ const overdueImportCandidates = useMemo(
                     setTemplateColor("#9B7BE8");
                   } catch (e) {
                     console.error(e);
+                    setSaveTemplateError(errorText(e, "Не удалось сохранить шаблон."));
+                  } finally {
+                    setIsTemplateSaving(false);
                   }
                 }}
               >
@@ -3280,7 +3346,7 @@ const overdueImportCandidates = useMemo(
             <div className="ui-modal-heading"><h3 className="save-template-title">Шаблоны дня</h3>
               <button type="button" className="secondary-btn" onClick={() => { setIsApplyTemplateOpen(false); setEditingTemplateId(null); setApplyTemplateError(""); }}>Закрыть</button></div>
             {applyTemplateError && (
-              <p className="form-error-banner">{applyTemplateError}</p>
+              <p className="form-error-banner" role="alert">{applyTemplateError}</p>
             )}
 
             <ul className="templates-list">
@@ -3322,6 +3388,7 @@ const overdueImportCandidates = useMemo(
                         );
                         if (!ok) return;
 
+                        setApplyTemplateError("");
                         try {
                           await deleteDayTemplate(tpl.id);
                           setTemplates((prev) =>
@@ -3329,6 +3396,7 @@ const overdueImportCandidates = useMemo(
                           );
                         } catch (e) {
                           console.error(e);
+                          setApplyTemplateError(errorText(e, "Не удалось удалить шаблон."));
                         }
                       }}
                     >
@@ -3500,12 +3568,16 @@ const overdueImportCandidates = useMemo(
               </div>
             )}
 
+            {importError && (
+              <p className="form-error-banner" role="alert">{importError}</p>
+            )}
+
             <div className="task-modal-buttons">
               <button
                 type="button"
                 className="primary-btn"
                 onClick={submitImportWeekTasks}
-                disabled={selectedImportItems.length === 0}
+                disabled={selectedImportItems.length === 0 || isImporting}
               >
                 Импортировать
               </button>

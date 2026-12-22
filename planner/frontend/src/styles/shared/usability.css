@@ -152,6 +152,7 @@
 .week-important-row p { margin:0; }
 :root[data-theme="dark"] .week-checkbox-pretty input:checked + .week-checkbox-box { background:var(--accent-soft); border-color:var(--accent); }
 .week-checkbox-pretty:has(input:focus-visible) .week-checkbox-box { outline:2px solid var(--accent); outline-offset:3px; }
+:is(.week-repeat-day,.week-task-type-option):has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
 :root[data-theme="dark"] .modal input[type="checkbox"] { accent-color:var(--accent); }
 :root[data-theme="dark"] :is(.about-hero-text,.about-hero-art,.about-card,.about-story-left,.about-story-right) { background:var(--surface-secondary); border:1px solid var(--line); box-shadow:none; }
 :root[data-theme="dark"] :is(.about-title,.about-card h3,.about-story-left h2) { color:var(--text-main); }

@@ -31,6 +31,7 @@ export default function FeedbackPage({ user }) {
 
   const [screenshots, setScreenshots] = useState([]);
   const [previewUrls, setPreviewUrls] = useState([]);
+  const previewUrlsRef = useRef(previewUrls);
   const fileInputRef = useRef(null);
 
   const [feedbackConsent, setFeedbackConsent] = useState(false);
@@ -45,6 +46,15 @@ export default function FeedbackPage({ user }) {
   const [historyStatus, setHistoryStatus] = useState("all");
   const [historyLimit, setHistoryLimit] = useState(20);
   const filteredHistory = useMemo(() => filterFeedback(myItems, { query: historyQuery, status: historyStatus }), [myItems, historyQuery, historyStatus]);
+
+  useEffect(() => {
+    previewUrlsRef.current = previewUrls;
+  }, [previewUrls]);
+
+  // Only on unmount: the previews are on screen until then.
+  useEffect(() => () => {
+    previewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
 
   function handleChange(e) {
     const { name, value } = e.target;

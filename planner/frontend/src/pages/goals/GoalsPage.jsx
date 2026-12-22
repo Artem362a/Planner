@@ -17,6 +17,7 @@ import CategoryManagerModal from "../../components/categories/CategoryManagerMod
 import GoalStagesEditor from "../../components/goals/GoalStagesEditor";
 import GoalStagesStrip from "../../components/goals/GoalStagesStrip";
 import { summarizeStages } from "../../utils/goalStages";
+import { actionErrorText } from "../../utils/actionError";
 
 function FocusIcon({ active }) {
   // Мишень/прицел — «взять в фокус». В активном состоянии центр залит.
@@ -98,12 +99,57 @@ function createEmptyForm() {
     schedule_mode: "auto",
     schedule_interval: 7,
     stages: [],
+    saved_stage_ids: [],
   };
+}
+
+// Приводит этапы цели на сервере к виду из формы. Сбой одного этапа не мешает
+// остальным: возвращаем, что успело сохраниться, чтобы повтор доделал остаток.
+// goal — цель из последнего ответа сервера, savedIds — этапы, уже лежащие там.
+async function saveStages(goal, stages, savedIds) {
+  const result = { goal, createdIds: new Map(), deletedIds: new Set(), error: null };
+
+  const attempt = async (request) => {
+    try {
+      result.goal = await request();
+      return true;
+    } catch (error) {
+      console.error(error);
+      result.error ||= error;
+      return false;
+    }
+  };
+
+  const keptIds = new Set(stages.filter((s) => !s._isNew).map((s) => s.id));
+  for (const id of savedIds) {
+    if (keptIds.has(id)) continue;
+    if (await attempt(() => deleteGoalStage(goal.id, id))) result.deletedIds.add(id);
+  }
+
+  // Индекс в массиве = визуальный порядок (в т.ч. после
+  // перетаскивания) — сохраняем его в order_index каждого этапа.
+  for (const [index, stage] of stages.entries()) {
+    const body = {
+      title: stage.title,
+      done: stage.done || false,
+      planned_date: stage.planned_date || null,
+      order_index: index,
+    };
+    if (!stage._isNew) {
+      await attempt(() => updateGoalStage(goal.id, stage.id, body));
+    } else if (await attempt(() => createGoalStage(goal.id, body))) {
+      // Ответ — вся цель; только что созданный этап имеет наибольший id.
+      result.createdIds.set(stage.id, Math.max(...result.goal.stages.map((s) => s.id)));
+    }
+  }
+
+  return result;
 }
 
 export default function GoalsPage() {
   const [goals, setGoals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [filter, setFilter] = useState("active");
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -115,6 +161,8 @@ export default function GoalsPage() {
   const [createForm, setCreateForm] = useState(createEmptyForm());
   // Защита от двойного сабмита при медленной сети (дубликаты целей).
   const [goalSaving, setGoalSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [actionError, setActionError] = useState("");
 
   const isEditing = editingGoalId !== null;
 
@@ -124,9 +172,10 @@ export default function GoalsPage() {
       const data = await fetchGoals();
       const safeGoals = Array.isArray(data) ? data : [];
       setGoals(safeGoals);
+      setLoadError(false);
     } catch (error) {
       console.error(error);
-      setGoals([]);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -166,6 +215,7 @@ export default function GoalsPage() {
   function openCreateModal() {
     setEditingGoalId(null);
     setCreateForm(createEmptyForm());
+    setFormError("");
     setIsCreateOpen(true);
   }
 
@@ -183,13 +233,36 @@ export default function GoalsPage() {
       schedule_mode: goal.schedule_mode || "auto",
       schedule_interval: 7,
       stages: (Array.isArray(goal.stages) ? goal.stages : []).map((s) => ({ ...s, _isNew: false })),
+      saved_stage_ids: (Array.isArray(goal.stages) ? goal.stages : []).map((s) => s.id),
     });
+    setFormError("");
     setIsCreateOpen(true);
   }
 
   function closeCreateModal() {
     setIsCreateOpen(false);
     setEditingGoalId(null);
+  }
+
+  // Пока идёт сохранение, окно не закрываем: его результат (в т.ч. частичный)
+  // относится именно к этой форме.
+  function dismissModal() {
+    if (!goalSaving) closeCreateModal();
+  }
+
+  // После частичного сбоя: сохранённые этапы получают серверные id, чтобы
+  // повтор их не создавал и не удалял ещё раз. Правки пользователя остаются.
+  function markStagesSaved({ createdIds, deletedIds }) {
+    setCreateForm((prev) => ({
+      ...prev,
+      stages: prev.stages.map((s) =>
+        createdIds.has(s.id) ? { ...s, id: createdIds.get(s.id), _isNew: false } : s
+      ),
+      saved_stage_ids: [
+        ...prev.saved_stage_ids.filter((id) => !deletedIds.has(id)),
+        ...createdIds.values(),
+      ],
+    }));
   }
 
   function handleCreateFormChange(e) {
@@ -275,90 +348,90 @@ export default function GoalsPage() {
 
     try {
       setGoalSaving(true);
+      setFormError("");
       if (isEditing) {
         const existing = goals.find((g) => g.id === editingGoalId);
-        await updateGoal(editingGoalId, {
+        let savedGoal = await updateGoal(editingGoalId, {
           ...payload,
           status: existing?.status || "active",
         });
 
         if (createForm.has_stages) {
-          const originalIds = new Set((existing?.stages || []).map((s) => s.id));
-          const keptIds = new Set(
-            createForm.stages.filter((s) => !s._isNew).map((s) => s.id)
+          const result = await saveStages(
+            savedGoal,
+            createForm.stages,
+            createForm.saved_stage_ids
           );
-
-          for (const origId of originalIds) {
-            if (!keptIds.has(origId)) {
-              await deleteGoalStage(editingGoalId, origId).catch(console.error);
-            }
-          }
-
-          // Индекс в массиве = визуальный порядок (в т.ч. после
-          // перетаскивания) — сохраняем его в order_index каждого этапа.
-          for (let index = 0; index < createForm.stages.length; index += 1) {
-            const stage = createForm.stages[index];
-            if (stage._isNew) {
-              await createGoalStage(editingGoalId, {
-                title: stage.title,
-                done: stage.done || false,
-                planned_date: stage.planned_date || null,
-                order_index: index,
-              }).catch(console.error);
-            } else {
-              await updateGoalStage(editingGoalId, stage.id, {
-                title: stage.title,
-                done: stage.done || false,
-                planned_date: stage.planned_date || null,
-                order_index: index,
-              }).catch(console.error);
-            }
+          savedGoal = result.goal;
+          if (result.error) {
+            markStagesSaved(result);
+            replaceGoal(savedGoal);
+            setFormError(`Сохранились не все этапы. ${actionErrorText(result.error, "Попробуй ещё раз.")}`);
+            return;
           }
         }
 
+        replaceGoal(savedGoal);
         await loadGoals();
         closeCreateModal();
         return;
       }
 
       const createdGoal = await createGoal(payload);
-      let actualGoal = createdGoal;
+      const result = await saveStages(
+        createdGoal,
+        createForm.has_stages ? createForm.stages : [],
+        []
+      );
+      setGoals((prev) => [result.goal, ...prev]);
 
-      if (createForm.has_stages && createForm.stages.length > 0) {
-        for (let index = 0; index < createForm.stages.length; index += 1) {
-          const stage = createForm.stages[index];
-          actualGoal = await createGoalStage(createdGoal.id, {
-            title: stage.title,
-            done: stage.done || false,
-            planned_date: stage.planned_date || null,
-            order_index: index,
-          });
-        }
+      if (result.error) {
+        // Цель уже есть на сервере: дальше форма правит её, а не создаёт вторую.
+        setEditingGoalId(createdGoal.id);
+        markStagesSaved(result);
+        setFormError(`Цель создана, но сохранились не все этапы. ${actionErrorText(result.error, "Попробуй ещё раз.")}`);
+        return;
       }
 
-      setGoals((prev) => [actualGoal, ...prev]);
       closeCreateModal();
     } catch (error) {
       console.error(error);
-      alert(error.message || (isEditing ? "Не удалось сохранить цель" : "Не удалось создать цель"));
+      setFormError(actionErrorText(error, isEditing ? "Не удалось сохранить цель" : "Не удалось создать цель"));
     } finally {
       setGoalSaving(false);
     }
+  }
+
+  function replaceGoal(updatedGoal) {
+    setGoals((prev) => prev.map((goal) => (goal.id === updatedGoal.id ? updatedGoal : goal)));
   }
 
   async function handleDeleteGoal(goalId) {
     const ok = window.confirm("Удалить цель?");
     if (!ok) return;
 
+    setActionError("");
     try {
       await deleteGoal(goalId);
       setGoals((prev) => prev.filter((goal) => goal.id !== goalId));
     } catch (error) {
       console.error(error);
+      setActionError(actionErrorText(error, "Не удалось удалить цель"));
+    }
+  }
+
+  async function toggleFocus(goalId) {
+    setActionError("");
+    try {
+      replaceGoal(await toggleGoalFocus(goalId));
+    } catch (error) {
+      console.error(error);
+      setActionError(actionErrorText(error, "Не удалось изменить фокус цели"));
     }
   }
 
   async function toggleStage(goal, stage) {
+    setActionError("");
     try {
       const updatedGoal = await updateGoalStage(goal.id, stage.id, {
         title: stage.title,
@@ -366,15 +439,15 @@ export default function GoalsPage() {
         planned_date: stage.planned_date || null,
       });
 
-      setGoals((prev) =>
-        prev.map((item) => (item.id === goal.id ? updatedGoal : item))
-      );
+      replaceGoal(updatedGoal);
     } catch (error) {
       console.error(error);
+      setActionError(actionErrorText(error, "Не удалось отметить этап"));
     }
   }
 
   async function toggleGoalDone(goal) {
+    setActionError("");
     try {
       const nextStatus = goal.status === "done" ? "active" : "done";
 
@@ -382,6 +455,7 @@ export default function GoalsPage() {
         title: goal.title,
         description: goal.description,
         color: goal.color,
+        category_key: goal.category_key || null,
         status: nextStatus,
         goal_type: goal.goal_type || "one_time",
         target_date: goal.target_date || null,
@@ -390,11 +464,10 @@ export default function GoalsPage() {
         schedule_mode: goal.schedule_mode || null,
       });
 
-      setGoals((prev) =>
-        prev.map((item) => (item.id === goal.id ? updatedGoal : item))
-      );
+      replaceGoal(updatedGoal);
     } catch (error) {
       console.error(error);
+      setActionError(actionErrorText(error, "Не удалось изменить статус цели"));
     }
   }
 
@@ -457,9 +530,18 @@ export default function GoalsPage() {
                 </div>
               </div>
 
+              {actionError && <p className="form-error-banner" role="alert">{actionError}</p>}
+
               {loading && <div className="day-task-empty">Загрузка...</div>}
 
-              {!loading && visibleGoals.length === 0 && (
+              {!loading && loadError && (
+                <div className="form-error-banner" role="alert">
+                  Не удалось загрузить цели{" "}
+                  <button type="button" className="secondary-btn" onClick={loadGoals}>Повторить</button>
+                </div>
+              )}
+
+              {!loading && visibleGoals.length === 0 && !(loadError && goals.length === 0) && (
                 <div className="day-task-empty goals-empty-state">
                   {emptyGoalsText}
                 </div>
@@ -582,12 +664,7 @@ export default function GoalsPage() {
                                   (goal.is_focus ? " is-active" : "")
                                 }
                                 title={goal.is_focus ? "Убрать из фокуса" : "В фокус"}
-                                onClick={async () => {
-                                  const updated = await toggleGoalFocus(goal.id);
-                                  setGoals((prev) =>
-                                    prev.map((g) => (g.id === updated.id ? updated : g))
-                                  );
-                                }}
+                                onClick={() => toggleFocus(goal.id)}
                               >
                                 <FocusIcon active={!!goal.is_focus} />
                               </button>
@@ -639,7 +716,7 @@ export default function GoalsPage() {
             </section>
 
             {isCreateOpen && (
-              <div className="modal-overlay" onClick={closeCreateModal}>
+              <div className="modal-overlay" onClick={dismissModal}>
                 <div
                   className={
                     "modal goal-create-modal goal-create-modal--soft" +
@@ -659,7 +736,8 @@ export default function GoalsPage() {
                     <button
                       type="button"
                       className="goal-modal-close"
-                      onClick={closeCreateModal}
+                      onClick={dismissModal}
+                      disabled={goalSaving}
                     >
                       ×
                     </button>
@@ -801,6 +879,8 @@ export default function GoalsPage() {
                       )}
                     </div>
 
+                    {formError && <p className="form-error-banner" role="alert">{formError}</p>}
+
                     <div className="modal-buttons">
                       <button
                         type="submit"
@@ -817,7 +897,8 @@ export default function GoalsPage() {
                       <button
                         type="button"
                         className="modal-cancel-btn"
-                        onClick={closeCreateModal}
+                        onClick={dismissModal}
+                        disabled={goalSaving}
                       >
                         Отмена
                       </button>

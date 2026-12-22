@@ -709,18 +709,22 @@ def dismiss_overdue_task(
     return {"ok": True}
 
 
-def _week_instance_exists(
+def _pending_week_instance(
     db: Session,
     user_id: int,
     source_week_task_id: int,
     target_date: date,
     exclude_id: int | None = None,
 ):
-    """Есть ли на target_date инстанс той же недельной задачи (кроме exclude_id)."""
+    """Незакрытый инстанс той же недельной задачи на target_date (кроме exclude_id).
+
+    Выполненный не подходит: переносимая задача пропала бы вместе с ним.
+    """
     q = db.query(DayTask).filter(
         DayTask.user_id == user_id,
         DayTask.source_week_task_id == source_week_task_id,
         DayTask.day == target_date,
+        DayTask.status == 0,
     )
     if exclude_id is not None:
         q = q.filter(DayTask.id != exclude_id)
@@ -823,7 +827,7 @@ def carry_over_unfinished(
         # Недельная задача уже стоит на завтрашней дате по расписанию — не плодим
         # дубль: просто убираем сегодняшний незакрытый инстанс.
         existing = (
-            _week_instance_exists(
+            _pending_week_instance(
                 db, current_user_row.id, t.source_week_task_id, target, exclude_id=t.id
             )
             if t.source_week_task_id is not None
@@ -905,7 +909,7 @@ def reschedule_task(
                 )
                 .all()
             )
-        new_task = _week_instance_exists(
+        new_task = _pending_week_instance(
             db, current_user_row.id, t.source_week_task_id, body.new_date, exclude_id=t.id
         )
 

@@ -27,9 +27,8 @@
   width: min(320px, 88vw);
   height: 100vh;
   background: linear-gradient(180deg, #8f79d9 0%, #7d6bcb 100%);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
   transform: translateX(-100%);
-  transition: transform 0.25s ease;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
   z-index: 100;
   display: flex;
   flex-direction: column;
@@ -37,6 +36,7 @@
 }
 
 .side-menu.open {
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
   transform: translateX(0);
 }
 

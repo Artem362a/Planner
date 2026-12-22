@@ -16,6 +16,7 @@ function normalizeGoalPayload(body = {}) {
     title: (body.title || "").trim(),
     description: (body.description || "").trim() || null,
     color: body.color || "#7ECF8A",
+    category_key: body.category_key || null,
     status: body.status || "active",
 
     goal_type: body.goal_type || "one_time",

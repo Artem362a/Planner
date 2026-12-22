@@ -64,6 +64,12 @@ describe("handleResponse", () => {
     await expect(handleResponse(res, "Something broke")).rejects.toThrow("Something broke");
   });
 
+  it("falls back to errorText when a validation error has a list in detail", async () => {
+    const detail = [{ type: "missing", loc: ["body", "title"], msg: "Field required", input: {} }];
+    const res = makeRes(422, { detail });
+    await expect(handleResponse(res, "Failed to save")).rejects.toThrow("Failed to save");
+  });
+
   it("falls back to errorText when the error body is not JSON", async () => {
     const res = {
       status: 502,

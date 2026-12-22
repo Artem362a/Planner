@@ -13,6 +13,7 @@ import CategorySelect from "../../components/forms/CategorySelect";
 import CategoryManagerModal from "../../components/categories/CategoryManagerModal";
 import PrioritySelect from "../../components/forms/PrioritySelect";
 import { PlusIcon, ChevronIcon, DisclosureIcon } from "../../components/icons";
+import { actionErrorText } from "../../utils/actionError";
 
 function formatLocalDate(date) {
   const y = date.getFullYear();
@@ -22,7 +23,9 @@ function formatLocalDate(date) {
 }
 
 function getMonday(dateStr) {
-  const d = new Date(dateStr);
+  // new Date("ГГГГ-ММ-ДД") — это полночь UTC: западнее Гринвича получился бы предыдущий день.
+  const [y, m, date] = dateStr.split("-").map(Number);
+  const d = new Date(y, m - 1, date);
   const day = d.getDay();
   const diff = day === 0 ? -6 : 1 - day;
   d.setDate(d.getDate() + diff);
@@ -64,6 +67,7 @@ const EMPTY_FORM = { title: "", description: "", priority: "medium", category: "
 export default function InboxPage() {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
   const [categories, setCategories] = useState({});
   const [search, setSearch] = useState("");
@@ -74,6 +78,7 @@ export default function InboxPage() {
   const [editingTask, setEditingTask] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
 
   const [isCategoryManagerOpen, setIsCategoryManagerOpen] = useState(false);
   const [expandedDesc, setExpandedDesc] = useState(new Set());
@@ -92,6 +97,10 @@ export default function InboxPage() {
   const [assignWeek, setAssignWeek] = useState(null);
   const [assignWeekDate, setAssignWeekDate] = useState(formatLocalDate(new Date()));
 
+  // Общие для обоих окон назначения: повторный запрос создал бы вторую задачу.
+  const [assigning, setAssigning] = useState(false);
+  const [assignError, setAssignError] = useState("");
+
   async function loadCategories() {
     try {
       const items = await fetchCategories();
@@ -103,21 +112,34 @@ export default function InboxPage() {
     }
   }
 
+  async function loadTasks() {
+    try {
+      const data = await fetchInboxTasks();
+      setTasks(Array.isArray(data) ? data : []);
+      setLoadError(false);
+    } catch (e) {
+      console.error(e);
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
-    Promise.all([fetchInboxTasks(), fetchCategories()])
-      .then(([inboxData, catData]) => {
-        setTasks(Array.isArray(inboxData) ? inboxData : []);
-        const map = {};
-        for (const c of (catData || [])) map[c.key] = c;
-        setCategories(map);
-      })
-      .catch(console.error)
-      .finally(() => setLoading(false));
+    loadTasks();
+    loadCategories();
   }, []);
+
+  function retryLoad() {
+    setLoading(true);
+    loadTasks();
+    loadCategories();
+  }
 
   function openCreate() {
     setEditingTask(null);
     setForm({ ...EMPTY_FORM, category: Object.keys(categories)[0] || "" });
+    setFormError("");
     setIsFormOpen(true);
   }
 
@@ -129,6 +151,7 @@ export default function InboxPage() {
       priority: task.priority,
       category: task.category || "",
     });
+    setFormError("");
     setIsFormOpen(true);
   }
 
@@ -142,24 +165,33 @@ export default function InboxPage() {
     if (submitting) return;
     if (!form.title.trim()) return;
     setSubmitting(true);
+    setFormError("");
     try {
-      const payload = {
-        title: form.title.trim(),
-        description: form.description.trim() || null,
-        priority: form.priority,
-        category: form.category || null,
-        subtasks: [],
-      };
+      const title = form.title.trim();
+      const description = form.description.trim();
       if (editingTask) {
-        const updated = await updateInboxTask(editingTask.id, payload);
+        // PATCH считает null «не менять», поле очищает пустая строка.
+        const updated = await updateInboxTask(editingTask.id, {
+          title,
+          description,
+          priority: form.priority,
+          category: form.category || "",
+        });
         setTasks((prev) => prev.map((t) => (t.id === editingTask.id ? updated : t)));
       } else {
-        const created = await createInboxTask(payload);
+        const created = await createInboxTask({
+          title,
+          description: description || null,
+          priority: form.priority,
+          category: form.category || null,
+          subtasks: [],
+        });
         setTasks((prev) => [created, ...prev]);
       }
       closeForm();
     } catch (err) {
       console.error(err);
+      setFormError(actionErrorText(err, "Не удалось сохранить задачу. Попробуй ещё раз."));
     } finally {
       setSubmitting(false);
     }
@@ -171,37 +203,45 @@ export default function InboxPage() {
       await deleteInboxTask(taskId);
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
     } catch (err) {
-      setDeleteError(err.message || "Не удалось удалить задачу. Попробуйте ещё раз.");
+      setDeleteError(actionErrorText(err, "Не удалось удалить задачу. Попробуйте ещё раз."));
     }
   }
 
-  async function handleAssignDay() {
-    if (!assignDay || !assignDayDate) return;
-    try {
-      await assignInboxToDay(assignDay.id, assignDayDate);
-      const stampedAt = new Date().toISOString();
-      setTasks((prev) =>
-        prev.map((t) => (t.id === assignDay.id ? { ...t, assigned_at: stampedAt } : t))
-      );
-    } catch (err) {
-      console.error(err);
-    }
+  function closeAssign() {
+    if (assigning) return;
     setAssignDay(null);
+    setAssignWeek(null);
+    setAssignError("");
   }
 
-  async function handleAssignWeek() {
-    if (!assignWeek || !assignWeekDate) return;
-    const monday = getMonday(assignWeekDate);
+  async function assignTask(task, request) {
+    if (assigning) return;
+    setAssigning(true);
+    setAssignError("");
     try {
-      await assignInboxToWeek(assignWeek.id, monday);
+      await request();
       const stampedAt = new Date().toISOString();
       setTasks((prev) =>
-        prev.map((t) => (t.id === assignWeek.id ? { ...t, assigned_at: stampedAt } : t))
+        prev.map((t) => (t.id === task.id ? { ...t, assigned_at: stampedAt } : t))
       );
+      setAssignDay(null);
+      setAssignWeek(null);
     } catch (err) {
       console.error(err);
+      setAssignError(actionErrorText(err, "Не удалось назначить задачу. Попробуй ещё раз."));
+    } finally {
+      setAssigning(false);
     }
-    setAssignWeek(null);
+  }
+
+  function handleAssignDay() {
+    if (!assignDay || !assignDayDate) return;
+    assignTask(assignDay, () => assignInboxToDay(assignDay.id, assignDayDate));
+  }
+
+  function handleAssignWeek() {
+    if (!assignWeek || !assignWeekDate) return;
+    assignTask(assignWeek, () => assignInboxToWeek(assignWeek.id, getMonday(assignWeekDate)));
   }
 
   const weekLabel = assignWeekDate ? formatWeekLabel(getMonday(assignWeekDate)) : "";
@@ -230,9 +270,15 @@ export default function InboxPage() {
                 <label>Категория<CategorySelect label="Фильтр по категории" value={categoryFilter} categories={categories} includeAll onChange={setCategoryFilter} /></label>
               </div>
               <div className="page-tasks-wrapper inbox-tasks-wrapper">
+                {loadError && !loading && (
+                  <div className="form-error-banner" role="alert">
+                    Не удалось загрузить входящие{" "}
+                    <button type="button" className="secondary-btn" onClick={retryLoad}>Повторить</button>
+                  </div>
+                )}
                 {loading ? (
                   <div className="inbox-empty">Загрузка…</div>
-                ) : tasks.length === 0 ? (
+                ) : loadError && tasks.length === 0 ? null : tasks.length === 0 ? (
                   <div className="inbox-empty">
                     <div className="inbox-empty-title">Входящие пусты</div>
                     <div className="inbox-empty-hint">
@@ -447,6 +493,8 @@ export default function InboxPage() {
                 />
               </label>
 
+              {formError && <p className="form-error-banner" role="alert">{formError}</p>}
+
               <div className="modal-buttons">
                 <button type="submit" className="week-add-btn" disabled={submitting}>
                   {editingTask ? "Сохранить" : "Добавить"}
@@ -462,7 +510,7 @@ export default function InboxPage() {
 
       {/* Assign to Day modal */}
       {assignDay && (
-        <div className="task-modal-backdrop" onClick={() => setAssignDay(null)}>
+        <div className="task-modal-backdrop" onClick={closeAssign}>
           <div className="task-modal" onClick={(e) => e.stopPropagation()}>
             <h3>Назначить на день</h3>
             <p className="inbox-modal-task-name">«{assignDay.title}»</p>
@@ -478,11 +526,13 @@ export default function InboxPage() {
               </label>
             </div>
 
+            {assignError && <p className="form-error-banner" role="alert">{assignError}</p>}
+
             <div className="modal-buttons">
-              <button className="week-add-btn" onClick={handleAssignDay}>
+              <button className="week-add-btn" onClick={handleAssignDay} disabled={assigning}>
                 Назначить
               </button>
-              <button className="modal-cancel-btn" onClick={() => setAssignDay(null)}>
+              <button className="modal-cancel-btn" onClick={closeAssign} disabled={assigning}>
                 Отмена
               </button>
             </div>
@@ -492,7 +542,7 @@ export default function InboxPage() {
 
       {/* Assign to Week modal */}
       {assignWeek && (
-        <div className="task-modal-backdrop" onClick={() => setAssignWeek(null)}>
+        <div className="task-modal-backdrop" onClick={closeAssign}>
           <div className="task-modal" onClick={(e) => e.stopPropagation()}>
             <h3>Назначить на неделю</h3>
             <p className="inbox-modal-task-name">«{assignWeek.title}»</p>
@@ -511,11 +561,13 @@ export default function InboxPage() {
               )}
             </div>
 
+            {assignError && <p className="form-error-banner" role="alert">{assignError}</p>}
+
             <div className="modal-buttons">
-              <button className="week-add-btn" onClick={handleAssignWeek}>
+              <button className="week-add-btn" onClick={handleAssignWeek} disabled={assigning}>
                 Назначить
               </button>
-              <button className="modal-cancel-btn" onClick={() => setAssignWeek(null)}>
+              <button className="modal-cancel-btn" onClick={closeAssign} disabled={assigning}>
                 Отмена
               </button>
             </div>

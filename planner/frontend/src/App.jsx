@@ -20,7 +20,12 @@ import RegisterPage from "./pages/auth/RegisterPage";
 import AboutPage from "./pages/about/AboutPage";
 import FeedbackInboxPage from "./pages/feedback/FeedbackInboxPage";
 import NotificationSendPage from "./pages/notifications/NotificationSendPage";
-import { fetchMe, getToken, removeToken } from "./api/auth";
+import {
+  fetchMe,
+  getToken,
+  removeToken,
+  revokeCurrentSession,
+} from "./api/auth";
 import "./index.css";
 import VerifyEmailPage from "./pages/auth/VerifyEmailPage";
 import GoalsPage from "./pages/goals/GoalsPage";
@@ -85,6 +90,25 @@ const Home = ({ user, onLogout }) => {
     formatLocalDate(new Date())
   );
   const [menuOpen, setMenuOpen] = React.useState(false);
+  const menuTriggerRef = React.useRef(null);
+  const menuCloseRef = React.useRef(null);
+
+  function closeMenu() {
+    setMenuOpen(false);
+    menuTriggerRef.current?.focus();
+  }
+
+  React.useEffect(() => {
+    if (!menuOpen) return;
+    menuCloseRef.current?.focus();
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") closeMenu();
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [menuOpen]);
 
   const selectedDate = React.useMemo(
     () => parseLocalDate(selectedDay),
@@ -107,11 +131,15 @@ const Home = ({ user, onLogout }) => {
       {menuOpen && (
         <div
           className="side-menu-backdrop"
-          onClick={() => setMenuOpen(false)}
+          onClick={closeMenu}
         />
       )}
 
-      <aside className={`side-menu ${menuOpen ? "open" : ""}`}>
+      <aside
+        id="side-menu"
+        className={`side-menu ${menuOpen ? "open" : ""}`}
+        inert={!menuOpen}
+      >
         <div className="side-menu-header">
           {/* Шапка целиком ведёт в аккаунт — тап по аватарке/имени привычнее,
               чем отдельный пункт меню. */}
@@ -133,9 +161,10 @@ const Home = ({ user, onLogout }) => {
           {/* Стрелка вместо крестика: крестик рядом с профилем читался как
               «выйти из аккаунта». */}
           <button
+            ref={menuCloseRef}
             type="button"
             className="side-menu-close"
-            onClick={() => setMenuOpen(false)}
+            onClick={closeMenu}
             aria-label="Закрыть меню"
           >
             <ArrowIcon direction="left" size={20} />
@@ -191,10 +220,13 @@ const Home = ({ user, onLogout }) => {
         <header className="app-header">
           <div className="app-header-left">
             <button
+              ref={menuTriggerRef}
               type="button"
               className="menu-trigger-btn"
               onClick={() => setMenuOpen(true)}
               aria-label="Открыть меню"
+              aria-expanded={menuOpen}
+              aria-controls="side-menu"
             >
               <div className="icon-circle">
                 <svg width="24" height="18" viewBox="0 0 24 18" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -300,8 +332,10 @@ function OAuthProtectedRoute({ isAuthenticated, children }) {
 
 const App = () => {
   const [authChecked, setAuthChecked] = React.useState(false);
+  const [authFailed, setAuthFailed] = React.useState(false);
   const [isAuthenticated, setIsAuthenticated] = React.useState(false);
   const [user, setUser] = React.useState(null);
+  const loggingOutRef = React.useRef(false);
 
   React.useEffect(() => {
     if (import.meta.env.DEV) {
@@ -312,10 +346,7 @@ const App = () => {
     }
   }, []);
 
-  React.useEffect(() => {
-    // Apply whatever was last seen so the first paint isn't a flash of the wrong theme.
-    applyTheme(localStorage.getItem("theme") || "light");
-
+  const checkAuth = React.useCallback(() => {
     const token = getToken();
 
     if (!token) {
@@ -325,32 +356,74 @@ const App = () => {
       return;
     }
 
+    setAuthFailed(false);
     fetchMe(token)
       .then((userData) => {
         setIsAuthenticated(true);
         setUser(userData);
+        setAuthChecked(true);
       })
-      .catch(() => {
+      .catch((error) => {
+        // Only a 401 means the session is over. An outage must not log the user out.
+        if (error.status !== 401) {
+          setAuthFailed(true);
+          return;
+        }
         removeToken();
+        applyTheme("light");
         setIsAuthenticated(false);
         setUser(null);
-      })
-      .finally(() => {
         setAuthChecked(true);
       });
   }, []);
 
+  React.useLayoutEffect(() => {
+    // Apply whatever was last seen so the first paint isn't a flash of the wrong theme.
+    // Public pages are always light.
+    applyTheme(getToken() ? localStorage.getItem("theme") : "light");
+  }, []);
+
   React.useEffect(() => {
-    const theme = user?.theme || "light";
+    checkAuth();
+  }, [checkAuth]);
+
+  React.useEffect(() => {
+    if (!user) return;
+    const theme = user.theme || "light";
     localStorage.setItem("theme", theme);
     applyTheme(theme);
-  }, [user?.theme]);
+  }, [user]);
 
-  function handleLogout() {
+  async function handleLogout() {
+    if (loggingOutRef.current) return;
+    loggingOutRef.current = true;
+
+    // Awaited before the redirect: a navigation would abort the requests.
+    await revokeCurrentSession();
     removeToken();
+    localStorage.setItem("theme", "light");
+    applyTheme("light");
     setIsAuthenticated(false);
     setUser(null);
     window.location.href = "/";
+  }
+
+  if (authFailed) {
+    return (
+      <div className="auth-page">
+        <div className="auth-card">
+          <h2>Загрузка...</h2>
+          <div className="auth-form">
+            <div className="auth-error" role="alert">
+              Не удалось связаться с сервером
+            </div>
+            <button type="button" className="primary-btn" onClick={checkAuth}>
+              Повторить
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!authChecked) {

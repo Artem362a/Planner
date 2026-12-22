@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { errorText } from "../errorText";
 
 /**
  * Окошко над днём в календаре недели: «сколько сделал в этот день» для
@@ -22,8 +23,18 @@ export default function WeekVolumePopover({
   const [error, setError] = useState("");
   const boxRef = useRef(null);
   const inputRef = useRef(null);
+  const openerRef = useRef(null);
+
+  // Клик мимо окошка закрывает его через onClose: фокус остаётся у того, что нажали.
+  const closeAndRestoreFocus = useCallback(() => {
+    if (!boxRef.current) return; // уже закрыто, пока шло сохранение
+    if (openerRef.current?.isConnected) openerRef.current.focus({ preventScroll: true });
+    onClose();
+  }, [onClose]);
 
   useEffect(() => {
+    // В StrictMode эффект выполняется дважды, во второй раз в фокусе уже наше поле.
+    openerRef.current ??= document.activeElement;
     inputRef.current?.focus();
     inputRef.current?.select();
   }, []);
@@ -33,7 +44,7 @@ export default function WeekVolumePopover({
       if (boxRef.current && !boxRef.current.contains(event.target)) onClose();
     }
     function onKey(event) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") closeAndRestoreFocus();
     }
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKey);
@@ -45,7 +56,7 @@ export default function WeekVolumePopover({
       window.removeEventListener("resize", onClose);
       window.removeEventListener("scroll", onClose, true);
     };
-  }, [onClose]);
+  }, [onClose, closeAndRestoreFocus]);
 
   async function save() {
     const amount = value.trim() === "" ? 0 : Number(value);
@@ -57,9 +68,9 @@ export default function WeekVolumePopover({
       setSaving(true);
       setError("");
       await onSave(amount);
-      onClose();
+      closeAndRestoreFocus();
     } catch (err) {
-      setError(err?.message || "Не сохранилось");
+      setError(errorText(err, "Не сохранилось"));
     } finally {
       setSaving(false);
     }
@@ -105,7 +116,7 @@ export default function WeekVolumePopover({
         disabled={saving}
         onClick={() => {
           onToggleDone();
-          onClose();
+          closeAndRestoreFocus();
         }}
       >
         {isDone ? "Снять выполнение" : "Выполнено целиком"}

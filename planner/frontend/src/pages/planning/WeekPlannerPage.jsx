@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import TemplatePreview from "../../components/planning/TemplatePreview";
 import TemplateColorPicker from "../../components/planning/TemplateColorPicker";
@@ -7,6 +7,7 @@ import CategorySelect from "../../components/forms/CategorySelect";
 import CategoryManagerModal from "../../components/categories/CategoryManagerModal";
 import { CategoryIcon, PlusIcon, ChevronIcon } from "../../components/icons";
 import { VOLUME_UNIT_SUGGESTIONS } from "../../utils/volume";
+import { actionErrorText } from "../../utils/actionError";
 import WeekScheduleModal from "../../components/schedule/WeekScheduleModal";
 import { fetchScheduleSubscription } from "../../api/schedule";
 import {
@@ -147,10 +148,13 @@ function WeekPlannerPage() {
     : new Date();
 
   const [dragTaskId, setDragTaskId] = useState(null);
+  const orderBeforeDragRef = useRef(new Map());
   const [weekStart, setWeekStart] = useState(() => getMonday(initialDate));
   const [tasks, setTasks] = useState([]);
   const todayString = formatLocalDate(new Date());
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [tasksError, setTasksError] = useState(false);
+  const [goalRowsError, setGoalRowsError] = useState(false);
 
   const [categories, setCategories] = useState({});
   const [isCategoryManagerOpen, setIsCategoryManagerOpen] = useState(false);
@@ -159,6 +163,14 @@ function WeekPlannerPage() {
   const [editingTask, setEditingTask] = useState(null);
   // Защита от двойного сабмита при медленной сети (дубликаты задач).
   const [isSaving, setIsSaving] = useState(false);
+  // Почему не удалось последнее действие. Показываем в открытом окне, а без
+  // окна — над календарём.
+  const [actionError, setActionError] = useState("");
+
+  function reportFailure(error, fallback) {
+    console.error(error);
+    setActionError(actionErrorText(error, fallback));
+  }
 
   const [form, setForm] = useState({
     name: "",
@@ -167,6 +179,7 @@ function WeekPlannerPage() {
     startOffset: 0,
     endOffset: 0,
     rangeAnchor: null,
+    rangeTouched: false,
     taskType: "normal",
     repeatDays: [],
     volumeValue: "",
@@ -200,6 +213,17 @@ function WeekPlannerPage() {
   // Синтетические id для локальных задач шаблона (отрицательные).
   const weekTplTaskIdRef = useRef(-1);
 
+  // Что сейчас на экране: неделя или шаблон. Ответ запроса, начатого в другом
+  // виде, применять нельзя — он подменил бы чужие задачи.
+  const viewKey = editingTpl ? `template:${editingTpl.id}` : formatLocalDate(weekStart);
+  const viewKeyRef = useRef(viewKey);
+  const tasksRequestRef = useRef(0);
+  const goalRowsRequestRef = useRef(0);
+
+  useLayoutEffect(() => {
+    viewKeyRef.current = viewKey;
+  }, [viewKey]);
+
   async function loadCategories() {
     try {
       const items = await fetchCategories();
@@ -215,7 +239,6 @@ function WeekPlannerPage() {
       }));
     } catch (e) {
       console.error(e);
-      setCategories({});
     }
   }
 
@@ -224,31 +247,57 @@ function WeekPlannerPage() {
   }
 
   async function loadTasks(currentWeekStart) {
+    const week = formatLocalDate(currentWeekStart);
+    if (viewKeyRef.current !== week) return;
+    const request = ++tasksRequestRef.current;
+    const isStale = () => viewKeyRef.current !== week || tasksRequestRef.current !== request;
+
     setLoading(true);
     try {
-      const data = await fetchWeekTasks(formatLocalDate(currentWeekStart));
+      const data = await fetchWeekTasks(week);
+      if (isStale()) return;
       setTasks(Array.isArray(data) ? data : []);
+      setTasksError(false);
     } catch (e) {
       console.error(e);
-      setTasks([]);
+      if (!isStale()) setTasksError(true);
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   }
 
   async function loadGoalRows(currentWeekStart) {
+    const week = formatLocalDate(currentWeekStart);
+    if (viewKeyRef.current !== week) return;
+    const request = ++goalRowsRequestRef.current;
+    const isStale = () => viewKeyRef.current !== week || goalRowsRequestRef.current !== request;
+
     try {
-      const data = await fetchGoalsWeekGrid(formatLocalDate(currentWeekStart));
+      const data = await fetchGoalsWeekGrid(week);
+      if (isStale()) return;
       setGoalRows(Array.isArray(data) ? data : []);
+      setGoalRowsError(false);
     } catch (e) {
       console.error(e);
-      setGoalRows([]);
+      if (!isStale()) setGoalRowsError(true);
     }
+  }
+
+  // Перед показом другой недели: задачи прежней не должны остаться под новым
+  // заголовком, если загрузка затянется или не удастся.
+  function clearWeek() {
+    setTasks([]);
+    setGoalRows([]);
+    setTasksError(false);
+    setGoalRowsError(false);
+    setActionError("");
+    setLoading(true);
   }
 
   // Отметить/снять отметку цели в конкретный день недели. Тип маркера решает,
   // какую ручку дёргать; после — перечитываем строки целей.
   async function toggleGoalMarker(row, marker) {
+    setActionError("");
     try {
       if (marker.kind === "stage") {
         await toggleGoalWeekItem({
@@ -273,7 +322,7 @@ function WeekPlannerPage() {
       }
       await loadGoalRows(weekStart);
     } catch (e) {
-      console.error(e);
+      reportFailure(e, "Не удалось отметить цель");
     }
   }
 
@@ -281,10 +330,22 @@ function WeekPlannerPage() {
     try {
       const data = await fetchWeekTemplates();
       setTemplates(Array.isArray(data) ? data : []);
+      return true;
     } catch (e) {
       console.error(e);
-      setTemplates([]);
+      return false;
     }
+  }
+
+  async function openApplyTemplateModal() {
+    const loaded = await loadWeekTemplates();
+    setActionError(loaded ? "" : "Не удалось загрузить шаблоны");
+    setIsApplyTemplateOpen(true);
+  }
+
+  function closeApplyTemplateModal() {
+    setIsApplyTemplateOpen(false);
+    setActionError("");
   }
 
   useEffect(() => {
@@ -345,12 +406,14 @@ function WeekPlannerPage() {
   function goPrevWeek() {
     const d = new Date(weekStart);
     d.setDate(d.getDate() - 7);
+    clearWeek();
     setWeekStart(d);
   }
 
   function goNextWeek() {
     const d = new Date(weekStart);
     d.setDate(d.getDate() + 7);
+    clearWeek();
     setWeekStart(d);
   }
 
@@ -449,35 +512,42 @@ function WeekPlannerPage() {
   function openSaveTemplateModal() {
     setTemplateName("");
     setTemplateColor(TEMPLATE_COLORS[0]);
+    setActionError("");
     setIsSaveTemplateOpen(true);
   }
 
   function closeSaveTemplateModal() {
     setIsSaveTemplateOpen(false);
+    setActionError("");
   }
 
   async function saveWeekTemplateHandler() {
-    if (!templateName.trim()) return;
+    if (isSaving || !templateName.trim()) return;
 
+    setActionError("");
     try {
+      setIsSaving(true);
       await createWeekTemplate(buildWeeklyTemplatePayload());
       setIsSaveTemplateOpen(false);
       setTemplateName("");
       await loadWeekTemplates();
     } catch (e) {
-      console.error(e);
+      reportFailure(e, "Не удалось сохранить шаблон");
+    } finally {
+      setIsSaving(false);
     }
   }
 
   async function applyWeekTemplateHandler(templateId) {
     if (isSaving) return;
+    setActionError("");
     try {
       setIsSaving(true);
       await applyWeekTemplate(templateId, formatLocalDate(weekStart));
       await loadTasks(weekStart);
       setIsApplyTemplateOpen(false);
     } catch (e) {
-      console.error(e);
+      reportFailure(e, "Не удалось применить шаблон");
     } finally {
       setIsSaving(false);
     }
@@ -517,15 +587,19 @@ function WeekPlannerPage() {
     setEditTplName(template.name);
     setEditTplColor(template.color || TEMPLATE_COLORS[0]);
     setTasks((template.tasks || []).map(mapTemplateTaskToWeek));
-    setIsApplyTemplateOpen(false);
+    setTasksError(false);
+    setGoalRowsError(false);
+    setLoading(false); // незавершённая загрузка недели уже не относится к экрану
+    closeApplyTemplateModal();
   }
 
   function exitTemplateEdit() {
+    clearWeek();
     setEditingTpl(null); // эффект перезагрузит реальную неделю
   }
 
   async function saveTemplateEdit() {
-    if (!editingTpl) return;
+    if (!editingTpl || isSaving) return;
     const cleaned = tasks.map((task) => {
       const start = parseLocalDate(task.start_date);
       const end = parseLocalDate(task.end_date);
@@ -551,7 +625,9 @@ function WeekPlannerPage() {
       };
     });
 
+    setActionError("");
     try {
+      setIsSaving(true);
       const updated = await updateWeekTemplate(editingTpl.id, {
         name: editTplName.trim() || editingTpl.name,
         color: editTplColor,
@@ -560,9 +636,11 @@ function WeekPlannerPage() {
       setTemplates((prev) =>
         prev.map((t) => (t.id === updated.id ? updated : t))
       );
-      exitTemplateEdit();
+      if (viewKeyRef.current === viewKey) exitTemplateEdit();
     } catch (e) {
-      console.error(e);
+      reportFailure(e, "Не удалось сохранить шаблон");
+    } finally {
+      setIsSaving(false);
     }
   }
 
@@ -595,15 +673,22 @@ function WeekPlannerPage() {
     const ok = window.confirm(`Удалить шаблон "${template.name}"?`);
     if (!ok) return;
 
+    setActionError("");
     try {
       await deleteWeekTemplate(template.id);
       setTemplates((prev) => prev.filter((t) => t.id !== template.id));
     } catch (e) {
-      console.error(e);
+      reportFailure(e, "Не удалось удалить шаблон");
     }
   }
 
+  function applySavedTask(taskId, saved) {
+    if (viewKeyRef.current !== viewKey) return;
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? mergeSavedWeekTask(t, saved) : t)));
+  }
+
   async function toggleWeekTaskStatus(task) {
+    setActionError("");
     // Recurring: чекбокс закрывает/открывает все дни этой недели разом.
     // Остановка повтора (status=1) — отдельная кнопка в окне редактирования.
     if (
@@ -619,9 +704,9 @@ function WeekPlannerPage() {
           weekDays[0].str,
           nextStatus
         );
-        setTasks((prev) => prev.map((t) => (t.id === task.id ? mergeSavedWeekTask(t, saved) : t)));
+        applySavedTask(task.id, saved);
       } catch (e) {
-        console.error(e);
+        reportFailure(e, "Не удалось отметить задачу");
       }
       return;
     }
@@ -631,9 +716,9 @@ function WeekPlannerPage() {
 
     try {
       const saved = await persistUpdate(task.id, updated);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? mergeSavedWeekTask(t, saved) : t)));
+      applySavedTask(task.id, saved);
     } catch (e) {
-      console.error(e);
+      reportFailure(e, "Не удалось отметить задачу");
     }
   }
 
@@ -646,6 +731,7 @@ function WeekPlannerPage() {
       startOffset: 0,
       endOffset: 0,
       rangeAnchor: null,
+      rangeTouched: false,
       taskType: "normal",
       repeatDays: [],
       volumeValue: "",
@@ -653,6 +739,7 @@ function WeekPlannerPage() {
       isVolume: false,
       subtasks: [],
     });
+    setActionError("");
     setNewSubtaskTitle("");
     setIsModalOpen(true);
   }
@@ -676,6 +763,7 @@ function WeekPlannerPage() {
       startOffset: Math.max(0, Math.min(6, startOffset)),
       endOffset: Math.max(0, Math.min(6, endOffset)),
       rangeAnchor: null,
+      rangeTouched: false,
       // Объём — флажок поверх типа: «volume» = обычная задача с объёмом,
       // повторяющаяся с объёмом остаётся recurring с volume_value.
       taskType: task.task_type === "volume" ? "normal" : task.task_type || "normal",
@@ -685,11 +773,13 @@ function WeekPlannerPage() {
       volumeUnit: task.volume_unit ?? "",
       subtasks: task.subtasks || [],
     });
+    setActionError("");
     setNewSubtaskTitle("");
     setIsModalOpen(true);
   }
 
   function closeModal() {
+    setActionError("");
     setIsModalOpen(false);
     setEditingTask(null);
   }
@@ -753,6 +843,7 @@ function WeekPlannerPage() {
           startOffset: dayIndex,
           endOffset: dayIndex,
           rangeAnchor: dayIndex,
+          rangeTouched: true,
         };
       }
 
@@ -761,6 +852,7 @@ function WeekPlannerPage() {
         startOffset: Math.min(prev.rangeAnchor, dayIndex),
         endOffset: Math.max(prev.rangeAnchor, dayIndex),
         rangeAnchor: null,
+        rangeTouched: true,
       };
     });
   }
@@ -786,10 +878,18 @@ function WeekPlannerPage() {
     const endDate = new Date(weekStart);
     endDate.setDate(endDate.getDate() + endOffset);
 
+    // Форма показывает только видимую неделю, а задача может быть длиннее.
+    // Пока диапазон и тип не меняли, оставляем её даты: иначе сервер удалит
+    // дни за пределами этой недели.
+    const keepsRange =
+      !!editingTask &&
+      !form.rangeTouched &&
+      (form.taskType === "recurring") === (editingTask.task_type === "recurring");
+
     const baseBody = {
       name: form.name.trim(),
-      start_date: formatLocalDate(startDate),
-      end_date: formatLocalDate(endDate),
+      start_date: keepsRange ? editingTask.start_date : formatLocalDate(startDate),
+      end_date: keepsRange ? editingTask.end_date : formatLocalDate(endDate),
       category: form.category || null,
       important: form.important,
       status: editingTask?.status ?? 0,
@@ -807,21 +907,18 @@ function WeekPlannerPage() {
       subtasks: form.isVolume ? [] : form.subtasks,
     };
 
+    setActionError("");
     try {
       setIsSaving(true);
       if (!editingTask) {
         const created = await persistCreate(baseBody);
-        setTasks((prev) => [...prev, created]);
+        if (viewKeyRef.current === viewKey) setTasks((prev) => [...prev, created]);
       } else {
         const updated = await persistUpdate(editingTask.id, {
           ...editingTask,
           ...baseBody,
         });
-        setTasks((prev) =>
-          prev.map((t) =>
-            t.id === editingTask.id ? mergeSavedWeekTask(t, updated) : t
-          )
-        );
+        applySavedTask(editingTask.id, updated);
         // Прогресс по дням (day_status / day_volume) считается для недели —
         // перечитываем её, чтобы календарь не показал устаревшую заливку.
         if (!isTemplateMode) loadTasks(weekStart);
@@ -829,18 +926,19 @@ function WeekPlannerPage() {
 
       closeModal();
     } catch (e) {
-      console.error(e);
+      reportFailure(e, "Не удалось сохранить задачу");
     } finally {
       setIsSaving(false);
     }
   }
 
   async function handleDelete(task) {
+    setActionError("");
     try {
       await persistDelete(task.id);
       setTasks((prev) => prev.filter((t) => t.id !== task.id));
     } catch (e) {
-      console.error(e);
+      reportFailure(e, "Не удалось удалить задачу");
     }
   }
 
@@ -1115,6 +1213,7 @@ function renderRecurringTaskBar(task, color, weekDays = [], onClick = undefined)
 }
 
 function handleDragStart(taskId) {
+  orderBeforeDragRef.current = new Map(tasks.map((task) => [task.id, task.order_index]));
   setDragTaskId(taskId);
 }
 
@@ -1147,13 +1246,23 @@ function handleDragOver(e, overTaskId) {
 
 async function handleDragEnd() {
   setDragTaskId(null);
+  const previousOrder = orderBeforeDragRef.current;
 
+  setActionError("");
   try {
     await persistReorder(sortedTasks.map((t) => t.id));
   } catch (e) {
-    console.error(e);
+    setTasks((prev) => prev.map((task) => (
+      previousOrder.has(task.id) ? { ...task, order_index: previousOrder.get(task.id) } : task
+    )));
+    reportFailure(e, "Не удалось сохранить порядок задач");
   }
 }
+
+  const errorNotice = actionError
+    ? <p className="form-error-banner" role="alert">{actionError}</p>
+    : null;
+  const isDialogOpen = isModalOpen || isSaveTemplateOpen || isApplyTemplateOpen;
 
   return (
     <div className="app-wrapper week-planner-page">
@@ -1197,6 +1306,7 @@ async function handleDragEnd() {
                         type="button"
                         className="primary-btn"
                         onClick={saveTemplateEdit}
+                        disabled={isSaving}
                       >
                         Сохранить шаблон
                       </button>
@@ -1259,10 +1369,7 @@ async function handleDragEnd() {
                     type="button"
                     className="secondary-btn"
                     disabled={isTemplateMode}
-                    onClick={async () => {
-                      await loadWeekTemplates();
-                      setIsApplyTemplateOpen(true);
-                    }}
+                    onClick={openApplyTemplateModal}
                   >
                     Применить шаблон
                   </button>
@@ -1288,6 +1395,25 @@ async function handleDragEnd() {
                   </div>
                 </div>
 
+                {!isDialogOpen && errorNotice}
+
+                {(tasksError || goalRowsError) && (
+                  <div className="form-error-banner" role="alert">
+                    {tasksError ? "Не удалось загрузить задачи недели" : "Не удалось загрузить цели недели"}{" "}
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      disabled={loading}
+                      onClick={() => {
+                        loadTasks(weekStart);
+                        loadGoalRows(weekStart);
+                      }}
+                    >
+                      Повторить
+                    </button>
+                  </div>
+                )}
+
                 <div className="week-grid-excel">
                   <div className="week-grid-header">
                     <div className="week-grid-cell week-grid-cell--corner">
@@ -1309,7 +1435,7 @@ async function handleDragEnd() {
                   </div>
 
                   <div className="week-grid-body">
-                    {sortedTasks.length === 0 && !loading && (
+                    {sortedTasks.length === 0 && !loading && !tasksError && (
                       <div className="week-grid-empty">
                         Пока нет задач на эту неделю — добавь первую кнопкой «+»
                       </div>
@@ -1853,6 +1979,8 @@ async function handleDragEnd() {
                     </div>
                     )}
 
+                    {errorNotice}
+
                     <div className="modal-buttons">
                       <button
                         type="submit"
@@ -1912,11 +2040,14 @@ async function handleDragEnd() {
                     </div>
                   </div>
 
+                  {errorNotice}
+
                   <div className="modal-buttons">
                     <button
                       type="button"
                       className="week-add-btn"
                       onClick={saveWeekTemplateHandler}
+                      disabled={isSaving}
                     >
                       Сохранить
                     </button>
@@ -1936,12 +2067,12 @@ async function handleDragEnd() {
             {isApplyTemplateOpen && (
               <div
                 className="modal-overlay"
-                onClick={() => {
-                  setIsApplyTemplateOpen(false);
-                }}
+                onClick={closeApplyTemplateModal}
               >
                 <div className="modal apply-template-modal" onClick={(e) => e.stopPropagation()}>
-                  <div className="ui-modal-heading"><h3>Шаблоны недели</h3><button type="button" className="secondary-btn" onClick={() => setIsApplyTemplateOpen(false)}>Закрыть</button></div>
+                  <div className="ui-modal-heading"><h3>Шаблоны недели</h3><button type="button" className="secondary-btn" onClick={closeApplyTemplateModal}>Закрыть</button></div>
+
+                  {errorNotice}
 
                   <ul className="templates-list">
                     {templates.map((tpl) => (
@@ -1985,7 +2116,7 @@ async function handleDragEnd() {
                     ))}
                   </ul>
 
-                  {templates.length === 0 && (
+                  {templates.length === 0 && !actionError && (
                     <div className="day-task-empty">
                       Сохрани шаблон недели и используй его для похожих планов
                     </div>

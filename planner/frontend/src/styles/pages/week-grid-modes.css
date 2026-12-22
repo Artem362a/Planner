@@ -34,7 +34,12 @@
 }
 
 .week-grid-row-wrap .week-grid-cell--task-name {
-  gap: 8px;
+  gap: 9px;
+}
+
+/* Отступ уже даёт gap: иначе названия задач начинаются правее целей. */
+.week-grid-row-wrap .week-task-category-icon {
+  margin-right: 0;
 }
 
 .week-grid-row-wrap.is-edit .week-grid-cell--task-name {
@@ -248,4 +253,11 @@
 
 .week-grid-row-wrap.is-edit .week-row-drag {
   font-size: 12px;
+}
+
+/* В колонке 126px рядом с ручкой и кнопками иконка не оставляет места словам. */
+@media (max-width: 480px) {
+  .week-grid-row-wrap.is-edit .week-task-category-icon {
+    display: none;
+  }
 }

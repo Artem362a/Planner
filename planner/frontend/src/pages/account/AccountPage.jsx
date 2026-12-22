@@ -227,18 +227,37 @@ function AccountPage({ user, onUserUpdate }) {
     [avatar]
   );
 
+  // Every save replaces the whole user object, so each form follows only its own
+  // fields: otherwise saving one section would drop unsaved input in the others.
   useEffect(() => {
     setUsername(user?.username || "");
+  }, [user?.username]);
+
+  useEffect(() => {
     setAvatar(user?.avatar || PRESET_AVATARS[0].value);
+  }, [user?.avatar]);
+
+  useEffect(() => {
     setTheme(user?.theme || "light");
+  }, [user?.theme]);
+
+  useEffect(() => {
     setDayStart(user?.default_day_start_time || "06:00");
+  }, [user?.default_day_start_time]);
+
+  useEffect(() => {
     setRemSettings({
       task_reminder_lead_min: user?.task_reminder_lead_min ?? 10,
       reminder_repeat_min: user?.reminder_repeat_min ?? 30,
       reminder_repeat_max: user?.reminder_repeat_max ?? 3,
       goal_deadline_days: user?.goal_deadline_days ?? 3,
     });
-  }, [user]);
+  }, [
+    user?.task_reminder_lead_min,
+    user?.reminder_repeat_min,
+    user?.reminder_repeat_max,
+    user?.goal_deadline_days,
+  ]);
 
   useEffect(() => {
     fetchCategories()
@@ -332,6 +351,9 @@ function AccountPage({ user, onUserUpdate }) {
 
     try {
       const updated = await updateProfile({ username, avatar });
+      // The server trims the name, so the saved value may equal the previous one.
+      setUsername(updated.username || "");
+      setAvatar(updated.avatar || PRESET_AVATARS[0].value);
       onUserUpdate?.(updated);
       setProfileStatus("Профиль обновлён");
     } catch (error) {
@@ -417,6 +439,7 @@ function AccountPage({ user, onUserUpdate }) {
     setDayStartSaving(true);
     try {
       const updated = await updateDayStart(dayStart);
+      setDayStart(updated.default_day_start_time || "06:00");
       onUserUpdate?.(updated);
       setDayStartStatus("Время начала дня сохранено");
     } catch (err) {
@@ -442,6 +465,12 @@ function AccountPage({ user, onUserUpdate }) {
         goal_deadline_days: Number(remSettings.goal_deadline_days) || 0,
       };
       const updated = await updateReminderSettings(payload);
+      setRemSettings({
+        task_reminder_lead_min: updated.task_reminder_lead_min ?? 10,
+        reminder_repeat_min: updated.reminder_repeat_min ?? 30,
+        reminder_repeat_max: updated.reminder_repeat_max ?? 3,
+        goal_deadline_days: updated.goal_deadline_days ?? 3,
+      });
       onUserUpdate?.(updated);
       setRemSettingsStatus("Настройки напоминаний сохранены");
     } catch (err) {

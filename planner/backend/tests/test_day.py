@@ -541,6 +541,49 @@ class TestRescheduleWeekInstance:
         assert self._move(client, auth_headers, ids[0], 1).status_code == 404
         assert self._instances(db, week_id) == [(1, ids[1]), (2, ids[2])]
 
+    @pytest.mark.parametrize("carry_over", [False, True])
+    def test_completed_target_does_not_swallow_the_moved_day(
+        self, client, db, auth_headers, carry_over
+    ):
+        from db import DayTask
+
+        week_id = self._create(client, auth_headers, -1, 0, task_type="recurring")
+        ids = dict(self._instances(db, week_id))
+        r = client.patch(
+            f"/day/{self._day(0)}/tasks/{ids[0]}",
+            headers=auth_headers,
+            json={"title": "w", "status": 1},
+        )
+        assert r.status_code == 200, r.text
+
+        if carry_over:
+            r = client.post(f"/day/{self._day(-1)}/carry-over", headers=auth_headers)
+            assert (r.json()["moved"], r.json()["skipped"]) == (1, 0)
+        else:
+            r = self._move(client, auth_headers, ids[-1], 0)
+            assert r.status_code == 200, r.text
+            assert r.json()["status"] == 0
+
+        rows = self._instances(db, week_id)
+        assert [day for day, _ in rows] == [0, 0]
+        assert {task_id: db.get(DayTask, task_id).status for _, task_id in rows} == {
+            ids[0]: 1,
+            rows[1][1]: 0,
+        }
+
+    def test_pending_target_is_reused_next_to_a_completed_one(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, -2, 0, task_type="recurring")
+        ids = dict(self._instances(db, week_id))
+        client.patch(
+            f"/day/{self._day(0)}/tasks/{ids[0]}",
+            headers=auth_headers,
+            json={"title": "w", "status": 1},
+        )
+        first = self._move(client, auth_headers, ids[-2], 0).json()
+        second = self._move(client, auth_headers, ids[-1], 0).json()
+        assert second["id"] == first["id"]
+        assert self._instances(db, week_id) == [(0, ids[0]), (0, first["id"])]
+
     def test_ignored_target_becomes_visible_again(self, client, db, auth_headers):
         from db import DayTask
 

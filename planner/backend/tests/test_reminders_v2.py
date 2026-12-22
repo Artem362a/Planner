@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from db import DayTask, Reminder
-from reminder_rules import add_interval, next_occurrence
+from reminder_rules import add_interval, latest_occurrence, next_occurrence
 
 
 class TestReminderRules:
@@ -26,6 +26,17 @@ class TestReminderRules:
         now = datetime(2026, 7, 14, 12, 0)
         assert next_occurrence(base, 1, "day", now) == datetime(2026, 7, 15, 9, 0)
         assert next_occurrence(base, 1, "week", now) == datetime(2026, 7, 15, 9, 0)
+
+    def test_month_end_survives_a_missed_short_month(self):
+        """Шаги считаются от исходной даты, а не от зажатого 28 февраля."""
+        base = datetime(2026, 1, 31, 9, 0)
+        assert next_occurrence(base, 1, "month", datetime(2026, 3, 1, 9, 0)) == datetime(2026, 3, 31, 9, 0)
+        assert latest_occurrence(base, 1, "month", datetime(2026, 4, 1, 9, 0)) == datetime(2026, 3, 31, 9, 0)
+
+    def test_next_occurrence_is_strictly_in_the_future(self):
+        base = datetime(2026, 7, 1, 9, 0)
+        assert next_occurrence(base, 1, "day", base) == datetime(2026, 7, 2, 9, 0)
+        assert next_occurrence(base, 1, "day", datetime(2026, 7, 2, 9, 0)) == datetime(2026, 7, 3, 9, 0)
 
 
 class TestRecurringReminders:

@@ -3,11 +3,12 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from db import DayTask, ScheduleEvent, ScheduleSubscription, User
 from dependencies import get_current_user, get_db
+from rate_limit import limiter
 from schedule_sync import (
     ALLOWED_SUBGROUPS,
     SAMARA_TZ,
@@ -30,6 +31,16 @@ from schemas import (
 
 
 router = APIRouter(prefix="/schedule", tags=["schedule"])
+
+
+def _checked_feed_url(raw_url: str) -> str:
+    try:
+        return validate_feed_url(raw_url)
+    except ScheduleSyncError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except ValueError as exc:
+        # urlparse rejects malformed links such as "https://[x" on its own.
+        raise HTTPException(400, "Ссылка на расписание имеет недопустимый формат") from exc
 
 
 def _subscription_out(row: ScheduleSubscription | None) -> ScheduleSubscriptionOut:
@@ -59,8 +70,10 @@ def get_schedule_subscription(
 
 
 @router.post("/subscription", response_model=ScheduleSyncResultOut)
+@limiter.limit("6/minute")
 def save_schedule_subscription(
     body: ScheduleSubscriptionIn,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -76,7 +89,7 @@ def save_schedule_subscription(
             raise HTTPException(400, "Вставьте ссылку на расписание")
         row = ScheduleSubscription(
             user_id=current_user.id,
-            feed_url=validate_feed_url(body.feed_url),
+            feed_url=_checked_feed_url(body.feed_url),
             subgroup=subgroup,
         )
         db.add(row)
@@ -85,7 +98,7 @@ def save_schedule_subscription(
     else:
         changed = False
         if body.feed_url and body.feed_url.strip():
-            new_url = validate_feed_url(body.feed_url)
+            new_url = _checked_feed_url(body.feed_url)
             if new_url != row.feed_url:
                 row.feed_url = new_url
                 changed = True
@@ -107,7 +120,9 @@ def save_schedule_subscription(
 
 
 @router.post("/sync", response_model=ScheduleSyncResultOut)
+@limiter.limit("6/minute")
 def sync_schedule_now(
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
