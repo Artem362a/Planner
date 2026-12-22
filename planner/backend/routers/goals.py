@@ -5,7 +5,7 @@ from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from db import (
     Goal,
@@ -43,6 +43,7 @@ def list_goals_for_week(
 
     rows = (
         db.query(Goal)
+        .options(selectinload(Goal.stages))
         .filter(
             Goal.user_id == current_user_row.id,
             Goal.status != "archived",
@@ -165,6 +166,7 @@ def list_goals_week_grid(
     # (как выполненные задачи), а не исчезают. Прячем только архивные.
     rows = (
         db.query(Goal)
+        .options(selectinload(Goal.stages))
         .filter(
             Goal.user_id == current_user_row.id,
             Goal.status != "archived",
@@ -432,6 +434,7 @@ def list_goals(
 
     rows = (
         db.query(Goal)
+        .options(selectinload(Goal.stages))
         .filter(Goal.user_id == current_user_row.id)
         .order_by(Goal.order_index.asc(), Goal.id.asc())
         .all()
@@ -576,6 +579,7 @@ def list_goals_for_day(
 
     rows = (
         db.query(Goal)
+        .options(selectinload(Goal.stages))
         .filter(
             Goal.user_id == current_user_row.id,
             Goal.status != "archived",
