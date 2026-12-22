@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 
 MONDAY = date(2025, 6, 2)
 TUESDAY = date(2025, 6, 3)
@@ -163,6 +165,25 @@ class TestAllSubtasksDoneAutoCompletes:
 
         row = db.query(DayTask).filter(DayTask.id == wed_id).first()
         assert row.status == 0
+
+
+class TestReopenWithAllSubtasksDone:
+    @pytest.mark.parametrize("task_type", ["normal", "recurring"])
+    def test_untick_reopens_the_task(self, client, auth_headers, task_type):
+        _create_week_task(
+            client, auth_headers, task_type=task_type, end_date=MONDAY.isoformat(),
+            subtasks=[{"id": 1, "title": "a"}, {"id": 2, "title": "b"}],
+        )
+        task = client.get(f"/day/{MONDAY}", headers=auth_headers).json()[0]
+        url = f"/day/{MONDAY}/tasks/{task['id']}"
+
+        ticked = [{**s, "done": True} for s in task["subtasks"]]
+        done = client.patch(url, headers=auth_headers, json={**task, "subtasks": ticked}).json()
+        assert done["status"] == 1
+
+        reopened = client.patch(url, headers=auth_headers, json={**done, "status": 0}).json()
+        assert reopened["status"] == 0
+        assert all(s["done"] for s in reopened["subtasks"])
 
 
 class TestSubtasksSyncToWeek:
