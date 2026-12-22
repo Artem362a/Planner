@@ -797,3 +797,68 @@ class TestDayPicker:
             self._open(chat, chat.bot.BTN_DAY, str(n))
         assert len(chat.bot._pending_add) == limit
         assert [p["text"] for p in chat.bot._pending_add.values()][-1] == str(limit + 2)
+
+
+class TestPlanButtons:
+    def _task(self, db, user, **kw):
+        row = DayTask(user_id=user.id, day=date.today(), title="t", status=0, subtasks=[], **kw)
+        db.add(row)
+        db.commit()
+        return row
+
+    def _plan(self, chat):
+        chat.say("/today")
+        return chat.sent[-1]
+
+    def test_fresh_buttons_work_both_ways(self, chat, db, user):
+        task = self._task(db, user)
+        for expected in (1, 0):
+            chat.press(self._plan(chat))
+            db.expire_all()
+            assert task.status == expected
+            assert chat.answers[-1] == "Готово"
+
+    def test_stale_button_does_not_reopen_a_done_task(self, chat, client, auth_headers, db, user):
+        task = self._task(db, user)
+        plan = self._plan(chat)
+        response = client.patch(
+            f"/day/{date.today()}/tasks/{task.id}",
+            headers=auth_headers,
+            json={"title": "t", "status": 1},
+        )
+        assert response.status_code == 200
+        chat.press(plan)
+        db.expire_all()
+        assert task.status == 1
+
+    def test_double_press_does_not_reopen_a_week_task(self, chat, db, user):
+        today = date.today()
+        week = WeekTask(
+            user_id=user.id, name="w", start_date=today, end_date=today + timedelta(days=2),
+            task_type="normal", status=0,
+        )
+        db.add(week)
+        db.flush()
+        self._task(db, user, source_week_task_id=week.id)
+        plan = self._plan(chat)
+        chat.press(plan)
+        chat.press(plan)
+        db.expire_all()
+        assert week.status == 1
+
+    def test_deleted_task_is_reported(self, chat, db, user):
+        task = self._task(db, user)
+        plan = self._plan(chat)
+        db.delete(task)
+        db.commit()
+        chat.press(plan)
+        assert chat.answers[-1] == "Задача уже удалена"
+        assert "На сегодня задач нет" in chat.edits[-1]
+
+    def test_buttons_sent_before_the_update_still_toggle(self, chat, db, user):
+        task = self._task(db, user)
+        plan = self._plan(chat)
+        for expected in (1, 0):
+            chat.press_data(plan, f"tgl:{task.id}")
+            db.expire_all()
+            assert task.status == expected

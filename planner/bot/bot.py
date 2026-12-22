@@ -391,7 +391,8 @@ def _overdue_count(user_id: int, day: date) -> int:
         return count
 
 
-def _toggle_day_task(user_id: int, task_id: int) -> bool:
+def _toggle_day_task(user_id: int, task_id: int, status: int | None = None) -> bool:
+    """Поставить задаче status; без него — переключить. False — задачи нет."""
     with SessionLocal() as db:
         task = (
             db.query(DayTask)
@@ -400,7 +401,11 @@ def _toggle_day_task(user_id: int, task_id: int) -> bool:
         )
         if task is None:
             return False
-        set_task_status(db, user_id, task, 0 if task.status == 1 else 1)
+        if status is None:
+            status = 0 if task.status == 1 else 1
+        if task.status == status:
+            return True
+        set_task_status(db, user_id, task, status)
         sync_task_reminder(db, user_id, task)
         db.commit()
         return True
@@ -438,7 +443,8 @@ def _format_plan(user_id: int, day: date) -> str:
 
 
 def _today_keyboard(user_id: int, day: date) -> types.InlineKeyboardMarkup | None:
-    """Кнопка-переключатель статуса на каждую задачу дня."""
+    """Кнопка статуса на каждую задачу дня. В кнопке — итоговый статус, а не
+    «переключить»: сообщение могло устареть."""
     tasks = _today_tasks(user_id, day)
     if not tasks:
         return None
@@ -448,7 +454,8 @@ def _today_keyboard(user_id: int, day: date) -> types.InlineKeyboardMarkup | Non
         label = f"{mark} {t.title}"
         if len(label) > 40:
             label = label[:39] + "…"
-        kb.add(types.InlineKeyboardButton(label, callback_data=f"tgl:{t.id}"))
+        target = 0 if t.status == 1 else 1
+        kb.add(types.InlineKeyboardButton(label, callback_data=f"tgl:{t.id}:{target}"))
     return kb
 
 
@@ -947,12 +954,14 @@ def cb_toggle(call):
         return
 
     try:
-        task_id = int(call.data.split(":", 1)[1])
-    except (ValueError, IndexError):
+        # В старых сообщениях кнопки без статуса: tgl:<id>.
+        task_id, *target = [int(part) for part in call.data.split(":")[1:]]
+        status = target[0] if target else None
+    except ValueError:
         bot.answer_callback_query(call.id)
         return
 
-    _toggle_day_task(user_id, task_id)
+    found = _toggle_day_task(user_id, task_id, status)
     today = date.today()
     try:
         bot.edit_message_text(
@@ -963,7 +972,7 @@ def cb_toggle(call):
         )
     except Exception:  # noqa: BLE001 — например, "message is not modified"
         pass
-    bot.answer_callback_query(call.id, "Готово")
+    bot.answer_callback_query(call.id, "Готово" if found else "Задача уже удалена")
 
 
 @bot.callback_query_handler(func=lambda c: c.data and c.data.startswith("cap:"))
