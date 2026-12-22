@@ -104,6 +104,26 @@ it("updates a category once on a double click", async () => {
   expect(updateCategory).toHaveBeenCalledTimes(1);
 });
 
+it("does not let another form open while a category is being saved", async () => {
+  let finish;
+  updateCategory.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  await render();
+  await click(q(".category-manager-edit-btn"));
+  await click(button("Сохранить"));
+  await click(button("Отмена"));
+  expect(titleInput()).not.toBeNull();
+  await act(async () => finish());
+  expect(titleInput()).toBeNull();
+
+  createCategory.mockImplementation(() => new Promise(() => {}));
+  await click(button("+ Новая категория"));
+  await setTitle("Дом");
+  await click(button("Сохранить"));
+  await click(button("Отмена"));
+  await click(q(".category-manager-edit-btn"));
+  expect(titleInput().value).toBe("Дом");
+});
+
 it("names the category buttons and exposes the chosen colour and icon", async () => {
   await render();
   expect(q(".category-manager-edit-btn").getAttribute("aria-label")).toBe("Изменить категорию Учёба");

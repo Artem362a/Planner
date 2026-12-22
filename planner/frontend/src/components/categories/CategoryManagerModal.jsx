@@ -208,6 +208,7 @@ export default function CategoryManagerModal({
   };
 
   const startEdit = (key, item) => {
+    if (saving) return; // ответ закрыл бы уже другую форму
     setError("");
     setCreatingNew(false);
     setEditingKey(key);
@@ -358,6 +359,7 @@ export default function CategoryManagerModal({
                   <button
                     type="button"
                     className="secondary-btn"
+                    disabled={saving}
                     onClick={() => {
                       setError("");
                       setEditingKey(null);
@@ -434,7 +436,7 @@ export default function CategoryManagerModal({
               >
                 Сохранить
               </button>
-              <button type="button" className="secondary-btn" onClick={handleCancelNew}>
+              <button type="button" className="secondary-btn" disabled={saving} onClick={handleCancelNew}>
                 Отмена
               </button>
             </div>
