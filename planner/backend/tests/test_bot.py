@@ -962,3 +962,44 @@ class TestTelegramSizeLimits:
         chat.say("12:00")
         assert len(db.query(Reminder).one().text) == 1000
         assert "только первые 1000" in chat.sent[-1].text
+
+
+class TestStartup:
+    @pytest.fixture
+    def pauses(self, planner_bot, monkeypatch):
+        for name in ("_set_commands", "_digest_loop", "_reminders_loop", "_schedule_alerts_loop"):
+            monkeypatch.setattr(planner_bot, name, lambda: None)
+        slept = []
+        monkeypatch.setattr(planner_bot, "_time", SimpleNamespace(sleep=slept.append))
+        return slept
+
+    def _run(self, bot, monkeypatch, outage):
+        """main() с подменёнными запросами; возвращает вызовы в порядке следования."""
+        calls = []
+
+        def get_updates(offset=None, **kwargs):
+            calls.append(("get_updates", offset))
+            if len(calls) <= outage:
+                raise requests.exceptions.ConnectionError(SECRET_URL)
+            return []
+
+        monkeypatch.setattr(bot.bot, "get_updates", get_updates)
+        monkeypatch.setattr(
+            bot.bot, "infinity_polling", lambda **kw: calls.append(("polling", kw.get("skip_pending")))
+        )
+        bot.main()
+        return calls
+
+    def test_outage_is_waited_out_with_backoff(self, planner_bot, monkeypatch, pauses, capsys):
+        calls = self._run(planner_bot, monkeypatch, outage=7)
+        assert pauses == [3, 6, 12, 24, 48, 60, 60]
+        assert calls[-1][0] == "polling"
+        out = "".join(capsys.readouterr())
+        assert out.count("ConnectionError") == 7
+        assert TOKEN not in out
+
+    def test_updates_from_downtime_are_still_discarded(self, planner_bot, monkeypatch, pauses):
+        # Пропуск делает сам бот: у telebot он вне защищённого цикла.
+        calls = self._run(planner_bot, monkeypatch, outage=0)
+        assert calls == [("get_updates", -1), ("polling", None)]
+        assert pauses == []

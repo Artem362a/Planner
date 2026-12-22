@@ -1766,14 +1766,30 @@ def _set_commands() -> None:
         print(f"set_my_commands failed: {_describe_error(e)}", flush=True)
 
 
+def _skip_pending_updates() -> None:
+    """Дождаться Telegram и отбросить накопившееся за простой. Параметр
+    skip_pending делает этот запрос без защиты: сбой сети завершил бы процесс
+    вместе с фоновыми потоками."""
+    delay = 3
+    while True:
+        try:
+            bot.get_updates(offset=-1)
+            return
+        except Exception as e:  # noqa: BLE001
+            print(f"startup failed, retry in {delay}s: {_describe_error(e)}", flush=True)
+            _time.sleep(delay)
+            delay = min(delay * 2, 60)
+
+
 def main() -> None:
     _set_commands()
     threading.Thread(target=_digest_loop, daemon=True).start()
     threading.Thread(target=_reminders_loop, daemon=True).start()
     threading.Thread(target=_schedule_alerts_loop, daemon=True).start()
+    _skip_pending_updates()
     print("Telegram bot started (long polling)…", flush=True)
     try:
-        bot.infinity_polling(skip_pending=True, timeout=30)
+        bot.infinity_polling(timeout=30)
     except Exception as e:  # noqa: BLE001
         # Без traceback: в тексте сетевой ошибки есть URL с токеном.
         print(f"polling failed: {_describe_error(e)}", flush=True)
