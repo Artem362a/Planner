@@ -167,6 +167,7 @@ function WeekPlannerPage() {
     startOffset: 0,
     endOffset: 0,
     rangeAnchor: null,
+    rangeTouched: false,
     taskType: "normal",
     repeatDays: [],
     volumeValue: "",
@@ -646,6 +647,7 @@ function WeekPlannerPage() {
       startOffset: 0,
       endOffset: 0,
       rangeAnchor: null,
+      rangeTouched: false,
       taskType: "normal",
       repeatDays: [],
       volumeValue: "",
@@ -676,6 +678,7 @@ function WeekPlannerPage() {
       startOffset: Math.max(0, Math.min(6, startOffset)),
       endOffset: Math.max(0, Math.min(6, endOffset)),
       rangeAnchor: null,
+      rangeTouched: false,
       // Объём — флажок поверх типа: «volume» = обычная задача с объёмом,
       // повторяющаяся с объёмом остаётся recurring с volume_value.
       taskType: task.task_type === "volume" ? "normal" : task.task_type || "normal",
@@ -753,6 +756,7 @@ function WeekPlannerPage() {
           startOffset: dayIndex,
           endOffset: dayIndex,
           rangeAnchor: dayIndex,
+          rangeTouched: true,
         };
       }
 
@@ -761,6 +765,7 @@ function WeekPlannerPage() {
         startOffset: Math.min(prev.rangeAnchor, dayIndex),
         endOffset: Math.max(prev.rangeAnchor, dayIndex),
         rangeAnchor: null,
+        rangeTouched: true,
       };
     });
   }
@@ -786,10 +791,18 @@ function WeekPlannerPage() {
     const endDate = new Date(weekStart);
     endDate.setDate(endDate.getDate() + endOffset);
 
+    // Форма показывает только видимую неделю, а задача может быть длиннее.
+    // Пока диапазон и тип не меняли, оставляем её даты: иначе сервер удалит
+    // дни за пределами этой недели.
+    const keepsRange =
+      !!editingTask &&
+      !form.rangeTouched &&
+      (form.taskType === "recurring") === (editingTask.task_type === "recurring");
+
     const baseBody = {
       name: form.name.trim(),
-      start_date: formatLocalDate(startDate),
-      end_date: formatLocalDate(endDate),
+      start_date: keepsRange ? editingTask.start_date : formatLocalDate(startDate),
+      end_date: keepsRange ? editingTask.end_date : formatLocalDate(endDate),
       category: form.category || null,
       important: form.important,
       status: editingTask?.status ?? 0,
