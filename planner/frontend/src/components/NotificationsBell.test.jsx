@@ -1,3 +1,4 @@
+/* global process */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
@@ -23,6 +24,7 @@ vi.mock("../api/reminders", () => ({
 }));
 
 let container, root;
+const originalTz = process.env.TZ;
 const click = (selector) => act(async () => container.querySelector(selector).click());
 
 async function openBell() {
@@ -49,7 +51,10 @@ beforeEach(() => {
 
 afterEach(async () => {
   await closeBell();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+  if (originalTz === undefined) delete process.env.TZ;
+  else process.env.TZ = originalTz;
 });
 
 it("keeps a reminder and reports the error when deletion fails, then removes it on retry", async () => {
@@ -94,4 +99,32 @@ it("dismisses a locally built notification at once and remembers it", async () =
 
   await openBell();
   expect(container.textContent).not.toContain("Просроченные задачи");
+});
+
+it.each([
+  ["day", "ежедневную цель"],
+  ["week", "еженедельную цель"],
+  ["month", "ежемесячную цель"],
+])("names the period of a goal repeated every %s", async (repeat_unit, label) => {
+  fetchGoals.mockResolvedValue([{ id: 1, title: "Зарядка", status: "active", goal_type: "recurring", repeat_unit }]);
+  await openBell();
+  expect(container.textContent).toContain(`${label} «Зарядка»`);
+});
+
+it("shows a dismissed overdue notice again after local midnight, not after UTC midnight", async () => {
+  process.env.TZ = "Europe/Samara";
+  fetchOverdueTasks.mockResolvedValue([{ id: 1 }]);
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-09-07T12:00:00+04:00") });
+  await openBell();
+  await click('[aria-label="Удалить уведомление"]');
+  await closeBell();
+
+  vi.setSystemTime(new Date("2026-09-07T23:00:00+04:00"));
+  await openBell();
+  expect(container.textContent).not.toContain("Просроченные задачи");
+  await closeBell();
+
+  vi.setSystemTime(new Date("2026-09-08T01:00:00+04:00"));
+  await openBell();
+  expect(container.textContent).toContain("Просроченные задачи");
 });

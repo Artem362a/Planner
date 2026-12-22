@@ -83,9 +83,9 @@ function buildGoalNotifications(goals) {
 
     if (goal.goal_type === "recurring") {
       let repeatText = "регулярную цель";
-      if (goal.repeat_unit === "daily") repeatText = "ежедневную цель";
-      if (goal.repeat_unit === "weekly") repeatText = "еженедельную цель";
-      if (goal.repeat_unit === "monthly") repeatText = "ежемесячную цель";
+      if (goal.repeat_unit === "day") repeatText = "ежедневную цель";
+      if (goal.repeat_unit === "week") repeatText = "еженедельную цель";
+      if (goal.repeat_unit === "month") repeatText = "ежемесячную цель";
 
       notifications.push({
         id: `goal-recurring-${goal.id}`,
@@ -121,7 +121,6 @@ function normalizeServerNotification(item) {
 function buildOverdueNotification(tasks) {
   if (!tasks || tasks.length === 0) return null;
   const count = tasks.length;
-  const today = new Date().toISOString().slice(0, 10);
 
   function pluralize(n) {
     if (n >= 11 && n <= 19) return "задач";
@@ -132,7 +131,7 @@ function buildOverdueNotification(tasks) {
   }
 
   return {
-    id: `overdue-tasks-${today}`,
+    id: `overdue-tasks-${todayString()}`,
     type: "danger",
     source: "system",
     title: "Просроченные задачи",
