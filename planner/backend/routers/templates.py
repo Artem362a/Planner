@@ -194,6 +194,7 @@ def apply_template(
         created_tasks.append(task)
 
     lock_day_plan(db, current_user_row.id, d)
+    db.flush()
 
     # Если в шаблоне задано начало дня — применяем его к настройкам этого дня.
     tmpl_day_start = getattr(tmpl, "day_start", None)
@@ -212,14 +213,7 @@ def apply_template(
                 )
                 .first()
             )
-            if settings is None:
-                db.add(DaySettings(
-                    user_id=current_user_row.id,
-                    day=d,
-                    start_time=parsed_start,
-                ))
-            else:
-                cast(Any, settings).start_time = parsed_start
+            cast(Any, settings).start_time = parsed_start
 
     db.flush()
     from routers.day import _validate_day_timeline_limit
