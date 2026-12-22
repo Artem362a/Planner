@@ -86,3 +86,45 @@ it("logs out locally even when the session cannot be revoked", async () => {
   await vi.waitFor(() => expect(localStorage.getItem("access_token")).toBeNull());
   expect(revoke).toHaveBeenCalled();
 });
+
+const shownTheme = () => document.documentElement.getAttribute("data-theme");
+
+it("keeps the stored dark theme until the profile arrives, then follows the profile", async () => {
+  localStorage.setItem("theme", "dark");
+  let answer;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise((resolve) => { answer = resolve; })));
+  await render();
+  expect(shownTheme()).toBe("dark");
+  expect(localStorage.getItem("theme")).toBe("dark");
+
+  await act(async () => answer(json(USER)));
+  expect(shownTheme()).toBe("light");
+  expect(localStorage.getItem("theme")).toBe("light");
+});
+
+it("does not lose the stored theme when the profile request fails", async () => {
+  localStorage.setItem("theme", "dark");
+  vi.stubGlobal("fetch", vi.fn(async () => json({}, 502)));
+  await render();
+  expect(shownTheme()).toBe("dark");
+  expect(localStorage.getItem("theme")).toBe("dark");
+});
+
+it("shows the public pages in the light theme without a valid session", async () => {
+  localStorage.setItem("theme", "dark");
+  vi.stubGlobal("fetch", vi.fn(async () => json({}, 401)));
+  await render();
+  expect(container.textContent).toContain("landing");
+  expect(shownTheme()).toBe("light");
+});
+
+it("returns to the light theme after logout", async () => {
+  stubSessionApi(async () => json({ message: "ok" }));
+  fetch.mockImplementationOnce(async () => json({ ...USER, theme: "dark" }));
+  await render();
+  expect(shownTheme()).toBe("dark");
+  await click(container.querySelector(".side-menu-logout"));
+  await vi.waitFor(() => expect(container.textContent).toContain("landing"));
+  expect(shownTheme()).toBe("light");
+  expect(localStorage.getItem("theme")).toBe("light");
+});

@@ -343,24 +343,29 @@ const App = () => {
           return;
         }
         removeToken();
+        applyTheme("light");
         setIsAuthenticated(false);
         setUser(null);
         setAuthChecked(true);
       });
   }, []);
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     // Apply whatever was last seen so the first paint isn't a flash of the wrong theme.
-    applyTheme(localStorage.getItem("theme") || "light");
+    // Public pages are always light.
+    applyTheme(getToken() ? localStorage.getItem("theme") : "light");
+  }, []);
 
+  React.useEffect(() => {
     checkAuth();
   }, [checkAuth]);
 
   React.useEffect(() => {
-    const theme = user?.theme || "light";
+    if (!user) return;
+    const theme = user.theme || "light";
     localStorage.setItem("theme", theme);
     applyTheme(theme);
-  }, [user?.theme]);
+  }, [user]);
 
   async function handleLogout() {
     if (loggingOutRef.current) return;
@@ -369,6 +374,8 @@ const App = () => {
     // Awaited before the redirect: a navigation would abort the requests.
     await revokeCurrentSession();
     removeToken();
+    localStorage.setItem("theme", "light");
+    applyTheme("light");
     setIsAuthenticated(false);
     setUser(null);
     window.location.href = "/";
