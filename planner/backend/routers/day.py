@@ -1157,6 +1157,8 @@ def import_week_tasks_to_days(
         )
 
         db.add(new_task)
+        # Чтобы следующий элемент той же задачи нашёл её в проверке на дубль.
+        db.flush()
         created_tasks.append(new_task)
         next_order += 1
 

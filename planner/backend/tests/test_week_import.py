@@ -9,6 +9,11 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
+from sqlalchemy.orm import Session
+
+from dependencies import get_db
+
 
 MONDAY = date(2025, 6, 2)
 
@@ -328,3 +333,50 @@ class TestImportWeekTasks:
             .count()
             == 1
         )
+
+
+class TestRecurringImport:
+    def _import_days(self, client, headers):
+        r = client.get(f"/week-import-candidates/{MONDAY.isoformat()}", headers=headers)
+        assert r.status_code == 200
+        return [c["import_day"] for c in r.json()]
+
+    @pytest.mark.parametrize("shift", [-60, 60], ids=["ended", "not_started"])
+    def test_not_offered_outside_its_dates(self, client, db, user, auth_headers, shift):
+        start = MONDAY + timedelta(days=shift)
+        _add_week_task(
+            db, user.id, start_date=start, end_date=start + timedelta(days=30),
+            task_type="recurring", repeat_days=list(range(7)),
+        )
+        assert self._import_days(client, auth_headers) == []
+
+    def test_empty_repeat_days_means_every_day(self, client, db, user, auth_headers):
+        _add_week_task(db, user.id, task_type="recurring", repeat_days=[])
+        assert self._import_days(client, auth_headers) == [
+            (MONDAY + timedelta(days=i)).isoformat() for i in range(3)
+        ]
+
+    def test_importing_several_days_of_one_task_creates_it_once(self, _txn, client, db, user, auth_headers):
+        from db import DayTask
+
+        # The shared client autoflushes, production sessions do not.
+        def override_get_db():
+            with Session(bind=_txn, join_transaction_mode="create_savepoint", autoflush=False) as session:
+                yield session
+
+        client.app.dependency_overrides[get_db] = override_get_db
+        wt = _add_week_task(db, user.id, task_type="recurring", repeat_days=list(range(7)))
+        days = self._import_days(client, auth_headers)
+        assert len(days) == 3
+
+        r = client.post(
+            "/day/import-week-tasks",
+            headers=auth_headers,
+            json={
+                "target_day": MONDAY.isoformat(),
+                "items": [{"week_task_id": wt.id, "import_day": d, "is_overdue": False} for d in days],
+            },
+        )
+        assert r.status_code == 200
+        assert len(r.json()) == 1
+        assert db.query(DayTask).filter(DayTask.source_week_task_id == wt.id).count() == 1
