@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from datetime import date
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 from mcp.server.auth.provider import AccessToken
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.shared.memory import create_connected_server_and_client_session
 from sqlalchemy.orm import Session
 
 import mcp_server
@@ -31,6 +33,41 @@ def _allow(db, user, developer=None):
         )
     )
     db.commit()
+
+
+@pytest.fixture
+def mcp_user(monkeypatch, _txn, db, user):
+    """A user whose direct and in-memory MCP calls hit the test transaction."""
+    _allow(db, user)
+    user.daily_successes_enabled = True
+    db.commit()
+    access = AccessToken(
+        token="test",
+        client_id="test-client",
+        scopes=[
+            "planner:read", "tasks:create", "tasks:edit", "tasks:delete",
+            "goals:create", "organizer:edit",
+        ],
+        subject=str(user.id),
+        resource=MCP_RESOURCE_URL,
+        claims={"grant_id": 0},
+    )
+    monkeypatch.setattr(mcp_server, "get_access_token", lambda: access)
+    monkeypatch.setattr(
+        mcp_server,
+        "SessionLocal",
+        lambda: Session(bind=_txn, join_transaction_mode="create_savepoint"),
+    )
+    return user
+
+
+def _call_tool(name, **arguments):
+    """Call a tool through a real in-memory MCP session."""
+    async def run():
+        async with create_connected_server_and_client_session(mcp_server.mcp) as session:
+            return await session.call_tool(name, arguments)
+
+    return asyncio.run(run())
 
 
 def test_mcp_metadata_and_redirect_use_canonical_resource(client):
@@ -430,3 +467,31 @@ def test_streamable_http_requires_and_accepts_oauth_token(
         assert denied_write.json()["result"]["isError"] is True
         assert "organizer:edit" in denied_write.json()["result"]["content"][0]["text"]
         assert db.query(DailySuccess).filter(DailySuccess.user_id == user.id).count() == 3
+
+
+def test_tools_run_off_the_event_loop(mcp_user, monkeypatch):
+    # asyncio.run keeps the event loop on this thread.
+    threads = []
+    original = mcp_server.inbox_router.list_inbox
+
+    def spy(**kwargs):
+        threads.append(threading.get_ident())
+        return original(**kwargs)
+
+    monkeypatch.setattr(mcp_server.inbox_router, "list_inbox", spy)
+    assert not _call_tool("list_inbox").isError
+    assert len(threads) == 1
+    assert threads[0] != threading.get_ident()
+
+
+def test_token_verifier_runs_off_the_event_loop(mcp_user, monkeypatch):
+    threads = []
+
+    def spy(token):
+        threads.append(threading.get_ident())
+        return token
+
+    monkeypatch.setattr(mcp_server, "hash_secret", spy)
+    assert asyncio.run(mcp_server.DayPlanTokenVerifier().verify_token("unknown")) is None
+    assert len(threads) == 1
+    assert threads[0] != threading.get_ident()
