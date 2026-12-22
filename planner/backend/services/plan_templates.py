@@ -1,7 +1,7 @@
 """Шаблоны дня и недели: список, правка и применение к плану."""
 from __future__ import annotations
 
-from datetime import date, time, timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from fastapi import HTTPException
@@ -30,6 +30,7 @@ from services.day_plan import (
     MAX_PLAN_SPAN_MIN,
     find_settings,
     next_order_index,
+    parse_clock,
     validate_timeline_limit,
 )
 from services.week_days import create_missing_days
@@ -66,11 +67,6 @@ def _apply_patch(template: Any, body: DayTemplatePatch | WeekTemplatePatch) -> N
 def _open_subtasks(template_task: dict[str, Any]) -> list[dict[str, Any]]:
     """Подзадачи шаблона без отметок: шаблон могли сохранить с уже сделанных задач."""
     return [{**s, "done": False} for s in template_task.get("subtasks") or []]
-
-
-def _parse_time(value: str) -> time:
-    parts = value.split(":")
-    return time(hour=int(parts[0]), minute=int(parts[1]))
 
 
 def list_day_templates(db: Session, user: Any) -> list[DayTemplateOut]:
@@ -130,7 +126,7 @@ def apply_day_template(db: Session, user: Any, template_id: int, day: date) -> l
             user_id=user.id,
             day=day,
             title=t["title"],
-            start_time=_parse_time(t["start_time"]) if t.get("start_time") else None,
+            start_time=parse_clock(t["start_time"], "start_time") if t.get("start_time") else None,
             start_day_offset=int(t.get("start_day_offset") or 0),
             duration_min=t.get("duration_min"),
             priority=t.get("priority", "medium"),
@@ -146,8 +142,8 @@ def apply_day_template(db: Session, user: Any, template_id: int, day: date) -> l
     # Если в шаблоне задано начало дня — применяем его к настройкам этого дня.
     if template.day_start:
         try:
-            day_start = _parse_time(template.day_start)
-        except (ValueError, IndexError):
+            day_start = parse_clock(template.day_start, "day_start")
+        except HTTPException:
             day_start = None
         if day_start is not None:
             find_settings(db, user.id, day).start_time = day_start

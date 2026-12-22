@@ -502,9 +502,21 @@ class TestTemplateEdits:
         assert (r.status_code, r.json()["detail"]) == (400, "План не может продолжаться более 48 часов.")
         assert db.query(DayTask).filter(DayTask.user_id == user.id).count() == 0
 
-    def test_unreadable_day_start_is_ignored(self, client, auth_headers):
+    @pytest.mark.parametrize("start_time", ["soon", "25:00", "9", "99999999999:00"])
+    def test_unreadable_task_time_is_rejected(self, client, db, user, auth_headers, start_time):
+        from db import DayTask
+
         tpl = client.post("/day-templates", headers=auth_headers, json={
-            "name": "tpl", "tasks": [{"title": "a"}], "day_start": "soon",
+            "name": "tpl", "tasks": [{"title": "a", "start_time": start_time}],
+        }).json()
+        r = client.post(f"/day-templates/{tpl['id']}/apply/{TODAY}", headers=auth_headers)
+        assert (r.status_code, r.json()["detail"]) == (400, "Bad start_time format, use HH:MM")
+        assert db.query(DayTask).filter(DayTask.user_id == user.id).count() == 0
+
+    @pytest.mark.parametrize("day_start", ["soon", "99999999999:00"])
+    def test_unreadable_day_start_is_ignored(self, client, auth_headers, day_start):
+        tpl = client.post("/day-templates", headers=auth_headers, json={
+            "name": "tpl", "tasks": [{"title": "a"}], "day_start": day_start,
         }).json()
         assert client.post(f"/day-templates/{tpl['id']}/apply/{TODAY}", headers=auth_headers).status_code == 200
         assert client.get(f"/day/{TODAY}/settings", headers=auth_headers).json()["start_time"] == "06:00"
