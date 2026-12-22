@@ -24,6 +24,13 @@ def _validate_goal_date(value: date | None) -> None:
     if value is not None and value.year < 1900:
         raise HTTPException(400, "Укажите год от 1900 до 9999. Проверьте, что год введён полностью.")
 
+
+def _sync_goal_status_with_stages(goal: Any) -> None:
+    # An archived goal leaves the archive only by an explicit status change.
+    if goal.status != "archived":
+        _sync_goal_status(goal)
+
+
 @router.get("/goals/week", response_model=list[GoalWeekItemOut])
 def list_goals_for_week(
     week_start: date,
@@ -293,7 +300,7 @@ def toggle_goal_week_item(
         stage_row.done = not bool(stage_row.done)
         db.flush()
         db.refresh(goal_row)
-        _sync_goal_status(goal_row)
+        _sync_goal_status_with_stages(goal_row)
         db.commit()
 
         return {"done": bool(stage_row.done)}
@@ -566,6 +573,7 @@ def list_goals_for_day(
         db.query(Goal)
         .filter(
             Goal.user_id == current_user_row.id,
+            Goal.status != "archived",
             Goal.status != "done",
         )
         .order_by(Goal.order_index.asc(), Goal.id.asc())
@@ -713,7 +721,7 @@ def create_goal_stage(
     db.flush()
 
     db.refresh(goal)
-    _sync_goal_status(goal)
+    _sync_goal_status_with_stages(goal)
 
     db.commit()
     db.refresh(goal)
@@ -758,6 +766,7 @@ def update_goal_stage(
     if body.planned_date != stage.planned_date:
         _validate_goal_date(body.planned_date)
 
+    done_changed = bool(stage.done) != body.done
     stage.title = body.title.strip()
     stage.done = body.done
     stage.planned_date = body.planned_date
@@ -766,7 +775,9 @@ def update_goal_stage(
 
     db.flush()
     db.refresh(goal)
-    _sync_goal_status(goal)
+    if done_changed:
+        # Other edits must not reopen a goal closed by hand with unfinished stages.
+        _sync_goal_status_with_stages(goal)
 
     db.commit()
     db.refresh(goal)
@@ -811,7 +822,7 @@ def delete_goal_stage(
     db.flush()
 
     db.refresh(goal)
-    _sync_goal_status(goal)
+    _sync_goal_status_with_stages(goal)
 
     db.commit()
     db.refresh(goal)

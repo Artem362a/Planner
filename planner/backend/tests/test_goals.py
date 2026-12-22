@@ -304,8 +304,62 @@ class TestGoalsForDay:
         r = client.get(f"/goals/day/{target.isoformat()}", headers=auth_headers)
         assert r.json() == []
 
+    def test_archived_goal_not_shown(self, client, db, user, auth_headers):
+        from db import Goal
+
+        db.add(Goal(user_id=user.id, title="old", color="#fff", target_date=date.today(), status="archived"))
+        db.commit()
+
+        r = client.get(f"/goals/day/{date.today().isoformat()}", headers=auth_headers)
+        assert r.json() == []
+
 
 class TestGoalStages:
+    @staticmethod
+    def _goal(db, user, status):
+        from db import Goal, GoalStage
+
+        goal = Goal(user_id=user.id, title="g", color="#fff", status=status, has_stages=True)
+        db.add(goal)
+        db.flush()
+        stages = [GoalStage(goal_id=goal.id, title=title, order_index=i) for i, title in enumerate("ab")]
+        db.add_all(stages)
+        db.commit()
+        return goal.id, stages[0].id
+
+    @pytest.mark.parametrize("method, own_stage, body", [
+        ("POST", False, {"title": "new"}),
+        ("PATCH", True, {"title": "renamed"}),
+        ("PATCH", True, {"title": "a", "done": True}),
+        ("DELETE", True, None),
+    ], ids=["add", "rename", "complete", "delete"])
+    def test_stage_changes_keep_an_archived_goal_archived(
+        self, client, db, user, auth_headers, method, own_stage, body
+    ):
+        goal_id, stage_id = self._goal(db, user, "archived")
+        path = f"/goals/{goal_id}/stages" + (f"/{stage_id}" if own_stage else "")
+        r = client.request(method, path, headers=auth_headers, json=body)
+        assert r.status_code == 200
+        assert r.json()["status"] == "archived"
+
+    def test_ticking_a_stage_in_the_week_keeps_an_archived_goal_archived(self, client, db, user, auth_headers):
+        from db import Goal
+
+        goal_id, stage_id = self._goal(db, user, "archived")
+        r = client.patch("/goals/week-item/toggle", headers=auth_headers, json={
+            "goal_id": goal_id, "stage_id": stage_id, "kind": "stage", "week_start": "2027-01-04",
+        })
+        assert r.status_code == 200
+        db.expire_all()
+        assert db.get(Goal, goal_id).status == "archived"
+
+    def test_only_a_tick_reopens_a_goal_closed_by_hand(self, client, db, user, auth_headers):
+        goal_id, stage_id = self._goal(db, user, "done")
+        path = f"/goals/{goal_id}/stages/{stage_id}"
+        renamed = client.patch(path, headers=auth_headers, json={"title": "renamed"})
+        assert renamed.json()["status"] == "done"
+        ticked = client.patch(path, headers=auth_headers, json={"title": "renamed", "done": True})
+        assert ticked.json()["status"] == "active"
     def test_create_stage(self, client, auth_headers):
         target = (date.today() + timedelta(days=10)).isoformat()
         goal = client.post(
