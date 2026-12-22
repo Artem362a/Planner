@@ -1,5 +1,6 @@
 """Parallel requests of one user must not duplicate day rows, settings, notes or check-ins."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from datetime import date
 from threading import Barrier, BrokenBarrierError
 from uuid import uuid4
@@ -76,6 +77,23 @@ def _run_together(sessions, *calls):
     assert [r.status_code for r in responses] == [200] * len(calls), [r.text for r in responses]
 
 
+@contextmanager
+def _just_before_lock(change):
+    """Another request finishes its change while this one waits for the user's lock."""
+    pending = [change]
+
+    def run(conn, cursor, statement, *_):
+        if "pg_advisory_xact_lock" in statement and pending:
+            pending.pop()()
+
+    event.listen(engine, "before_cursor_execute", run)
+    try:
+        yield
+    finally:
+        event.remove(engine, "before_cursor_execute", run)
+    assert not pending
+
+
 def _add_week_task(sessions, user_id, **kwargs):
     with sessions() as db:
         row = WeekTask(user_id=user_id, name="зарядка", start_date=MONDAY, subtasks=[], **kwargs)
@@ -98,6 +116,52 @@ def test_two_tabs_opening_a_new_recurring_week(parallel):
 
     _run_together(sessions, open_week, open_week)
     assert _days(sessions) == [MONDAY, date(2025, 6, 4)]
+
+
+@pytest.mark.parametrize("fields, expected", [
+    ({"repeat_days": [2]}, [date(2025, 6, 4)]),
+    ({"status": 1}, []),
+    (None, []),
+], ids=["narrowed", "stopped", "deleted"])
+def test_opening_the_week_uses_the_schedule_changed_meanwhile(parallel, fields, expected):
+    client, sessions, user_id = parallel
+    task_id = _add_week_task(sessions, user_id, end_date=date(2025, 7, 6), task_type="recurring", repeat_days=[0, 2])
+
+    def change():
+        with sessions() as db:
+            row = db.get(WeekTask, task_id)
+            if fields is None:
+                db.delete(row)
+            for name, value in (fields or {}).items():
+                setattr(row, name, value)
+            db.commit()
+
+    with _just_before_lock(change):
+        response = client.get("/week-tasks", params={"week_start": MONDAY.isoformat()})
+    assert response.status_code == 200
+    assert len(response.json()) == (0 if fields is None else 1)
+    assert _days(sessions) == expected
+
+
+def test_deleting_a_task_while_its_week_is_being_opened(parallel):
+    client, sessions, user_id = parallel
+    task_id = _add_week_task(sessions, user_id, end_date=date(2025, 7, 6), task_type="recurring", repeat_days=[0, 2])
+    deletes = []
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        def delete_first(session, *_):
+            if session.new and not deletes:
+                deletes.append(pool.submit(client.delete, f"/week-tasks/{task_id}"))
+                # Удаление, которое ждёт своей очереди, за это время не закончится.
+                wait(deletes, timeout=1)
+
+        event.listen(sessions, "before_flush", delete_first)
+        try:
+            opened = client.get("/week-tasks", params={"week_start": MONDAY.isoformat()})
+        finally:
+            event.remove(sessions, "before_flush", delete_first)
+    assert (opened.status_code, deletes[0].result().status_code) == (200, 200)
+    assert _days(sessions) == []
 
 
 def test_week_status_races_opening_the_week(parallel):

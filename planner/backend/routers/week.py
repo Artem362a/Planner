@@ -162,7 +162,7 @@ def api_list_week_tasks(
 
     week_end = week_last_day(week_start)
 
-    rows = (
+    query = (
         db.query(WeekTask)
         .filter(
             WeekTask.user_id == current_user_row.id,
@@ -180,13 +180,15 @@ def api_list_week_tasks(
             WeekTask.order_index.asc(),
             WeekTask.id.asc(),
         )
-        .all()
     )
+    rows = query.all()
 
     # Для recurring задач: создаём DayTask'и на текущей неделе если их ещё нет.
-    # Замок берём, только когда есть что создавать, и под ним проверяем заново.
+    # Замок берём, только когда есть что создавать, и под ним проверяем заново:
+    # пока его ждали, задачу могли изменить или удалить.
     if _missing_recurring_days(db, current_user_row.id, rows, week_start, week_end):
         lock_user_plan(db, current_user_row.id)
+        rows = query.populate_existing().all()
         for row, d in _missing_recurring_days(db, current_user_row.id, rows, week_start, week_end):
             db.add(DayTask(
                 user_id=current_user_row.id,
@@ -201,6 +203,8 @@ def api_list_week_tasks(
                 order_index=_get_next_day_order(db, current_user_row.id, d),
             ))
         db.commit()
+        # commit снял замок: строку, удалённую сразу после него, уже не дочитать.
+        rows = query.all()
 
     # Для recurring задач подтягиваем факт по каждому дню недели из реальных
     # DayTask (у recurring они независимы — см. day.py: каждый день сам за себя).
@@ -616,6 +620,7 @@ def api_delete_week_task(
 ):
     current_user_row = cast(Any, current_user)
 
+    lock_user_plan(db, current_user_row.id)
     row = (
         db.query(WeekTask)
         .filter(
