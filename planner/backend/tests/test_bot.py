@@ -281,6 +281,20 @@ class TestLinkCodes:
         self._start(planner_bot, "999999")
         assert "Слишком много" in replies[-1]
 
+    @pytest.mark.parametrize("target_first", [True, False])
+    def test_relink_moves_the_chat_between_accounts(
+        self, planner_bot, db, user, other_user, target_first
+    ):
+        rows = [_link(db, user, chat=None), _link(db, other_user, chat=None)]
+        target, old = rows if target_first else reversed(rows)
+        old.chat_id = "5"
+        target.link_code = "000200"
+        target.link_code_expires = self._expires()
+        db.commit()
+        self._start(planner_bot, "000200")
+        db.expire_all()
+        assert (target.chat_id, old.chat_id) == ("5", None)
+
     def test_expired_row_does_not_hide_a_valid_code(self, planner_bot, db, user, other_user):
         _link(db, user, chat=None, link_code="123456", link_code_expires=self._expires(-60))
         valid = _link(db, other_user, chat=None, link_code="123456", link_code_expires=self._expires())

@@ -171,6 +171,8 @@ def _try_link(chat_id: int, code: str) -> bool:
         )
         if existing:
             existing.chat_id = None
+            # chat_id уникален, а порядок UPDATE в одном flush задаёт id строки.
+            db.flush()
 
         link.chat_id = str(chat_id)
         link.link_code = None
