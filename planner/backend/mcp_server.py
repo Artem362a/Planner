@@ -205,7 +205,7 @@ def _jsonable(value: Any) -> Any:
 
 
 def _audit_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
-    private_fields = {"title", "text", "description", "message", "subtasks"}
+    private_fields = {"title", "name", "text", "description", "message", "subtasks"}
     return {
         key: "[redacted]" if key in private_fields and value not in (None, "", []) else _jsonable(value)
         for key, value in arguments.items()

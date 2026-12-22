@@ -596,3 +596,31 @@ def test_week_task_that_stops_recurring_covers_its_whole_range(mcp_user, db, tas
         DayTask.source_week_task_id == created["id"]
     ).order_by(DayTask.day)
     assert [day.weekday() for (day,) in days] == list(range(7))
+
+
+def test_audit_log_hides_every_free_text_argument(client, mcp_user, auth_headers):
+    # A new string argument must be redacted or, if it holds no user text, listed here.
+    technical = {
+        "category", "category_key", "color", "day", "goal_type", "icon", "lesson_type",
+        "priority", "recur_unit", "remind_at", "repeat_unit", "schedule_mode", "start_time",
+        "status", "task_type", "volume_unit",
+    }
+    tools = asyncio.run(mcp_server.mcp.list_tools())
+    free_text = {
+        name
+        for tool in tools
+        for name, schema in tool.inputSchema["properties"].items()
+        if any(
+            option.get("type") == "string" and "format" not in option
+            for option in schema.get("anyOf", [schema])
+        )
+    } - technical
+    assert {"title", "text"} <= free_text
+    audited = mcp_server._audit_arguments(dict.fromkeys(free_text, "SECRET"))
+    assert set(audited.values()) == {"[redacted]"}, audited
+
+    created = mcp_server.create_week_task("SECRET", date(2027, 1, 4), date(2027, 1, 4))
+    mcp_server.edit_week_task(created["id"], name="SECRET again")
+    audit = client.get("/experimental/mcp/audit", headers=auth_headers)
+    assert len(audit.json()) == 2
+    assert "SECRET" not in audit.text
