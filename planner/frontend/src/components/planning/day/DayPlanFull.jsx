@@ -294,6 +294,8 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const [timelineSubtaskTaskId, setTimelineSubtaskTaskId] = useState(null);
 
   const [conflictState, setConflictState] = useState(null);
+  // Подтверждённый сдвиг, который не сохранился после создания задачи: { task, start, dayOffset }.
+  const [unsavedShift, setUnsavedShift] = useState(null);
   const [formError, setFormError] = useState(null);
   const [timeMode, setTimeMode] = useState("duration");
   // Защита от двойного сабмита: при плохом соединении пользователь жмёт
@@ -1499,6 +1501,7 @@ const overdueImportCandidates = useMemo(
 
     setNewSubtaskTitle("");
     setEditingTaskId(null);
+    setUnsavedShift(null);
     setInsertBeforeId(beforeTaskId);
     setIsModalOpen(true);
   };
@@ -1542,6 +1545,7 @@ const overdueImportCandidates = useMemo(
     setIsModalOpen(false);
     setEditingTaskId(null);
     setInsertBeforeId(null);
+    setUnsavedShift(null);
     setFormError(null);
     setTimeMode("duration");
   };
@@ -1621,20 +1625,16 @@ const overdueImportCandidates = useMemo(
       .map(({ task }) => task);
   };
 
-  const doCreateOrUpdate = async (
-    body,
-    conflictTask,
-    newFixedStart,
-    newFixedStartDayOffset = 0
-  ) => {
+  const doCreateOrUpdate = async (body, shift) => {
     if (isSaving) return;
     setIsSaving(true);
     const isSameView = watchView();
+    let newTasks = tasks;
+    let created = null;
+    let pendingShift = shift;
     try {
-      let newTasks;
-
       if (editingTaskId === null) {
-        const created = await persistCreate(body);
+        created = await persistCreate(body);
 
         if (insertBeforeId == null) {
           newTasks = [...tasks, created];
@@ -1644,18 +1644,19 @@ const overdueImportCandidates = useMemo(
           copy.splice(index === -1 ? copy.length : index, 0, created);
           newTasks = copy;
         }
-
-        if (conflictTask && newFixedStart) {
-          const updatedConflict = await persistUpdate(conflictTask.id, {
-            ...conflictTask,
-            start_time: newFixedStart,
-            start_day_offset: newFixedStartDayOffset,
-          });
-          newTasks = newTasks.map((t) => (t.id === conflictTask.id ? updatedConflict : t));
-        }
       } else {
         const updated = await persistUpdate(editingTaskId, body);
         newTasks = tasks.map((t) => (t.id === editingTaskId ? updated : t));
+      }
+
+      if (pendingShift) {
+        const shifted = await persistUpdate(pendingShift.task.id, {
+          ...pendingShift.task,
+          start_time: pendingShift.start,
+          start_day_offset: pendingShift.dayOffset,
+        });
+        newTasks = newTasks.map((t) => (t.id === shifted.id ? shifted : t));
+        pendingShift = null;
       }
 
       if (body.start_time) {
@@ -1671,7 +1672,22 @@ const overdueImportCandidates = useMemo(
       closeModal();
     } catch (err) {
       console.error(err);
-      setFormError(err?.message || "Не удалось сохранить задачу.");
+      const message = created
+        ? "Задача создана, но порядок или сдвиг задач не сохранился. Сохраните ещё раз."
+        : err?.message || "Не удалось сохранить задачу.";
+      if (created && !isSameView()) {
+        closeModal();
+        setBulkActionError(message);
+        return;
+      }
+      if (created) {
+        // Повтор должен доделать оставшиеся шаги, а не создать вторую задачу.
+        setTasks(newTasks);
+        setEditingTaskId(created.id);
+        setInsertBeforeId(null);
+      }
+      setUnsavedShift(pendingShift);
+      setFormError(message);
       setIsModalOpen(true);
     } finally {
       setIsSaving(false);
@@ -1682,7 +1698,11 @@ const overdueImportCandidates = useMemo(
     if (!conflictState) return;
     const { body, conflictTask, newFixedStart, newFixedStartDayOffset } = conflictState;
     setConflictState(null);
-    doCreateOrUpdate(body, conflictTask, newFixedStart, newFixedStartDayOffset);
+    doCreateOrUpdate(body, {
+      task: conflictTask,
+      start: newFixedStart,
+      dayOffset: newFixedStartDayOffset,
+    });
   };
 
   // Применение шаблона. Если расписание (с учётом начала дня и уже
@@ -1912,7 +1932,7 @@ const overdueImportCandidates = useMemo(
       }
     }
 
-    await doCreateOrUpdate(body, null, null);
+    await doCreateOrUpdate(body, editingTaskId === null ? null : unsavedShift);
   };
 
   const toggleTaskReminder = async (task) => {

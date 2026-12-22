@@ -130,3 +130,61 @@ it.each([0, 1])("editing a task keeps its status %s", async (status) => {
   expect(api.updateDayTask).toHaveBeenCalledTimes(1);
   expect(api.updateDayTask.mock.calls[0][2]).toMatchObject({ title: "Опечатка", status });
 });
+
+// Server double for creating a task: keeps rows, so a duplicate would be visible.
+function serveTasks(...rows) {
+  const server = { rows };
+  api.fetchDayTasks.mockImplementation(async (day) => (day === DAY ? server.rows.map((row) => ({ ...row })) : []));
+  api.createDayTask.mockImplementation(async (_day, body) => {
+    const created = { ...body, id: 100 + server.rows.length };
+    server.rows = [...server.rows, created];
+    return { ...created };
+  });
+  api.updateDayTask.mockImplementation(async (_day, id, body) => {
+    server.rows = server.rows.map((row) => (row.id === id ? { ...row, ...body, id } : row));
+    return { ...server.rows.find((row) => row.id === id) };
+  });
+  api.reorderDayTasks.mockResolvedValue({ ok: true });
+  return server;
+}
+
+it("retries only the reorder after a task was created", async () => {
+  const server = serveTasks(task(1, "Обед", { start_time: "12:00" }));
+  api.reorderDayTasks.mockRejectedValueOnce(new Error("502"));
+  await render();
+  await openCreateForm();
+  await type(field("title"), "Созвон");
+  await click(button("Начало–Конец"));
+  await type(field("start_time"), "10:00");
+  await type(field("end_time"), "11:00");
+  await submit();
+  expect(container.querySelector(".form-error-banner").textContent).toContain("Задача создана");
+  await submit();
+  expect(server.rows.filter((row) => row.title === "Созвон")).toHaveLength(1);
+  expect(api.reorderDayTasks).toHaveBeenCalledTimes(2);
+  expect(api.reorderDayTasks).toHaveBeenLastCalledWith(DAY, [101, 1]);
+  expect(field("title")).toBeNull();
+});
+
+it("retries the confirmed shift of a fixed task after a task was created", async () => {
+  const server = serveTasks(task(1, "Обед", { start_time: "06:00" }));
+  await openList();
+  const card = container.querySelector(".day-task-item");
+  card.getBoundingClientRect = () => ({ top: 0, height: 100 });
+  await act(async () => card.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 5 })));
+  await click(container.querySelector(".day-hover-insert--top"));
+  await type(field("title"), "Зарядка");
+  const [hours, minutes] = container.querySelectorAll(".task-duration-field input");
+  await type(hours, "01");
+  await type(minutes, "00");
+  await submit();
+  const update = api.updateDayTask.getMockImplementation();
+  api.updateDayTask.mockRejectedValueOnce(new Error("502"));
+  await click(button("Добавить (сдвинет задачу)"));
+  expect(server.rows[0].start_time).toBe("06:00");
+  api.updateDayTask.mockImplementation(update);
+  await submit();
+  expect(api.createDayTask).toHaveBeenCalledTimes(1);
+  expect(server.rows[0].start_time).toBe("07:00");
+  expect(field("title")).toBeNull();
+});
