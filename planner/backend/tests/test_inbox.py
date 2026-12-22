@@ -361,3 +361,41 @@ class TestReopenInboxTask:
         assert r.status_code == 200
         assert not self._is_completed(db, inbox_id)
         assert len(self._rows(db, inbox_id)) == 7
+
+    def _patch_week(self, client, headers, week_id, week_start, **fields):
+        r = client.patch(
+            f"/week-tasks/{week_id}",
+            headers=headers,
+            json={
+                "name": "Разобрать",
+                "start_date": week_start.isoformat(),
+                "end_date": (week_start + timedelta(days=6)).isoformat(),
+                **fields,
+            },
+        )
+        assert r.status_code == 200, r.text
+
+    @pytest.mark.parametrize("weeks_ago", [0, 1])
+    def test_completing_in_the_week_plan(self, client, db, auth_headers, weeks_ago):
+        monday = date.today() - timedelta(days=date.today().weekday(), weeks=weeks_ago)
+        inbox_id = self._assign(client, auth_headers, "week", {"week_start": monday.isoformat()})
+        week_id = self._rows(db, inbox_id)[0].source_week_task_id
+        self._patch_week(client, auth_headers, week_id, monday, status=1)
+        assert self._is_completed(db, inbox_id)
+        self._patch_week(client, auth_headers, week_id, monday, status=0)
+        assert not self._is_completed(db, inbox_id)
+
+    def test_reaching_the_volume_target_on_a_closed_day(self, client, db, auth_headers):
+        monday = date.today() - timedelta(days=date.today().weekday(), weeks=1)
+        inbox_id = self._assign(client, auth_headers, "week", {"week_start": monday.isoformat()})
+        first, second = self._rows(db, inbox_id)[:2]
+        week_id = first.source_week_task_id
+        self._set_status(client, auth_headers, second, 1)
+        self._set_status(client, auth_headers, second, 0)
+        self._patch_week(client, auth_headers, week_id, monday, task_type="volume", volume_value=10)
+        r = client.put(
+            f"/week-tasks/{week_id}/volume", headers=auth_headers,
+            json={"day": monday.isoformat(), "done": 10},
+        )
+        assert r.json()["status"] == 1
+        assert self._is_completed(db, inbox_id)

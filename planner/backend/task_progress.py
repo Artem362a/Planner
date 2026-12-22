@@ -128,6 +128,18 @@ def _close_pending_days(db: Session, user_id: int, pending: list[Any], last_done
     db.flush()
 
 
+def _inbox_source_id(days: list[Any]) -> int | None:
+    """Запись Inbox недельной задачи: ссылка на неё хранится только в днях."""
+    return next((row.source_inbox_task_id for row in days if row.source_inbox_task_id), None)
+
+
+def _complete_inbox_item(db: Session, user_id: int, source_inbox_id: int | None) -> None:
+    if source_inbox_id:
+        db.query(InboxTask).filter(
+            InboxTask.id == source_inbox_id, InboxTask.user_id == user_id
+        ).update({"completed_at": datetime.utcnow()}, synchronize_session=False)
+
+
 def complete_week_task_days(db: Session, user_id: int, week_task_id: int) -> None:
     """Недельную задачу (не recurring) выполнили целиком: закрываем её дни.
 
@@ -137,6 +149,7 @@ def complete_week_task_days(db: Session, user_id: int, week_task_id: int) -> Non
     if not days:
         return
     pending = [row for row in days if row.status == 0]
+    _complete_inbox_item(db, user_id, _inbox_source_id(days))
     _close_pending_days(db, user_id, pending, max(date.today(), days[0].day))
 
 
@@ -281,11 +294,7 @@ def sync_task_progress(
 
     # Если задача из Inbox и только что выполнена — фиксируем completed_at
     if old_status != task.status and task.status == 1:
-        source_inbox_id = getattr(task, "source_inbox_task_id", None)
-        if source_inbox_id:
-            inbox_row = db.query(InboxTask).filter(InboxTask.id == source_inbox_id, InboxTask.user_id == user_id).first()
-            if inbox_row is not None:
-                cast(Any, inbox_row).completed_at = datetime.utcnow()
+        _complete_inbox_item(db, user_id, getattr(task, "source_inbox_task_id", None))
     elif old_status == 1 and task.status == 0:
         _reopen_inbox_item(db, user_id, task, whole_week_task=whole_week_task)
 
