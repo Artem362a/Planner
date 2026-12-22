@@ -139,6 +139,27 @@ export async function revokeSession(sessionId) {
   return await handleResponse(res, "Failed to revoke session");
 }
 
+// Best effort for logout: it must finish even offline, so every error is ignored.
+// Plain fetch because handleResponse would redirect to /login on a 401.
+export async function revokeCurrentSession() {
+  try {
+    const options = {
+      headers: getAuthHeaders(),
+      signal: AbortSignal.timeout(3000),
+    };
+    const res = await fetch(`${API_URL}/auth/sessions`, options);
+    const current = (await res.json()).find((session) => session.is_current);
+    if (current) {
+      await fetch(`${API_URL}/auth/sessions/${current.id}`, {
+        ...options,
+        method: "DELETE",
+      });
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export async function revokeOtherSessions() {
   const res = await fetch(`${API_URL}/auth/sessions`, {
     method: "DELETE",

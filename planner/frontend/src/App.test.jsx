@@ -58,3 +58,31 @@ it("ends the session when the server rejects the token", async () => {
   expect(localStorage.getItem("access_token")).toBeNull();
   expect(container.textContent).toContain("landing");
 });
+
+function stubSessionApi(revoke) {
+  vi.stubGlobal("fetch", vi.fn(async (url, { method = "GET", headers } = {}) => {
+    if (url === "/api/auth/me") return json(USER);
+    if (headers?.Authorization !== "Bearer valid-token") return json({}, 401);
+    if (url === "/api/auth/sessions") return json([{ id: 8, is_current: false }, { id: 7, is_current: true }]);
+    return revoke(`${method} ${url}`);
+  }));
+}
+
+it("revokes only the current server session on logout", async () => {
+  const revoke = vi.fn(async () => json({ message: "ok" }));
+  stubSessionApi(revoke);
+  await render();
+  const logout = container.querySelector(".side-menu-logout");
+  await act(async () => { logout.click(); logout.click(); });
+  await vi.waitFor(() => expect(localStorage.getItem("access_token")).toBeNull());
+  expect(revoke.mock.calls).toEqual([["DELETE /api/auth/sessions/7"]]);
+});
+
+it("logs out locally even when the session cannot be revoked", async () => {
+  const revoke = vi.fn(async () => { throw new TypeError("Failed to fetch"); });
+  stubSessionApi(revoke);
+  await render();
+  await click(container.querySelector(".side-menu-logout"));
+  await vi.waitFor(() => expect(localStorage.getItem("access_token")).toBeNull());
+  expect(revoke).toHaveBeenCalled();
+});

@@ -20,7 +20,12 @@ import RegisterPage from "./pages/auth/RegisterPage";
 import AboutPage from "./pages/about/AboutPage";
 import FeedbackInboxPage from "./pages/feedback/FeedbackInboxPage";
 import NotificationSendPage from "./pages/notifications/NotificationSendPage";
-import { fetchMe, getToken, removeToken } from "./api/auth";
+import {
+  fetchMe,
+  getToken,
+  removeToken,
+  revokeCurrentSession,
+} from "./api/auth";
 import "./index.css";
 import VerifyEmailPage from "./pages/auth/VerifyEmailPage";
 import GoalsPage from "./pages/goals/GoalsPage";
@@ -303,6 +308,7 @@ const App = () => {
   const [authFailed, setAuthFailed] = React.useState(false);
   const [isAuthenticated, setIsAuthenticated] = React.useState(false);
   const [user, setUser] = React.useState(null);
+  const loggingOutRef = React.useRef(false);
 
   React.useEffect(() => {
     if (import.meta.env.DEV) {
@@ -356,7 +362,12 @@ const App = () => {
     applyTheme(theme);
   }, [user?.theme]);
 
-  function handleLogout() {
+  async function handleLogout() {
+    if (loggingOutRef.current) return;
+    loggingOutRef.current = true;
+
+    // Awaited before the redirect: a navigation would abort the requests.
+    await revokeCurrentSession();
     removeToken();
     setIsAuthenticated(false);
     setUser(null);
