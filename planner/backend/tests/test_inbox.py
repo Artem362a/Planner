@@ -399,3 +399,14 @@ class TestReopenInboxTask:
         )
         assert r.json()["status"] == 1
         assert self._is_completed(db, inbox_id)
+
+    def test_reopening_in_the_week_plan_on_a_later_day(self, client, db, auth_headers):
+        """Последний наступивший день создан заново, выполненным был понедельник."""
+        monday = date.today() - timedelta(days=date.today().weekday(), weeks=1)
+        inbox_id = self._assign(client, auth_headers, "week", {"week_start": monday.isoformat()})
+        first = self._rows(db, inbox_id)[0]
+        self._set_status(client, auth_headers, first, 1)
+        assert self._is_completed(db, inbox_id)
+        self._patch_week(client, auth_headers, first.source_week_task_id, monday, status=0)
+        assert [row.status for row in self._rows(db, inbox_id)] == [1, 0, 0, 0, 0, 0, 0]
+        assert not self._is_completed(db, inbox_id)

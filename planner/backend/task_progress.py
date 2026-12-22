@@ -179,14 +179,17 @@ def _reopen_inbox_item(db: Session, user_id: int, task: Any, *, whole_week_task:
 def reopen_week_task_day(db: Session, user_id: int, week_task_id: int) -> None:
     """Недельную задачу (не recurring) вернули в работу: открываем её последний
     наступивший день. Более ранние остаются выполненными, как и в плане дня."""
-    days = [row for row in _week_task_days(db, user_id, week_task_id) if not row.dismissed]
+    all_days = _week_task_days(db, user_id, week_task_id)
+    linked = next((row for row in all_days if row.source_inbox_task_id), None)
+    if linked is not None:
+        _reopen_inbox_item(db, user_id, linked, whole_week_task=True)
+    days = [row for row in all_days if not row.dismissed]
     if not days:
         return
     last_day = max(date.today(), days[0].day)
     current = [row for row in days if row.day <= last_day][-1]
     if current.status == 1:
         current.status = 0
-        _reopen_inbox_item(db, user_id, current, whole_week_task=True)
         sync_task_reminder(db, user_id, current)
         db.flush()
 
