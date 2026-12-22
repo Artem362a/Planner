@@ -460,3 +460,21 @@ def test_logging_volume_keeps_a_snoozed_reminder(client, db, user, auth_headers)
         assert client.put(url, headers=auth_headers, json=body).status_code == 200
         db.expire_all()
         assert db.query(Reminder).filter(Reminder.source_task_id == task.id).one().remind_at == snoozed_to
+
+
+def test_reopening_the_week_restores_one_reminder(client, db, user, auth_headers):
+    tomorrow = date.today() + timedelta(days=1)
+    created = _create(
+        client, auth_headers, task_type="recurring", volume_value=10,
+        start_date=tomorrow.isoformat(), end_date=tomorrow.isoformat(),
+    ).json()
+    task = db.query(DayTask).filter(DayTask.source_week_task_id == created["id"]).one()
+    task.start_time, task.remind_lead_min = time(10, 0), 10
+    db.commit()
+
+    for done, reminders in ((10, 0), (4, 1)):
+        r = client.put(
+            f"/day/{tomorrow}/tasks/{task.id}/volume", headers=auth_headers, json={"done": done}
+        )
+        assert r.status_code == 200
+        assert db.query(Reminder).filter(Reminder.source_task_id == task.id).count() == reminders

@@ -84,6 +84,8 @@ def sync_task_reminder(
                 source_task_id=task.id,
             )
         )
+        # Повторный вызов в том же запросе должен найти это напоминание.
+        db.flush()
         return
 
     rem_row = cast(Any, rem)
