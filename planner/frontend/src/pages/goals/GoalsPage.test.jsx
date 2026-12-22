@@ -132,6 +132,18 @@ it("keeps the form open after a stage failure and finishes only the rest on retr
   expect(api.createGoalStage).toHaveBeenCalledTimes(1);
 });
 
+it("saves the goal when a removed stage is already deleted elsewhere", async () => {
+  goals = [makeGoal({ has_stages: true, schedule_mode: "manual", stages: [makeStage(1), makeStage(2)] })];
+  await render();
+  await click('[title="Редактировать цель"]');
+  await click('[title="Удалить этап"]');
+  stored(1).stages.shift();
+  api.deleteGoalStage.mockRejectedValue(Object.assign(new Error("Stage not found"), { status: 404 }));
+  await submit();
+  expect(q(".goal-create-modal")).toBeNull();
+  expect(stored(1).stages.map((stage) => stage.id)).toEqual([2]);
+});
+
 it.each([
   ["focus", "toggleGoalFocus", '[title="В фокус"]', "Не удалось изменить фокус цели"],
   ["done", "updateGoal", '[title="Отметить завершённой"]', "Не удалось изменить статус цели"],

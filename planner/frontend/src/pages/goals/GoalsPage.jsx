@@ -110,11 +110,13 @@ function createEmptyForm() {
 async function saveStages(goal, stages, savedIds) {
   const result = { goal, createdIds: new Map(), deletedIds: new Set(), error: null };
 
-  const attempt = async (request) => {
+  const attempt = async (request, { isDelete = false } = {}) => {
     try {
       result.goal = await request();
       return true;
     } catch (error) {
+      // Этап уже удалили в другом месте: повтор ничего бы не изменил.
+      if (isDelete && error.status === 404) return true;
       console.error(error);
       result.error ||= error;
       return false;
@@ -124,7 +126,7 @@ async function saveStages(goal, stages, savedIds) {
   const keptIds = new Set(stages.filter((s) => !s._isNew).map((s) => s.id));
   for (const id of savedIds) {
     if (keptIds.has(id)) continue;
-    if (await attempt(() => deleteGoalStage(goal.id, id))) result.deletedIds.add(id);
+    if (await attempt(() => deleteGoalStage(goal.id, id), { isDelete: true })) result.deletedIds.add(id);
   }
 
   // Индекс в массиве = визуальный порядок (в т.ч. после
