@@ -178,6 +178,22 @@ class TestOverdueCandidates:
         titles = [c["title"] for c in r.json()]
         assert "ancient" not in titles
 
+    def test_overdue_offered_once_and_not_when_already_in_the_day(self, client, db, user, auth_headers):
+        from db import DayTask
+
+        end = MONDAY - timedelta(days=3)
+        for name in ("Twin", " twin ", "planned"):
+            _add_week_task(db, user.id, name=name, start_date=end, end_date=end)
+        db.add(DayTask(
+            user_id=user.id, day=MONDAY, title="Planned", priority="medium", status=0, order_index=0,
+        ))
+        db.commit()
+
+        r = client.get(f"/week-import-candidates/{MONDAY.isoformat()}", headers=auth_headers)
+        assert [(c["title"], c["import_day"], c["is_overdue"]) for c in r.json()] == [
+            ("Twin", MONDAY.isoformat(), True)
+        ]
+
     def test_recurring_never_overdue(self, client, db, user, auth_headers):
         """Recurring tasks must not show in the overdue bucket."""
         end = MONDAY - timedelta(days=3)
@@ -284,6 +300,19 @@ class TestImportWeekTasks:
                 "items": [
                     {"week_task_id": 99999, "import_day": MONDAY.isoformat()}
                 ],
+            },
+        )
+        assert r.status_code == 200
+        assert r.json() == []
+
+    def test_import_skips_a_day_outside_the_schedule(self, client, db, user, auth_headers):
+        wt = _add_week_task(db, user.id, task_type="recurring", repeat_days=[2])
+        r = client.post(
+            "/day/import-week-tasks",
+            headers=auth_headers,
+            json={
+                "target_day": MONDAY.isoformat(),
+                "items": [{"week_task_id": wt.id, "import_day": MONDAY.isoformat()}],
             },
         )
         assert r.status_code == 200
