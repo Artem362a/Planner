@@ -1,7 +1,11 @@
 """Tests for /day-templates/* and /week-templates/* endpoints."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, time
+
+from sqlalchemy.orm import Session
+
+from dependencies import get_db
 
 
 TODAY = date.today().isoformat()
@@ -150,6 +154,29 @@ class TestApplyDayTemplate:
 
         settings = client.get(f"/day/{TODAY}/settings", headers=auth_headers).json()
         assert settings["start_time"] == "07:30"
+
+    def test_apply_with_day_start_creates_one_settings_row(self, _txn, client, db, user, auth_headers):
+        from db import DaySettings
+
+        # The shared client autoflushes, production sessions do not.
+        def override_get_db():
+            session = Session(bind=_txn, join_transaction_mode="create_savepoint", autoflush=False)
+            try:
+                yield session
+            finally:
+                session.close()
+
+        client.app.dependency_overrides[get_db] = override_get_db
+        tpl = client.post(
+            "/day-templates",
+            headers=auth_headers,
+            json={"name": "tpl", "color": "#abc", "tasks": [{"title": "A"}], "day_start": "07:30"},
+        ).json()
+        r = client.post(f"/day-templates/{tpl['id']}/apply/{TODAY}", headers=auth_headers)
+        assert r.status_code == 200
+
+        rows = db.query(DaySettings).filter(DaySettings.user_id == user.id).all()
+        assert [(row.start_time, row.plan_locked) for row in rows] == [(time(7, 30), True)]
 
     def test_apply_without_day_start_keeps_settings(self, client, auth_headers):
         client.put(

@@ -1,7 +1,9 @@
 """Tests for /day/* and /day-tasks/* endpoints."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, time, timedelta
+
+import pytest
 
 
 TODAY = date.today().isoformat()
@@ -249,6 +251,26 @@ class TestDaySettings:
         r = client.get(f"/day/{yesterday}/settings", headers=auth_headers)
         assert r.json()["start_time"] == "06:00"
 
+    @pytest.mark.parametrize("offset, expected", [(2, "09:00"), (0, "06:00")])
+    @pytest.mark.parametrize("method, path, body", [
+        ("POST", "/day/{day}/tasks", {"title": "t"}),
+        ("PUT", "/day-notes/{day}", {"text": "note"}),
+    ], ids=["task", "note"])
+    def test_first_action_keeps_the_start_shown_before_it(
+        self, client, db, user, auth_headers, offset, expected, method, path, body
+    ):
+        user.default_day_start_time = time(9, 0)
+        db.commit()
+        day = (date.today() + timedelta(days=offset)).isoformat()
+
+        def start_time():
+            return client.get(f"/day/{day}/settings", headers=auth_headers).json()["start_time"]
+
+        assert start_time() == expected
+        r = client.request(method, path.format(day=day), headers=auth_headers, json=body)
+        assert r.status_code == 200
+        assert start_time() == expected
+
     def test_save_settings_persists(self, client, auth_headers):
         r = client.put(
             f"/day/{TODAY}/settings",
@@ -464,6 +486,133 @@ class TestReschedule:
             json={"new_date": (date.today() - timedelta(days=2)).isoformat()},
         )
         assert r.status_code == 400
+
+
+class TestRescheduleWeekInstance:
+    """Offsets are days from today."""
+
+    def _create(self, client, headers, start, end, **overrides):
+        r = client.post("/week-tasks", headers=headers, json={
+            "name": "w",
+            "start_date": self._day(start).isoformat(),
+            "end_date": self._day(end).isoformat(),
+            **overrides,
+        })
+        assert r.status_code == 200, r.text
+        return r.json()["id"]
+
+    def _day(self, offset):
+        return date.today() + timedelta(days=offset)
+
+    def _instances(self, db, week_id):
+        from db import DayTask
+
+        db.expire_all()
+        rows = (
+            db.query(DayTask)
+            .filter(DayTask.source_week_task_id == week_id)
+            .order_by(DayTask.day, DayTask.id)
+            .all()
+        )
+        return [((row.day - date.today()).days, row.id) for row in rows]
+
+    def _move(self, client, headers, task_id, offset):
+        return client.post(
+            f"/day-tasks/{task_id}/reschedule",
+            headers=headers,
+            json={"new_date": self._day(offset).isoformat()},
+        )
+
+    def test_today_moves_to_a_free_day(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, 0, 0)
+        [(_, task_id)] = self._instances(db, week_id)
+        assert self._move(client, auth_headers, task_id, 1).status_code == 200
+        assert [day for day, _ in self._instances(db, week_id)] == [1]
+
+    def test_occupied_target_is_reused(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, 0, 2)
+        ids = dict(self._instances(db, week_id))
+        r = self._move(client, auth_headers, ids[0], 1)
+        assert r.status_code == 200
+        assert r.json()["id"] == ids[1]
+        assert self._instances(db, week_id) == [(1, ids[1]), (2, ids[2])]
+
+        # Repeating the call must not add anything.
+        assert self._move(client, auth_headers, ids[0], 1).status_code == 404
+        assert self._instances(db, week_id) == [(1, ids[1]), (2, ids[2])]
+
+    @pytest.mark.parametrize("carry_over", [False, True])
+    def test_completed_target_does_not_swallow_the_moved_day(
+        self, client, db, auth_headers, carry_over
+    ):
+        from db import DayTask
+
+        week_id = self._create(client, auth_headers, -1, 0, task_type="recurring")
+        ids = dict(self._instances(db, week_id))
+        r = client.patch(
+            f"/day/{self._day(0)}/tasks/{ids[0]}",
+            headers=auth_headers,
+            json={"title": "w", "status": 1},
+        )
+        assert r.status_code == 200, r.text
+
+        if carry_over:
+            r = client.post(f"/day/{self._day(-1)}/carry-over", headers=auth_headers)
+            assert (r.json()["moved"], r.json()["skipped"]) == (1, 0)
+        else:
+            r = self._move(client, auth_headers, ids[-1], 0)
+            assert r.status_code == 200, r.text
+            assert r.json()["status"] == 0
+
+        rows = self._instances(db, week_id)
+        assert [day for day, _ in rows] == [0, 0]
+        assert {task_id: db.get(DayTask, task_id).status for _, task_id in rows} == {
+            ids[0]: 1,
+            rows[1][1]: 0,
+        }
+
+    def test_pending_target_is_reused_next_to_a_completed_one(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, -2, 0, task_type="recurring")
+        ids = dict(self._instances(db, week_id))
+        client.patch(
+            f"/day/{self._day(0)}/tasks/{ids[0]}",
+            headers=auth_headers,
+            json={"title": "w", "status": 1},
+        )
+        first = self._move(client, auth_headers, ids[-2], 0).json()
+        second = self._move(client, auth_headers, ids[-1], 0).json()
+        assert second["id"] == first["id"]
+        assert self._instances(db, week_id) == [(0, ids[0]), (0, first["id"])]
+
+    def test_ignored_target_becomes_visible_again(self, client, db, auth_headers):
+        from db import DayTask
+
+        week_id = self._create(client, auth_headers, 0, 1)
+        ids = dict(self._instances(db, week_id))
+        client.delete(f"/day-tasks/{ids[1]}/dismiss", headers=auth_headers)
+        assert self._move(client, auth_headers, ids[0], 1).status_code == 200
+        db.expire_all()
+        assert db.get(DayTask, ids[1]).dismissed is False
+
+    def test_same_day_changes_nothing(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, 1, 1)
+        before = self._instances(db, week_id)
+        r = self._move(client, auth_headers, before[0][1], 1)
+        assert r.status_code == 200
+        assert r.json()["id"] == before[0][1]
+        assert self._instances(db, week_id) == before
+
+    def test_recurring_keeps_its_other_days(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, -5, -1, task_type="recurring")
+        ids = dict(self._instances(db, week_id))
+        assert self._move(client, auth_headers, ids[-1], 1).status_code == 200
+        assert [day for day, _ in self._instances(db, week_id)] == [-5, -4, -3, -2, 1]
+
+    def test_overdue_ordinary_task_collapses_its_past_days(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, -4, -2)
+        ids = dict(self._instances(db, week_id))
+        assert self._move(client, auth_headers, ids[-4], 1).status_code == 200
+        assert [day for day, _ in self._instances(db, week_id)] == [1]
 
 
 class TestCarryOver:

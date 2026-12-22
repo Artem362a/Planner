@@ -365,8 +365,20 @@ def update_task(
     if db_task is None:
         raise HTTPException(404, "Task not found")
 
-    lock_day_plan(db, current_user_row.id, d)
     task = cast(DayTaskRow, db_task)
+    if body.source_week_task_id is not None and body.source_week_task_id != task.source_week_task_id:
+        own_week_task = (
+            db.query(WeekTask.id)
+            .filter(
+                WeekTask.id == body.source_week_task_id,
+                WeekTask.user_id == current_user_row.id,
+            )
+            .first()
+        )
+        if own_week_task is None:
+            raise HTTPException(404, "Week task not found")
+
+    lock_day_plan(db, current_user_row.id, d)
     old_status = task.status
 
     if body.title is not None:
@@ -669,18 +681,22 @@ def dismiss_overdue_task(
     return {"ok": True}
 
 
-def _week_instance_exists(
+def _pending_week_instance(
     db: Session,
     user_id: int,
     source_week_task_id: int,
     target_date: date,
     exclude_id: int | None = None,
 ):
-    """Есть ли на target_date инстанс той же недельной задачи (кроме exclude_id)."""
+    """Незакрытый инстанс той же недельной задачи на target_date (кроме exclude_id).
+
+    Выполненный не подходит: переносимая задача пропала бы вместе с ним.
+    """
     q = db.query(DayTask).filter(
         DayTask.user_id == user_id,
         DayTask.source_week_task_id == source_week_task_id,
         DayTask.day == target_date,
+        DayTask.status == 0,
     )
     if exclude_id is not None:
         q = q.filter(DayTask.id != exclude_id)
@@ -717,11 +733,18 @@ def _moved_task_row(user_id: int, t: Any, new_date: date, order_index: int) -> D
     )
 
 
-def _add_volume(target: Any, amount: int | None) -> None:
-    """Перенести сделанный объём с удаляемого экземпляра, чтобы прогресс
-    объёмной недельной задачи не «откатился» при переносе."""
-    if amount:
-        target.volume_done = int(getattr(target, "volume_done", None) or 0) + int(amount)
+def _remove_moved_source(db: Session, user_id: int, t: Any) -> None:
+    """Убрать экземпляр, который переехал на другой день.
+
+    Записанный объём — факт своего дня (и своей недели), поэтому такая строка
+    остаётся на месте, но больше не считается незакрытой.
+    """
+    if t.volume_done is None:
+        db.delete(t)
+        return
+    t.dismissed = True
+    t.remind_lead_min = None
+    sync_task_reminder(db, user_id, t)
 
 
 @router.post("/day/{day}/carry-over")
@@ -776,25 +799,24 @@ def carry_over_unfinished(
         # Недельная задача уже стоит на завтрашней дате по расписанию — не плодим
         # дубль: просто убираем сегодняшний незакрытый инстанс.
         existing = (
-            _week_instance_exists(
+            _pending_week_instance(
                 db, current_user_row.id, t.source_week_task_id, target, exclude_id=t.id
             )
             if t.source_week_task_id is not None
             else None
         )
         if existing is not None:
-            _add_volume(existing, t.volume_done)
-            db.delete(task)
+            existing.dismissed = False
+            _remove_moved_source(db, current_user_row.id, t)
             skipped += 1
             continue
 
         new_task = _moved_task_row(current_user_row.id, t, target, next_order)
-        _add_volume(new_task, t.volume_done)
         next_order += 1
         db.add(new_task)
         db.flush()
         sync_task_reminder(db, current_user_row.id, cast(Any, new_task))
-        db.delete(task)
+        _remove_moved_source(db, current_user_row.id, t)
         moved += 1
 
     db.flush()
@@ -828,38 +850,61 @@ def reschedule_task(
         raise HTTPException(404, "Task not found")
 
     t = cast(Any, task)
+    if body.new_date == t.day:
+        return _task_to_out(cast(DayTaskRow, task))
+
     lock_day_plan(db, current_user_row.id, t.day)
     lock_day_plan(db, current_user_row.id, body.new_date)
 
-    carried_volume = 0
+    moved_rows = [t]
+    new_task: Any = None
     if t.source_week_task_id is not None:
-        stale = db.query(DayTask).filter(
-            DayTask.user_id == current_user_row.id,
-            DayTask.source_week_task_id == t.source_week_task_id,
-            DayTask.day < today,
-            DayTask.status == 0,
+        week_task = (
+            db.query(WeekTask)
+            .filter(
+                WeekTask.id == t.source_week_task_id,
+                WeekTask.user_id == current_user_row.id,
+            )
+            .first()
         )
-        carried_volume = sum(int(row.volume_done or 0) for row in stale.all())
-        stale.delete(synchronize_session=False)
+        # Просроченная обычная задача показана одной карточкой за все прошлые
+        # дни, поэтому они уходят вместе. Дни повторяющейся независимы.
+        if week_task is None or cast(Any, week_task).task_type != "recurring":
+            moved_rows += (
+                db.query(DayTask)
+                .filter(
+                    DayTask.user_id == current_user_row.id,
+                    DayTask.source_week_task_id == t.source_week_task_id,
+                    DayTask.id != t.id,
+                    DayTask.day < today,
+                    DayTask.status == 0,
+                )
+                .all()
+            )
+        new_task = _pending_week_instance(
+            db, current_user_row.id, t.source_week_task_id, body.new_date, exclude_id=t.id
+        )
+
+    if new_task is None:
+        max_order = (
+            db.query(DayTask.order_index)
+            .filter(DayTask.user_id == current_user_row.id, DayTask.day == body.new_date)
+            .order_by(DayTask.order_index.desc())
+            .first()
+        )
+        new_task = _moved_task_row(
+            current_user_row.id,
+            t,
+            body.new_date,
+            (max_order[0] + 1) if max_order else 0,
+        )
+        db.add(new_task)
     else:
-        db.delete(task)
+        new_task.dismissed = False
 
-    max_order = (
-        db.query(DayTask.order_index)
-        .filter(DayTask.user_id == current_user_row.id, DayTask.day == body.new_date)
-        .order_by(DayTask.order_index.desc())
-        .first()
-    )
+    for row in moved_rows:
+        _remove_moved_source(db, current_user_row.id, row)
 
-    new_task = _moved_task_row(
-        current_user_row.id,
-        t,
-        body.new_date,
-        (max_order[0] + 1) if max_order else 0,
-    )
-    _add_volume(new_task, carried_volume)
-
-    db.add(new_task)
     db.flush()
     _validate_day_timeline_limit(db, current_user_row, body.new_date)
     sync_task_reminder(db, current_user_row.id, cast(Any, new_task))

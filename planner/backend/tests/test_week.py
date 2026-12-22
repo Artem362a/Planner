@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
 
 
 # Use a fixed historical Monday so weekdays and dates are deterministic.
@@ -490,6 +491,99 @@ class TestUpdateWeekTask:
         )
         weekdays = sorted(t.day.weekday() for t in remaining)
         assert weekdays == [0, 2, 4]
+
+
+class TestEditKeepsMovedInstance:
+    """Offsets are days from today."""
+
+    def _body(self, start, end, **overrides):
+        today = date.today()
+        return {
+            "name": "w",
+            "start_date": (today + timedelta(days=start)).isoformat(),
+            "end_date": (today + timedelta(days=end)).isoformat(),
+            **overrides,
+        }
+
+    def _create(self, client, headers, start, end):
+        r = client.post("/week-tasks", headers=headers, json=self._body(start, end))
+        return r.json()["id"]
+
+    def _patch(self, client, headers, week_id, body):
+        r = client.patch(f"/week-tasks/{week_id}", headers=headers, json=body)
+        assert r.status_code == 200, r.text
+
+    def _instances(self, db, week_id):
+        from db import DayTask
+
+        db.expire_all()
+        rows = db.query(DayTask).filter(DayTask.source_week_task_id == week_id).all()
+        return {(row.day - date.today()).days: row for row in rows}
+
+    def _set_status(self, client, headers, task, status):
+        r = client.patch(
+            f"/day/{task.day}/tasks/{task.id}",
+            headers=headers,
+            json={"title": task.title, "status": status},
+        )
+        assert r.status_code == 200, r.text
+
+    def _overdue_moved_to_tomorrow(self, client, db, headers):
+        week_id = self._create(client, headers, -4, -2)
+        first = self._instances(db, week_id)[-4]
+        tomorrow = date.today() + timedelta(days=1)
+        moved_id = client.post(
+            f"/day-tasks/{first.id}/reschedule",
+            headers=headers,
+            json={"new_date": tomorrow.isoformat()},
+        ).json()["id"]
+        client.patch(
+            f"/day/{tomorrow}/tasks/{moved_id}",
+            headers=headers,
+            json={"title": "w", "start_time": "10:00", "duration_min": 45},
+        )
+        return week_id, moved_id
+
+    @pytest.mark.parametrize("change", [{"name": "renamed"}, {"important": True}, {"status": 1}])
+    def test_unchanged_dates_leave_it_in_place(self, client, db, auth_headers, change):
+        week_id, moved_id = self._overdue_moved_to_tomorrow(client, db, auth_headers)
+        self._patch(client, auth_headers, week_id, self._body(-4, -2, **change))
+
+        rows = self._instances(db, week_id)
+        assert list(rows) == [1]
+        assert (rows[1].id, rows[1].duration_min) == (moved_id, 45)
+        assert rows[1].start_time is not None
+        assert rows[1].title == change.get("name", "w")
+
+    def test_reopening_does_not_bring_back_the_old_days(self, client, db, auth_headers):
+        week_id, _ = self._overdue_moved_to_tomorrow(client, db, auth_headers)
+        self._set_status(client, auth_headers, self._instances(db, week_id)[1], 1)
+        self._patch(client, auth_headers, week_id, self._body(-4, -2, status=0))
+        assert list(self._instances(db, week_id)) == [1]
+
+    def test_new_dates_add_only_the_new_days(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, 0, 2)
+        today_task = self._instances(db, week_id)[0]
+        client.post(
+            f"/day-tasks/{today_task.id}/reschedule",
+            headers=auth_headers,
+            json={"new_date": (date.today() + timedelta(days=5)).isoformat()},
+        )
+        self._patch(client, auth_headers, week_id, self._body(0, 3))
+        assert sorted(self._instances(db, week_id)) == [1, 2, 3, 5]
+
+    def test_reopening_restores_the_days_removed_by_completion(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, 0, 2)
+        self._set_status(client, auth_headers, self._instances(db, week_id)[0], 1)
+        assert sorted(self._instances(db, week_id)) == [0]
+        self._patch(client, auth_headers, week_id, self._body(0, 2, status=0))
+        assert sorted(self._instances(db, week_id)) == [0, 1, 2]
+
+    def test_editing_a_completed_task_adds_no_pending_days(self, client, db, auth_headers):
+        week_id = self._create(client, auth_headers, 0, 2)
+        self._set_status(client, auth_headers, self._instances(db, week_id)[0], 1)
+        self._patch(client, auth_headers, week_id, self._body(0, 3, status=1))
+        assert sorted(self._instances(db, week_id)) == [0]
 
 
 class TestDeleteWeekTask:

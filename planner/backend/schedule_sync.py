@@ -27,6 +27,7 @@ from db import (
     ScheduleSyncAlert,
     TaskCategory,
     TelegramLink,
+    User,
 )
 
 
@@ -419,7 +420,19 @@ def lock_day_plan(db: Session, user_id: int, target_day: date) -> None:
         .first()
     )
     if settings is None:
-        db.add(DaySettings(user_id=user_id, day=target_day, plan_locked=True))
+        # Без строки будущий день показывается с личным началом дня: сохраняем
+        # его, иначе первое же действие сдвинуло бы день на 06:00.
+        start_time = None
+        if target_day > date.today():
+            start_time = (
+                db.query(User.default_day_start_time).filter(User.id == user_id).scalar()
+            )
+        db.add(DaySettings(
+            user_id=user_id,
+            day=target_day,
+            start_time=start_time or time(6, 0),
+            plan_locked=True,
+        ))
     else:
         settings.plan_locked = True
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any, cast
+from typing import Any, Callable, cast
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, or_
@@ -32,19 +32,30 @@ def _get_next_day_order(db: Session, user_id: int, d: date) -> int:
     return (max_order[0] + 1) if max_order else 0
 
 
-def _sync_day_tasks_for_week_task(db: Session, week_task: Any, user_id: int) -> None:
-    """Создаёт DayTask для каждого дня диапазона, если их ещё нет."""
-    raw_repeat_days = getattr(week_task, "repeat_days", None) or []
-    repeat_days_set: set[int] = set()
-    for rd in raw_repeat_days:
+def _schedule_check(row: Any) -> Callable[[date], bool]:
+    """Проверка «день входит в расписание» по текущим датам и дням повтора row."""
+    start, end = row.start_date, row.end_date
+    repeat_days: set[int] = set()
+    for rd in (getattr(row, "repeat_days", None) or []):
         try:
-            repeat_days_set.add(int(rd))
+            repeat_days.add(int(rd))
         except (TypeError, ValueError):
             pass
+    return lambda d: start <= d <= end and (not repeat_days or d.weekday() in repeat_days)
+
+
+def _sync_day_tasks_for_week_task(
+    db: Session, week_task: Any, user_id: int, wanted: Callable[[date], bool] | None = None
+) -> None:
+    """Создаёт DayTask для каждого дня диапазона, если их ещё нет.
+
+    wanted сужает создание до нужных дней расписания.
+    """
+    in_schedule = _schedule_check(week_task)
 
     d = week_task.start_date
     while d <= week_task.end_date:
-        if repeat_days_set and d.weekday() not in repeat_days_set:
+        if not in_schedule(d) or (wanted is not None and not wanted(d)):
             d += timedelta(days=1)
             continue
 
@@ -453,6 +464,8 @@ def api_update_week_task(
         raise HTTPException(404, "Week task not found")
 
     row = cast(Any, db_row)
+    was_scheduled = _schedule_check(row)
+    old_status = row.status
 
     row.name = body.name
     row.start_date = body.start_date
@@ -476,43 +489,52 @@ def api_update_week_task(
         DayTask.user_id == current_user_row.id,
         DayTask.source_week_task_id == task_id,
         DayTask.status == 0,
-        DayTask.day >= body.start_date,
-        DayTask.day <= body.end_date,
     ).update({"title": body.name, "category": body.category}, synchronize_session=False)
 
-    # Удаляем незавершённые дневные задачи вне нового диапазона
-    db.query(DayTask).filter(
-        DayTask.user_id == current_user_row.id,
-        DayTask.source_week_task_id == task_id,
-        DayTask.status == 0,
-        or_(DayTask.day < body.start_date, DayTask.day > body.end_date),
-    ).delete(synchronize_session=False)
-
-    # Для recurring: удаляем дни внутри диапазона, которые не входят в новый repeat_days
-    new_repeat_days_set: set[int] = set()
-    for rd in (body.repeat_days or []):
-        try:
-            new_repeat_days_set.add(int(rd))
-        except (TypeError, ValueError):
-            pass
-    if new_repeat_days_set:
-        in_range_tasks = (
-            db.query(DayTask)
-            .filter(
-                DayTask.user_id == current_user_row.id,
-                DayTask.source_week_task_id == task_id,
-                DayTask.status == 0,
-                DayTask.day >= body.start_date,
-                DayTask.day <= body.end_date,
-            )
-            .all()
+    # Удаляем незавершённые дни, выпавшие из расписания. Экземпляр, перенесённый
+    # пользователем за пределы прежнего расписания, не трогаем. День с записанным
+    # объёмом закрываем, а не удаляем: иначе прогресс задачи уменьшится.
+    in_schedule = _schedule_check(row)
+    pending_rows = (
+        db.query(DayTask)
+        .filter(
+            DayTask.user_id == current_user_row.id,
+            DayTask.source_week_task_id == task_id,
+            DayTask.status == 0,
         )
-        for dt in in_range_tasks:
-            if cast(Any, dt).day.weekday() not in new_repeat_days_set:
-                db.delete(dt)
+        .all()
+    )
+    for raw_day_task in pending_rows:
+        day_task = cast(Any, raw_day_task)
+        if not was_scheduled(day_task.day) or in_schedule(day_task.day):
+            continue
+        if day_task.volume_done is None:
+            db.delete(raw_day_task)
+        elif not day_task.dismissed:
+            day_task.status = 1
+            sync_task_reminder(db, current_user_row.id, day_task)
+    db.flush()
 
-    # Создаём дневные задачи для новых дней диапазона
-    _sync_day_tasks_for_week_task(db, cast(Any, db_row), current_user_row.id)
+    if row.status != 1:
+        # Выполнение дня убирает следующие за ним дни; снятая галочка
+        # возвращает именно их, а не дни, с которых задачу перенесли.
+        last_day = None
+        if old_status == 1:
+            last_day = (
+                db.query(func.max(DayTask.day))
+                .filter(
+                    DayTask.user_id == current_user_row.id,
+                    DayTask.source_week_task_id == task_id,
+                )
+                .scalar()
+            )
+        _sync_day_tasks_for_week_task(
+            db,
+            row,
+            current_user_row.id,
+            lambda d: not was_scheduled(d)
+            or (old_status == 1 and (last_day is None or d > last_day)),
+        )
 
     # Подтягиваем подзадачи в уже существующие дневные задачи, у которых их нет
     # (например, подзадачи добавили в недельную задачу уже после её создания —
