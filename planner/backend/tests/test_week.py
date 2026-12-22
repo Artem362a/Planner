@@ -819,6 +819,43 @@ class TestStatusChangeReachesDays:
         assert self._log(client, auth_headers, week_id, log_offset, 30)["status"] == 1
         assert self._statuses(db, week_id) == {-1: 1, 0: 1}
 
+    @pytest.mark.parametrize("complete_by", ["week", "day", "volume"])
+    def test_reopening_restores_days_around_volume_logged_ahead(
+        self, client, db, auth_headers, complete_by
+    ):
+        volume = {"task_type": "volume", "volume_value": 100}
+        week_id = self._create(client, auth_headers, -1, 4, **volume)
+        self._log(client, auth_headers, week_id, 3, 5)
+        if complete_by == "week":
+            self._patch(client, auth_headers, week_id, -1, 4, status=1, **volume)
+        elif complete_by == "volume":
+            assert self._log(client, auth_headers, week_id, 0, 95)["status"] == 1
+        else:
+            row = self._rows(db, week_id)[0]
+            r = client.patch(
+                f"/day/{row.day}/tasks/{row.id}", headers=auth_headers, json={"title": "w", "status": 1}
+            )
+            assert r.status_code == 200
+        assert self._statuses(db, week_id) == {-1: 1, 0: 1, 3: 1}
+
+        self._patch(client, auth_headers, week_id, -1, 4, status=0, **volume)
+        assert self._statuses(db, week_id) == {-1: 1, 0: 0, 1: 0, 2: 0, 3: 1, 4: 0}
+
+    @pytest.mark.parametrize("logged, expected", [
+        ([2], {1: 0, 2: 1, 3: 0}),
+        ([1, 2], {1: 0, 2: 1, 3: 0}),
+    ], ids=["later_day", "first_day_too"])
+    def test_reopening_a_future_volume_task_restores_its_days(
+        self, client, db, auth_headers, logged, expected
+    ):
+        volume = {"task_type": "volume", "volume_value": 100}
+        week_id = self._create(client, auth_headers, 1, 3, **volume)
+        for offset in logged:
+            self._log(client, auth_headers, week_id, offset, 5)
+        self._patch(client, auth_headers, week_id, 1, 3, status=1, **volume)
+        self._patch(client, auth_headers, week_id, 1, 3, status=0, **volume)
+        assert self._statuses(db, week_id) == expected
+
     def test_stopping_a_recurring_task_does_not_complete_its_days(self, client, db, auth_headers):
         week_id = self._create(client, auth_headers, -2, 0, task_type="recurring")
         self._patch(client, auth_headers, week_id, -2, 0, task_type="recurring", status=1)

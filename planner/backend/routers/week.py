@@ -538,16 +538,24 @@ def api_update_week_task(
     if row.status != 1:
         # Выполнение дня убирает следующие за ним дни; снятая галочка
         # возвращает именно их, а не дни, с которых задачу перенесли.
+        # Будущий день с объёмом каскад оставляет на месте, а соседние с ним
+        # убирает, поэтому последним выполненным он не считается.
         last_day = None
         if old_status == 1:
-            last_day = (
-                db.query(func.max(DayTask.day))
+            today = date.today()
+            day_rows = (
+                db.query(DayTask.day, DayTask.volume_done)
                 .filter(
                     DayTask.user_id == current_user_row.id,
                     DayTask.source_week_task_id == task_id,
                 )
-                .scalar()
+                .all()
             )
+            closed_days = [
+                d for d, volume_done in day_rows
+                if d <= today or volume_done is None or not was_scheduled(d)
+            ]
+            last_day = max(closed_days) if closed_days else min((d for d, _ in day_rows), default=None)
         _sync_day_tasks_for_week_task(
             db,
             row,
