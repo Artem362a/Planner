@@ -38,6 +38,7 @@ import { moveTaskGroup } from "../../../utils/dayTaskDrag";
 import DayGoalsPanel from "../../goals/DayGoalsPanel";
 import DailySuccessesButton from "./DailySuccessesButton";
 import DayNotes from "./DayNotes";
+import DayStartInput from "./DayStartInput";
 import { errorText } from "../errorText";
 import ErrorNotice from "./ErrorNotice";
 import { useTaskChanges, withSubtaskDone } from "./useTaskChanges";
@@ -244,7 +245,11 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const bulkDeleteInFlightRef = useRef(false);
   const dragHoverTimerRef = useRef(null);
   const dragHoverTargetRef = useRef(null);
-  const [dayStartTime, setDayStartTime] = useState("06:00");
+  const [savedDayStart, setSavedDayStart] = useState("06:00");
+  // Введённое, но ещё не сохранённое начало дня; в режиме шаблона — начало дня шаблона.
+  const [dayStartEdit, setDayStartEdit] = useState(null);
+  const dayStartTime = dayStartEdit ?? savedDayStart;
+  const dayStartSaveRef = useRef(Promise.resolve());
   const [nextDayTasks, setNextDayTasks] = useState([]);
   const [nextDayStartTime, setNextDayStartTime] = useState("06:00");
 
@@ -389,8 +394,10 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const loadDayStart = useCallback(async () => {
     const view = viewRef.current;
     if (view.day !== dayString) return;
+    // Недавний ввод мог ещё не дойти до сервера — иначе получим старое время.
+    await dayStartSaveRef.current;
     const data = await fetchDaySettings(dayString);
-    if (viewRef.current === view) setDayStartTime(data?.start_time || "06:00");
+    if (viewRef.current === view) setSavedDayStart(data?.start_time || "06:00");
   }, [dayString]);
 
   useEffect(() => {
@@ -400,11 +407,12 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     setTasks([]);
     setTasksLoaded(false);
     setTasksLoadFailed(false);
+    setDayStartEdit(null);
     const view = viewRef.current;
     loadTasks();
     loadDayStart().catch((err) => {
       console.error(err);
-      if (viewRef.current === view) setDayStartTime("06:00");
+      if (viewRef.current === view) setSavedDayStart("06:00");
     });
   }, [loadTasks, loadDayStart, isTemplateMode]);
 
@@ -542,9 +550,28 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     setViewMode("list");
     setIsApplyTemplateOpen(false);
     setExpandedTaskId(null);
-    setDayStartTime(tpl.day_start || "06:00");
+    setDayStartEdit(tpl.day_start || "06:00");
     setTemplateSaveDayStart(!!tpl.day_start);
     onTemplateModeChange?.(tpl);
+  };
+
+  // Запросы идут по очереди, чтобы на сервере осталось последнее введённое время.
+  const saveDayStart = (value) => {
+    // Не watchView: при смене дня несохранённое время досылается уже после переключения.
+    const isShown = () => viewRef.current.day === dayString;
+    const clearEdit = () => setDayStartEdit((prev) => (prev === value ? null : prev));
+    dayStartSaveRef.current = dayStartSaveRef.current
+      .then(() => saveDaySettings(dayString, value))
+      .then(() => {
+        if (!isShown()) return;
+        setSavedDayStart(value);
+        clearEdit();
+      })
+      .catch((err) => {
+        console.error(err);
+        setBulkActionError(errorText(err, "Не удалось сохранить начало дня."));
+        if (isShown()) clearEdit();
+      });
   };
 
   const unfinishedCount = tasks.filter((t) => Number(t.status) !== 1).length;
@@ -2344,24 +2371,14 @@ const overdueImportCandidates = useMemo(
 
         <div className="day-start-bar">
           <span>Начало дня:</span>
-          <input
-            type="time"
+          {/* В режиме шаблона начало дня сохраняется вместе с шаблоном
+              (кнопка «Сохранить шаблон»), а не в настройки реального дня. */}
+          <DayStartInput
+            key={isTemplateMode ? "template" : dayString}
             value={dayStartTime}
             disabled={isTemplateMode && !templateSaveDayStart}
-            onChange={async (e) => {
-              const value = e.target.value;
-              setDayStartTime(value);
-
-              // В режиме шаблона начало дня сохраняется вместе с шаблоном
-              // (кнопка «Сохранить шаблон»), а не в настройки реального дня.
-              if (isTemplateMode) return;
-
-              try {
-                await saveDaySettings(dayString, value);
-              } catch (err) {
-                console.error(err);
-              }
-            }}
+            onChange={setDayStartEdit}
+            onSave={isTemplateMode ? undefined : saveDayStart}
           />
           {isTemplateMode && (
             <label className="day-start-tpl-check" title="При импорте шаблон установит это время начала дня">
