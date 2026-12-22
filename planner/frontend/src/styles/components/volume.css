@@ -121,12 +121,6 @@
   color: var(--success);
 }
 
-:root[data-theme="dark"] .week-volume-block .week-volume-row input {
-  background: var(--surface-input);
-  border-color: var(--line-strong);
-  color: var(--text-main);
-}
-
 :root[data-theme="dark"] .week-volume-hint {
   color: var(--text-muted);
 }

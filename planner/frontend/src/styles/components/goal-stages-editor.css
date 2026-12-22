@@ -110,12 +110,12 @@
   color: #453c6e;
 }
 
-/* Override the modal-wide `input { width:100% !important }` — otherwise the
+/* Override the modal-wide `input { width: 100% }` — otherwise the
    number field eats the row and pushes "дней" and ОК off the menu. */
 .goal-timeline-menu-nrow input {
-  width: 52px !important;
-  min-width: 0 !important;
-  flex: 0 0 auto !important;
+  width: 52px;
+  min-width: 0;
+  flex: 0 0 auto;
 }
 
 .goal-timeline-menu-apply {

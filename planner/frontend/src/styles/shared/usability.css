@@ -94,25 +94,7 @@
 .legal-document h1 { font-size:24px; line-height:1.3; }
 .legal-document pre { font:inherit; font-size:16px; line-height:1.8; white-space:pre-wrap; overflow-wrap:anywhere; }
 .auth-card h2 { font-size:26px; font-weight:600; }
-:root[data-theme="dark"] .feedback-tab-btn { background:var(--surface-secondary); color:var(--text-soft); border-color:var(--line-strong); }
-:root[data-theme="dark"] .feedback-tab-btn--active { background:var(--accent-soft); color:var(--text-main); border-color:var(--accent); }
-:root[data-theme="dark"] .modal label { color:var(--text-soft) !important; }
-:root[data-theme="dark"] :is(.week-task-type-title,.week-repeat-title,.week-checkbox-text) { color:var(--text-soft); }
-:root[data-theme="dark"] .week-checkbox-box { background:var(--surface-input); border-color:var(--line-strong); }
 :is(.week-repeat-day,.week-task-type-option):has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
-:root[data-theme="dark"] .modal input[type="checkbox"] { accent-color:var(--accent); }
-:root[data-theme="dark"] :is(.about-hero-text,.about-hero-art,.about-card,.about-story-left,.about-story-right) { background:var(--surface-secondary); border:1px solid var(--line); box-shadow:none; }
-:root[data-theme="dark"] :is(.about-title,.about-card h3,.about-story-left h2) { color:var(--text-main); }
-:root[data-theme="dark"] :is(.about-subtitle,.about-card p,.about-story-left p) { color:var(--text-soft); }
-:root[data-theme="dark"] :is(.about-badge,.about-secondary-link,.about-quote) { background:var(--accent-soft); color:var(--text-main); }
-:root[data-theme="dark"] .auth-page { background:var(--bg-dark); color:var(--text-main); }
-:root[data-theme="dark"] .auth-card { background:var(--card-bg); border:1px solid var(--line); box-shadow:none; }
-:root[data-theme="dark"] :is(.auth-card h2,.auth-form label,.auth-footer) { color:var(--text-main); }
-:root[data-theme="dark"] .auth-form input:not([type="checkbox"]) { background:var(--surface-input); color:var(--text-main); border-color:var(--line-strong); }
-:root[data-theme="dark"] .auth-form a { color:var(--accent); }
-:root[data-theme="dark"] .notification-user-name { color:var(--text-main); }
-:root[data-theme="dark"] .notification-user-email { color:var(--text-soft); }
-:root[data-theme="dark"] .notification-user-item--selected { background:var(--accent-soft); border-color:var(--accent); }
 @media (max-width:700px) {
   .ui-toolbar { gap:10px; }
   .ui-toolbar > label { flex:1 1 140px; }
