@@ -465,3 +465,28 @@ it("imports tasks from the week once on a double click", async () => {
   await click(button("Импортировать"));
   expect(api.importWeekTasksToDay).toHaveBeenCalledTimes(1);
 });
+
+const smallTasks = [1, 2, 3].map((id) => task(id, `Мелочь ${id}`, { duration_min: 5 }));
+
+it("takes the collapsed small-task group out of the tab order and names its controls", async () => {
+  api.fetchDayTasks.mockResolvedValue(smallTasks);
+  await render();
+  const toggle = container.querySelector(".day-timeline-group-toggle");
+  const list = container.querySelector(".day-timeline-group-list");
+  expect(list.hasAttribute("inert")).toBe(true);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(list.querySelector('[aria-label="Выполнить задачу: Мелочь 1"]')).not.toBeNull();
+  await click(toggle);
+  expect(list.hasAttribute("inert")).toBe(false);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("announces the state of a small-task group attached to a bigger task", async () => {
+  api.fetchDayTasks.mockResolvedValue([...smallTasks.slice(0, 2), task(4, "Работа")]);
+  await render();
+  const toggle = container.querySelector(".day-timeline-attached-task--button");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  await click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(container.querySelector('[aria-label="Выполнить задачу: Мелочь 2"]')).not.toBeNull();
+});

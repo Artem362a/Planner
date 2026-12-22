@@ -2124,6 +2124,7 @@ const overdueImportCandidates = useMemo(
           <input
             type="checkbox"
             checked={isDone}
+            aria-label={`Выполнить задачу: ${task.title}`}
             onChange={() => cycleStatus(task)}
           />
           <span />
@@ -2162,6 +2163,7 @@ const overdueImportCandidates = useMemo(
           <button
             type="button"
             className="day-timeline-attached-task day-timeline-attached-task--button"
+            aria-expanded={isExpanded}
             onClick={(e) => {
               e.stopPropagation();
               setExpandedTimelineGroupId((prev) =>
@@ -2776,6 +2778,7 @@ const overdueImportCandidates = useMemo(
                             )
                           }
                           aria-label="Показать короткие задачи"
+                          aria-expanded={isExpanded}
                         >
                           <DisclosureIcon open={isExpanded} />
                         </button>
@@ -2789,7 +2792,7 @@ const overdueImportCandidates = useMemo(
                           </div>
                         </div>
 
-                        <div className="day-timeline-group-list">
+                        <div className="day-timeline-group-list" inert={!isExpanded}>
                             {item.tasks.map(renderSmallTaskRow)}
                         </div>
                       </article>
