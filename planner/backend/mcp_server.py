@@ -15,7 +15,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import AnyHttpUrl, BaseModel, Field
+from pydantic import AnyHttpUrl, BaseModel, Field, ValidationError
 
 from db import (
     DayTask,
@@ -212,6 +212,32 @@ def _audit_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# Bodies the tools build from their arguments; the REST API answers 422 for them.
+_REQUEST_BODIES = {
+    model.__name__
+    for model in (
+        CategoryIn, CategoryUpdateIn, DayNoteIn, DaySettingsIn, GoalIn, GoalStageIn,
+        InboxAssignDayIn, InboxAssignWeekIn, InboxTaskIn, InboxTaskUpdateIn, ReminderIn,
+        ReminderSnoozeIn, RescheduleIn, TaskIn, VolumeLogIn, WeekTaskIn,
+        daily_successes_router.DailySuccessIn,
+    )
+}
+
+
+def _run_operation(operation: Callable[[Any, User], T], db: Any, user: User) -> T:
+    try:
+        return operation(db, user)
+    except ValidationError as exc:
+        # Stored data that no longer validates is our fault, not the caller's.
+        if exc.title not in _REQUEST_BODIES:
+            raise
+        # Only field names and rules: the text also goes to the audit log, which
+        # must not keep the entered values.
+        raise HTTPException(422, "; ".join(
+            f"{'.'.join(map(str, error['loc']))}: {error['msg']}" for error in exc.errors()
+        )) from exc
+
+
 def _execute(
     required_scope: str,
     tool_name: str,
@@ -238,7 +264,7 @@ def _execute(
         if required_scope == "feedback:read_all" and cast(Any, user).role != "developer":
             raise ToolError("Developer access is required to read all feedback")
 
-        result = operation(db, user)
+        result = _run_operation(operation, db, user)
         db.add(
             McpAuditLog(
                 user_id=user_id,
@@ -1069,13 +1095,13 @@ def create_reminder(
 ) -> dict[str, Any]:
     """Create a reminder at local YYYY-MM-DDTHH:MM, optionally recurring."""
     arguments = locals().copy()
-    body = ReminderIn(
-        text=text, remind_at=remind_at, recur_every=recur_every, recur_unit=recur_unit
-    )
     return _execute(
         "organizer:edit", "create_reminder", arguments,
         lambda db, user: notifications_router.create_reminder(
-            body=body, db=db, current_user=user
+            body=ReminderIn(
+                text=text, remind_at=remind_at, recur_every=recur_every, recur_unit=recur_unit
+            ),
+            db=db, current_user=user,
         ),
     )
 

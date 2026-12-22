@@ -16,6 +16,7 @@ from db import (
     DailySuccess,
     DayTask,
     McpAllowlistEntry,
+    McpAuditLog,
     McpOAuthAccessToken,
     McpOAuthClient,
     McpOAuthGrant,
@@ -62,11 +63,11 @@ def mcp_user(monkeypatch, _txn, db, user):
     return user
 
 
-def _call_tool(name, **arguments):
+def _call_tool(tool, **arguments):
     """Call a tool through a real in-memory MCP session."""
     async def run():
         async with create_connected_server_and_client_session(mcp_server.mcp) as session:
-            return await session.call_tool(name, arguments)
+            return await session.call_tool(tool, arguments)
 
     return asyncio.run(run())
 
@@ -543,3 +544,38 @@ def test_new_reminder_keeps_fired_reminders_of_other_tasks(mcp_user, db):
     mcp_server.create_day_task(today.isoformat(), "New", duration_min=30, remind_lead_min=10)
     db.expire_all()
     assert db.query(Reminder).filter(Reminder.source_task_id == fired_task.id).count() == 1
+
+
+@pytest.mark.parametrize("tool, arguments, field", [
+    ("create_category", {"title": "SECRET" * 9, "color": "#ffffff"}, "title"),
+    ("create_daily_success", {"day": "2026-10-10", "text": "   "}, "text"),
+    ("create_week_task", {
+        "name": "Read", "start_date": "2027-01-04", "end_date": "2027-01-04",
+        "task_type": "volume", "volume_value": 5, "volume_unit": "SECRET" * 5,
+    }, "volume_unit"),
+    ("create_reminder", {
+        "text": "SECRET", "remind_at": "2027-01-04T10:00", "recur_every": 1, "recur_unit": "SECRET",
+    }, "recur_unit"),
+])
+def test_invalid_values_are_explained_and_audited(mcp_user, db, tool, arguments, field):
+    result = _call_tool(tool, **arguments)
+    assert result.isError
+    message = result.content[0].text
+    assert f"{field}: " in message
+    assert "SECRET" not in message and "input_value" not in message
+    audit = db.query(McpAuditLog).filter(McpAuditLog.user_id == mcp_user.id).one()
+    assert audit.success is False
+    assert audit.error.startswith(f"{field}: ")
+
+
+def test_broken_stored_data_stays_an_internal_error(mcp_user, db):
+    task = DayTask(
+        user_id=mcp_user.id, day=date(2027, 1, 4), title="Task", priority="medium", status=0,
+        subtasks=[{"broken": True}], order_index=0,
+    )
+    db.add(task)
+    db.commit()
+    with pytest.raises(ToolError, match="could not complete"):
+        mcp_server.edit_day_task("2027-01-04", task.id, title="New")
+    audit = db.query(McpAuditLog).filter(McpAuditLog.user_id == mcp_user.id).one()
+    assert audit.error == "Internal error"
