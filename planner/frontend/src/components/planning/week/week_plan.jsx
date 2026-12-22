@@ -1,28 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { fetchImportantWeekTasks, fetchCategories } from "../../../api/tasks";
 import ErrorNotice from "../day/ErrorNotice";
-
-function getMonday(d) {
-  const date = new Date(d);
-  const day = date.getDay();
-  const diff = (day === 0 ? -6 : 1) - day;
-  date.setDate(date.getDate() + diff);
-  date.setHours(0, 0, 0, 0);
-  return date;
-}
-
-function formatDate(d) {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function formatWeekLabel(weekStart) {
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekEnd.getDate() + 6);
-  return `${weekStart.toLocaleDateString("ru-RU")} – ${weekEnd.toLocaleDateString("ru-RU")}`;
-}
+import { formatLocalDate, formatWeekLabel, getMonday, getWeekDays, weekDayOffset } from "./weekDates";
+import { categoriesArrayToMap } from "./weekTasks";
 
 function formatShortDate(dateStr) {
   const d = new Date(dateStr);
@@ -30,14 +10,6 @@ function formatShortDate(dateStr) {
     day: "2-digit",
     month: "2-digit",
   });
-}
-
-function getTaskOffset(taskDate, weekStart) {
-  const task = new Date(taskDate);
-  task.setHours(0, 0, 0, 0);
-
-  const diffMs = task.getTime() - weekStart.getTime();
-  return Math.round(diffMs / (1000 * 60 * 60 * 24));
 }
 
 function groupConsecutiveDays(days) {
@@ -70,18 +42,6 @@ function groupConsecutiveDays(days) {
   return groups;
 }
 
-function categoriesArrayToMap(items) {
-  const result = {};
-  for (const item of items) {
-    result[item.key] = {
-      id: item.id,
-      title: item.title,
-      color: item.color,
-    };
-  }
-  return result;
-}
-
 const FALLBACK_COLOR = "#BBBBBB";
 
 const WeekPlan = ({ selectedDate }) => {
@@ -99,17 +59,12 @@ const WeekPlan = ({ selectedDate }) => {
   const weekLabel = useMemo(() => formatWeekLabel(weekStart), [weekStart]);
 
   const days = useMemo(() => {
-    return Array.from({ length: 7 }).map((_, i) => {
-      const d = new Date(weekStart);
-      d.setDate(d.getDate() + i);
-
-      return {
-        key: formatDate(d),
-        shortName: d
-          .toLocaleDateString("ru-RU", { weekday: "short" })
-          .toUpperCase(),
-      };
-    });
+    return getWeekDays(weekStart).map(({ date, str }) => ({
+      key: str,
+      shortName: date
+        .toLocaleDateString("ru-RU", { weekday: "short" })
+        .toUpperCase(),
+    }));
   }, [weekStart]);
 
   useEffect(() => {
@@ -130,7 +85,7 @@ const WeekPlan = ({ selectedDate }) => {
       setLoading(true);
       setLoadFailed(false);
       try {
-        const data = await fetchImportantWeekTasks(formatDate(weekStart), {
+        const data = await fetchImportantWeekTasks(formatLocalDate(weekStart), {
           fallbackToPending: true,
         });
         if (active) setTasks(Array.isArray(data) ? data : []);
@@ -188,11 +143,8 @@ const WeekPlan = ({ selectedDate }) => {
                 ? groupConsecutiveDays(task.repeat_days || [])
                 : [];
 
-              const rawStart = getTaskOffset(task.start_date, weekStart);
-              const rawEnd = getTaskOffset(task.end_date, weekStart);
-
-              const start = Math.max(0, Math.min(6, rawStart));
-              const end = Math.max(0, Math.min(6, rawEnd));
+              const start = weekDayOffset(task.start_date, weekStart);
+              const end = weekDayOffset(task.end_date, weekStart);
               const span = Math.max(1, end - start + 1);
 
               return (

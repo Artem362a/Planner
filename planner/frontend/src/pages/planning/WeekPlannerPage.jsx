@@ -32,114 +32,40 @@ import {
   logWeekTaskVolume,
 } from "../../api/tasks";
 import WeekVolumePopover from "../../components/planning/week/WeekVolumePopover";
-
-
-function formatLocalDate(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function parseLocalDate(dateStr) {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  return new Date(year, month - 1, day);
-}
-
-function getMonday(d) {
-  const date = new Date(d);
-  const day = date.getDay();
-  const diff = (day === 0 ? -6 : 1) - day;
-  date.setDate(date.getDate() + diff);
-  date.setHours(0, 0, 0, 0);
-  return date;
-}
-
-function categoriesArrayToMap(items) {
-  const result = {};
-  for (const item of items) {
-    result[item.key] = {
-      id: item.id,
-      title: item.title,
-      color: item.color,
-      icon: item.icon || "tag",
-    };
-  }
-  return result;
-}
-
-function getDefaultCategoryKey(categories) {
-  if (categories.home) return "home";
-  const keys = Object.keys(categories);
-  return keys[0] || "";
-}
-
-const WEEK_DAY_LABELS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
-
-// Та же палитра, что у шаблонов дня (DayPlanFull).
-const TEMPLATE_COLORS = [
-  "#9B7BE8", "#7C67D8", "#5A6FD1", "#6F8EDB", "#7EA7F2", "#4FA3E0",
-  "#67C5D8", "#48B8B0", "#5FD6C0", "#3FAE8C", "#72C99F", "#63B85E",
-  "#8BCB6F", "#A0B455", "#B9C86A", "#D5C65F", "#E5B84E", "#F0B36A",
-  "#E68A4F", "#E99A6D", "#E06A5E", "#F1848E", "#C95576", "#E36F9E",
-  "#D985C7", "#B064C9", "#B97AD6", "#A6A2D8", "#7E88A8", "#95A0BF",
-];
-
-function startOfToday() {
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  return now;
-}
-
-function isTaskOverdue(task) {
-  if (Number(task.status) === 1) return false;
-  if ((task.task_type || "").trim() === "recurring") return false;
-  if (!task.end_date) return false;
-
-  const end = parseLocalDate(task.end_date);
-  end.setHours(0, 0, 0, 0);
-
-  return end < startOfToday();
-}
-
-// «Выполнено» для строки недельного плана. Обычная задача — по своему статусу.
-// Recurring — когда закрыты все её дни этой недели (day_status): status=1 у
-// самой recurring-задачи означает «повтор остановлен», а не «неделя выполнена».
-function isWeekTaskDone(task, weekDays) {
-  if (Number(task.status) === 1) return true;
-  if ((task.task_type || "").trim() !== "recurring") return false;
-
-  const dayStatus = task.day_status || {};
-  const repeatDays = [...new Set((task.repeat_days || []).map(Number))].filter(
-    (n) => !Number.isNaN(n)
-  );
-  // Дни вне диапазона задачи в day_status не попадают — считаем только те,
-  // по которым реально созданы дневные задачи.
-  const trackedDays = repeatDays
-    .map((i) => weekDays[i]?.str)
-    .filter((str) => str && str in dayStatus);
-
-  return (
-    trackedDays.length > 0 && trackedDays.every((str) => dayStatus[str] === 1)
-  );
-}
-
-// PATCH /week-tasks не возвращает day_status — подхватываем его из прежнего
-// состояния, иначе выполненные дни recurring-задачи «гаснут» до перезагрузки.
-// Объём повторяющейся задачи сервер считает по неделе её start_date, а не по
-// открытой неделе, — поэтому прогресс тоже берём из прежнего состояния.
-function mergeSavedWeekTask(prevTask, saved) {
-  if (!saved || !prevTask) return saved;
-  const merged = { ...saved };
-  if (!saved.day_status || Object.keys(saved.day_status).length === 0) {
-    merged.day_status = prevTask.day_status || {};
-  }
-  if ((saved.task_type || "") === "recurring") {
-    merged.day_volume = prevTask.day_volume || {};
-    merged.volume_done = prevTask.volume_done || 0;
-  }
-  return merged;
-}
+import WeekTaskBar from "../../components/planning/week/WeekTaskBar";
+import { hexToRgba } from "../../components/planning/week/weekTaskBars";
+import {
+  WEEK_DAY_LABELS,
+  addDays,
+  formatLocalDate,
+  formatWeekLabel,
+  getMonday,
+  getWeekDays,
+  parseLocalDate,
+} from "../../components/planning/week/weekDates";
+import {
+  emptyTaskForm,
+  formToTaskBody,
+  pickRangeDay,
+  taskToForm,
+  toggleRepeatDay,
+} from "../../components/planning/week/weekTaskForm";
+import {
+  categoriesArrayToMap,
+  getDefaultCategoryKey,
+  hasVolumeGoal,
+  isTaskOverdue,
+  isWeekTaskDone,
+  mergeSavedWeekTask,
+  orderAfterDrag,
+  sortWeekTasks,
+  volumeDayIndexes,
+} from "../../components/planning/week/weekTasks";
+import {
+  TEMPLATE_COLORS,
+  templateTaskToWeekTask,
+  weekTaskToTemplateTask,
+} from "../../components/planning/week/weekTemplates";
 
 function WeekPlannerPage() {
   const [searchParams] = useSearchParams();
@@ -173,21 +99,7 @@ function WeekPlannerPage() {
     setActionError(actionErrorText(error, fallback));
   }
 
-  const [form, setForm] = useState({
-    name: "",
-    category: "",
-    important: false,
-    startOffset: 0,
-    endOffset: 0,
-    rangeAnchor: null,
-    rangeTouched: false,
-    taskType: "normal",
-    repeatDays: [],
-    volumeValue: "",
-    volumeUnit: "",
-    isVolume: false,
-    subtasks: [],
-  });
+  const [form, setForm] = useState(() => emptyTaskForm());
 
   // Режим календаря недели: "view" — смотреть и отмечать выполненное,
   // "edit" — перетаскивать строки, править и удалять задачи.
@@ -410,111 +322,17 @@ function WeekPlannerPage() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [weekStart, isTemplateMode, isModalOpen]);
 
-  function goPrevWeek() {
-    const d = new Date(weekStart);
-    d.setDate(d.getDate() - 7);
+  function goToWeek(offset) {
     clearWeek();
-    setWeekStart(d);
+    setWeekStart(addDays(weekStart, offset * 7));
   }
 
-  function goNextWeek() {
-    const d = new Date(weekStart);
-    d.setDate(d.getDate() + 7);
-    clearWeek();
-    setWeekStart(d);
-  }
+  const weekDays = useMemo(() => getWeekDays(weekStart), [weekStart]);
 
-  const weekEnd = useMemo(() => {
-    const d = new Date(weekStart);
-    d.setDate(d.getDate() + 6);
-    return d;
-  }, [weekStart]);
-
-  const weekLabel = `${weekStart.toLocaleDateString(
-    "ru-RU"
-  )} – ${weekEnd.toLocaleDateString("ru-RU")}`;
-
-  const weekDays = useMemo(() => {
-    return Array.from({ length: 7 }).map((_, i) => {
-      const d = new Date(weekStart);
-      d.setDate(d.getDate() + i);
-      d.setHours(0, 0, 0, 0);
-
-      return {
-        date: d,
-        str: formatLocalDate(d),
-        key: formatLocalDate(d),
-      };
-    });
-  }, [weekStart]);
-
-  const sortedTasks = useMemo(() => {
-    return [...tasks].sort((a, b) => {
-      const aDone = isWeekTaskDone(a, weekDays);
-      const bDone = isWeekTaskDone(b, weekDays);
-
-      if (aDone !== bDone) {
-        return aDone ? 1 : -1;
-      }
-
-      const aImportant = !!a.important;
-      const bImportant = !!b.important;
-
-      if (aImportant !== bImportant) {
-        return aImportant ? -1 : 1;
-      }
-
-      const aCategoryTitle =
-        (categories[a.category]?.title || a.category || "яяя").toLowerCase();
-      const bCategoryTitle =
-        (categories[b.category]?.title || b.category || "яяя").toLowerCase();
-
-      if (aCategoryTitle !== bCategoryTitle) {
-        return aCategoryTitle.localeCompare(bCategoryTitle, "ru");
-      }
-
-      const orderA = a.order_index ?? 0;
-      const orderB = b.order_index ?? 0;
-
-      if (orderA !== orderB) {
-        return orderA - orderB;
-      }
-
-      return (a.id ?? 0) - (b.id ?? 0);
-    });
-  }, [tasks, categories, weekDays]);
-
-  function buildWeeklyTemplatePayload() {
-    return {
-      name: templateName.trim(),
-      color: templateColor,
-      tasks: sortedTasks.map((task) => {
-        const start = parseLocalDate(task.start_date);
-        const end = parseLocalDate(task.end_date);
-
-        const startOffset = Math.round(
-          (start.getTime() - weekStart.getTime()) / (1000 * 60 * 60 * 24)
-        );
-        const endOffset = Math.round(
-          (end.getTime() - weekStart.getTime()) / (1000 * 60 * 60 * 24)
-        );
-
-        return {
-          name: task.name,
-          category: task.category,
-          important: !!task.important,
-          status: Number(task.status ?? 0),
-          task_type: task.task_type || "normal",
-          repeat_days: Array.isArray(task.repeat_days) ? task.repeat_days : [],
-          volume_value: task.volume_value ?? null,
-          volume_unit: task.volume_unit ?? null,
-          start_offset: Math.max(0, Math.min(6, startOffset)),
-          end_offset: Math.max(0, Math.min(6, endOffset)),
-          subtasks: task.subtasks || [],
-        };
-      }),
-    };
-  }
+  const sortedTasks = useMemo(
+    () => sortWeekTasks(tasks, categories, weekDays),
+    [tasks, categories, weekDays]
+  );
 
   function openSaveTemplateModal() {
     setTemplateName("");
@@ -534,7 +352,11 @@ function WeekPlannerPage() {
     setActionError("");
     try {
       setIsSaving(true);
-      await createWeekTemplate(buildWeeklyTemplatePayload());
+      await createWeekTemplate({
+        name: templateName.trim(),
+        color: templateColor,
+        tasks: sortedTasks.map((task) => weekTaskToTemplateTask(task, weekStart)),
+      });
       setIsSaveTemplateOpen(false);
       setTemplateName("");
       await loadWeekTemplates();
@@ -560,40 +382,14 @@ function WeekPlannerPage() {
     }
   }
 
-  // offset (0–6) → дата в опорной (текущей) неделе и обратно
-  const offsetToDateStr = (offset) => {
-    const d = new Date(weekStart);
-    d.setDate(d.getDate() + (Number(offset) || 0));
-    return formatLocalDate(d);
-  };
-
-  const mapTemplateTaskToWeek = (t, i) => {
-    const startOffset = Number(t.start_offset) || 0;
-    let endOffset = Number(t.end_offset);
-    if (Number.isNaN(endOffset) || endOffset < startOffset) endOffset = startOffset;
-    return {
-      id: weekTplTaskIdRef.current--,
-      name: t.name || "",
-      category: t.category ?? null,
-      important: !!t.important,
-      status: 0,
-      task_type: t.task_type || "normal",
-      repeat_days: Array.isArray(t.repeat_days) ? t.repeat_days : [],
-      volume_value: t.volume_value ?? null,
-      volume_unit: t.volume_unit ?? null,
-      subtasks: Array.isArray(t.subtasks) ? t.subtasks : [],
-      start_date: offsetToDateStr(startOffset),
-      end_date: offsetToDateStr(endOffset),
-      order_index: i,
-    };
-  };
-
   function enterTemplateEdit(template) {
     weekTplTaskIdRef.current = -1;
     setEditingTpl(template);
     setEditTplName(template.name);
     setEditTplColor(template.color || TEMPLATE_COLORS[0]);
-    setTasks((template.tasks || []).map(mapTemplateTaskToWeek));
+    setTasks((template.tasks || []).map((task, orderIndex) =>
+      templateTaskToWeekTask(task, weekStart, { id: weekTplTaskIdRef.current--, orderIndex })
+    ));
     setTasksError(false);
     setGoalRowsError(false);
     setLoading(false); // незавершённая загрузка недели уже не относится к экрану
@@ -607,38 +403,16 @@ function WeekPlannerPage() {
 
   async function saveTemplateEdit() {
     if (!editingTpl || isSaving) return;
-    const cleaned = tasks.map((task) => {
-      const start = parseLocalDate(task.start_date);
-      const end = parseLocalDate(task.end_date);
-      const startOffset = Math.round(
-        (start.getTime() - weekStart.getTime()) / (1000 * 60 * 60 * 24)
-      );
-      let endOffset = Math.round(
-        (end.getTime() - weekStart.getTime()) / (1000 * 60 * 60 * 24)
-      );
-      if (endOffset < startOffset) endOffset = startOffset;
-      return {
-        name: task.name,
-        category: task.category,
-        important: !!task.important,
-        status: 0,
-        task_type: task.task_type || "normal",
-        repeat_days: Array.isArray(task.repeat_days) ? task.repeat_days : [],
-        volume_value: task.volume_value ?? null,
-        volume_unit: task.volume_unit ?? null,
-        start_offset: Math.max(0, Math.min(6, startOffset)),
-        end_offset: Math.max(0, Math.min(6, endOffset)),
-        subtasks: task.subtasks || [],
-      };
-    });
-
     setActionError("");
     try {
       setIsSaving(true);
       const updated = await updateWeekTemplate(editingTpl.id, {
         name: editTplName.trim() || editingTpl.name,
         color: editTplColor,
-        tasks: cleaned,
+        tasks: tasks.map((task) => ({
+          ...weekTaskToTemplateTask(task, weekStart),
+          status: 0, // отметки, поставленные при правке, в шаблон не попадают
+        })),
       });
       setTemplates((prev) =>
         prev.map((t) => (t.id === updated.id ? updated : t))
@@ -731,55 +505,15 @@ function WeekPlannerPage() {
 
   function openCreateModal() {
     setEditingTask(null);
-    setForm({
-      name: "",
-      category: getDefaultCategoryKey(categories),
-      important: false,
-      startOffset: 0,
-      endOffset: 0,
-      rangeAnchor: null,
-      rangeTouched: false,
-      taskType: "normal",
-      repeatDays: [],
-      volumeValue: "",
-      volumeUnit: "",
-      isVolume: false,
-      subtasks: [],
-    });
+    setForm(emptyTaskForm(getDefaultCategoryKey(categories)));
     setActionError("");
     setNewSubtaskTitle("");
     setIsModalOpen(true);
   }
 
   function openEditModal(task) {
-    const start = parseLocalDate(task.start_date);
-    const end = parseLocalDate(task.end_date);
-
-    const startOffset = Math.round(
-      (start.getTime() - weekStart.getTime()) / (1000 * 60 * 60 * 24)
-    );
-    const endOffset = Math.round(
-      (end.getTime() - weekStart.getTime()) / (1000 * 60 * 60 * 24)
-    );
-
     setEditingTask(task);
-    setForm({
-      name: task.name || "",
-      category: task.category || getDefaultCategoryKey(categories),
-      important: !!task.important,
-      startOffset: Math.max(0, Math.min(6, startOffset)),
-      endOffset: Math.max(0, Math.min(6, endOffset)),
-      rangeAnchor: null,
-      rangeTouched: false,
-      // Объём — флажок поверх типа: «volume» = обычная задача с объёмом,
-      // повторяющаяся с объёмом остаётся recurring с volume_value.
-      taskType: task.task_type === "volume" ? "normal" : task.task_type || "normal",
-      isVolume: task.task_type === "volume" || task.volume_value != null,
-      repeatDays: task.repeat_days || [],
-      volumeValue: task.volume_value ?? "",
-      volumeUnit: task.volume_unit ?? "",
-      subtasks: task.subtasks || [],
-    });
+    setForm(taskToForm(task, weekStart, getDefaultCategoryKey(categories)));
     setActionError("");
     setNewSubtaskTitle("");
     setIsModalOpen(true);
@@ -829,101 +563,23 @@ function WeekPlannerPage() {
     }));
   }
 
-  function toggleRepeatDay(dayIndex) {
-    setForm((prev) => {
-      const exists = prev.repeatDays.includes(dayIndex);
-
-      return {
-        ...prev,
-        repeatDays: exists
-          ? prev.repeatDays.filter((d) => d !== dayIndex)
-          : [...prev.repeatDays, dayIndex].sort((a, b) => a - b),
-      };
-    });
-  }
-
-  function selectNormalRangeDay(dayIndex) {
-    setForm((prev) => {
-      if (prev.rangeAnchor === null || prev.rangeAnchor === undefined) {
-        return {
-          ...prev,
-          startOffset: dayIndex,
-          endOffset: dayIndex,
-          rangeAnchor: dayIndex,
-          rangeTouched: true,
-        };
-      }
-
-      return {
-        ...prev,
-        startOffset: Math.min(prev.rangeAnchor, dayIndex),
-        endOffset: Math.max(prev.rangeAnchor, dayIndex),
-        rangeAnchor: null,
-        rangeTouched: true,
-      };
-    });
-  }
-
   async function handleSubmit(e) {
     e.preventDefault();
     if (isSaving) return;
     if (!form.name.trim()) return;
 
-    let startOffset = Number(form.startOffset);
-    let endOffset = Number(form.endOffset);
-
-    if (form.taskType === "recurring") {
-      startOffset = 0;
-      endOffset = 6;
-    } else if (endOffset < startOffset) {
-      endOffset = startOffset;
-    }
-
-    const startDate = new Date(weekStart);
-    startDate.setDate(startDate.getDate() + startOffset);
-
-    const endDate = new Date(weekStart);
-    endDate.setDate(endDate.getDate() + endOffset);
-
-    // Форма показывает только видимую неделю, а задача может быть длиннее.
-    // Пока диапазон и тип не меняли, оставляем её даты: иначе сервер удалит
-    // дни за пределами этой недели.
-    const keepsRange =
-      !!editingTask &&
-      !form.rangeTouched &&
-      (form.taskType === "recurring") === (editingTask.task_type === "recurring");
-
-    const baseBody = {
-      name: form.name.trim(),
-      start_date: keepsRange ? editingTask.start_date : formatLocalDate(startDate),
-      end_date: keepsRange ? editingTask.end_date : formatLocalDate(endDate),
-      category: form.category || null,
-      important: form.important,
-      status: editingTask?.status ?? 0,
-      task_type: form.isVolume && form.taskType === "normal" ? "volume" : form.taskType,
-      repeat_days: form.taskType === "recurring" ? form.repeatDays : [],
-      volume_value:
-        form.isVolume && form.volumeValue !== ""
-          ? Number(form.volumeValue)
-          : null,
-      volume_unit:
-        form.isVolume && form.volumeUnit.trim()
-          ? form.volumeUnit.trim()
-          : null,
-      // У объёмной задачи прогресс — сам объём, подзадач у неё нет.
-      subtasks: form.isVolume ? [] : form.subtasks,
-    };
+    const body = formToTaskBody(form, weekStart, editingTask);
 
     setActionError("");
     try {
       setIsSaving(true);
       if (!editingTask) {
-        const created = await persistCreate(baseBody);
+        const created = await persistCreate(body);
         if (viewKeyRef.current === viewKey) setTasks((prev) => [...prev, created]);
       } else {
         const updated = await persistUpdate(editingTask.id, {
           ...editingTask,
-          ...baseBody,
+          ...body,
         });
         applySavedTask(editingTask.id, updated);
         // Прогресс по дням (day_status / day_volume) считается для недели —
@@ -949,25 +605,12 @@ function WeekPlannerPage() {
     }
   }
 
-  // Дни этой недели, в которые можно отметить объём задачи.
-  function volumeDayIndexes(task) {
-    const repeat = new Set((task.repeat_days || []).map(Number));
-    return weekDays
-      .map((day, index) => ({ ...day, index }))
-      .filter(({ str, index }) => {
-        if (str < task.start_date || str > task.end_date) return false;
-        if (task.task_type === "recurring" && repeat.size > 0) return repeat.has(index);
-        return true;
-      })
-      .map(({ index }) => index);
-  }
-
   // Клик по полоске — день под курсором, по названию — сегодня (или ближайший день задачи).
   function openVolumeEdit(task, event, fromBar) {
     const track = event.currentTarget
       .closest(".week-grid-row")
       ?.querySelector(".week-grid-days-track");
-    const allowed = volumeDayIndexes(task);
+    const allowed = volumeDayIndexes(task, weekDays);
     if (!track || allowed.length === 0) return;
 
     const rect = track.getBoundingClientRect();
@@ -998,273 +641,38 @@ function WeekPlannerPage() {
     await loadTasks(weekStart);
   }
 
+  function handleDragStart(taskId) {
+    orderBeforeDragRef.current = new Map(tasks.map((task) => [task.id, task.order_index]));
+    setDragTaskId(taskId);
+  }
 
-function getTaskProgressMeta(task) {
-  const subtasks = Array.isArray(task.subtasks) ? task.subtasks : [];
-  const total = subtasks.length;
-  const done = subtasks.filter((subtask) => !!subtask.done).length;
-  const isDone = Number(task.status) === 1;
+  function handleDragOver(e, overTaskId) {
+    e.preventDefault();
 
-  return {
-    total,
-    done,
-    progress: isDone ? 1 : total > 0 ? done / total : 0,
-    hasSubtasks: total > 0,
-    isDone,
-  };
-}
+    if (dragTaskId === null || dragTaskId === overTaskId) return;
 
-function renderWeekTaskBar(
-  task,
-  left,
-  width,
-  color,
-  overdue = false,
-  extraKey = "",
-  onClick = undefined
-) {
-  const { total, done, progress, hasSubtasks, isDone } =
-    getTaskProgressMeta(task);
-  const barKey = `${task.id}-${extraKey}`;
-  const clickable = onClick ? " is-clickable" : "";
+    const nextOrder = orderAfterDrag(sortedTasks, dragTaskId, overTaskId, weekDays);
+    if (!nextOrder) return;
 
-  const baseClass =
-    "week-grid-task-bar " +
-    (task.important
-      ? "week-grid-task-bar--important"
-      : "week-grid-task-bar--normal") +
-    (isDone ? " week-grid-task-bar--done" : "") +
-    (overdue ? " week-grid-task-bar--overdue" : "") +
-    clickable;
-
-  if (isDone) {
-    return (
-      <div
-        key={barKey}
-        className={baseClass}
-        style={{ left, width, backgroundColor: color }}
-        onClick={onClick}
-        title="Задача выполнена"
-      />
+    setTasks((prev) =>
+      prev.map((task) => ({ ...task, order_index: nextOrder.get(task.id) ?? task.order_index }))
     );
   }
 
-  // Объёмная — та же полоска, что у подзадач: закрашена доля сделанного объёма.
-  const isVolume = task.task_type === "volume" && !!task.volume_value;
-  const volumeDone = Number(task.volume_done) || 0;
-  const fill = isVolume ? Math.max(0, Math.min(1, volumeDone / task.volume_value)) : progress;
+  async function handleDragEnd() {
+    setDragTaskId(null);
+    const previousOrder = orderBeforeDragRef.current;
 
-  if (!hasSubtasks && !isVolume) {
-    return (
-      <div
-        key={barKey}
-        className={baseClass}
-        style={{ left, width, backgroundColor: color }}
-        onClick={onClick}
-      />
-    );
-  }
-
-  return (
-    <div
-      key={barKey}
-      className={
-        "week-grid-task-progress" +
-        (overdue ? " week-grid-task-progress--overdue" : "") +
-            clickable
-      }
-      style={{ left, width }}
-      onClick={onClick}
-      title={
-        isVolume
-          ? `Сделано ${volumeDone} из ${task.volume_value}${task.volume_unit ? ` ${task.volume_unit}` : ""}`
-          : `Выполнено ${done} из ${total} подзадач`
-      }
-    >
-      <div
-        className="week-grid-task-progress-track"
-        style={{
-          backgroundColor: overdue
-            ? hexToRgba("#d46a6a", 0.22)
-            : hexToRgba(color, 0.22),
-          borderColor: overdue
-            ? hexToRgba("#b94d4d", 0.34)
-            : hexToRgba(color, 0.34),
-        }}
-      />
-      {fill > 0 && (
-        <div
-          className="week-grid-task-progress-fill"
-          style={{
-            width: `${fill * 100}%`,
-            backgroundColor: overdue ? "#d46a6a" : color,
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-function hexToRgba(hex, alpha = 1) {
-  if (!hex) return `rgba(187, 187, 187, ${alpha})`;
-
-  const clean = hex.replace("#", "");
-  const normalized =
-    clean.length === 3
-      ? clean
-          .split("")
-          .map((ch) => ch + ch)
-          .join("")
-      : clean;
-
-  const bigint = parseInt(normalized, 16);
-
-  if (Number.isNaN(bigint)) {
-    return `rgba(187, 187, 187, ${alpha})`;
-  }
-
-  const r = (bigint >> 16) & 255;
-  const g = (bigint >> 8) & 255;
-  const b = bigint & 255;
-
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-// Каждый день recurring-задачи выполняется независимо (см. day.py), поэтому
-// красим сегменты по факту конкретного дня (task.day_status). Соседние дни
-// объединяем в один бар, только если у них совпадает статус.
-// С объёмом каждый день повтора — отдельная клетка, закрашенная на долю
-// недельной цели, которую он внёс (цель 5, три дня → «норма» дня = 5/3).
-function renderRecurringTaskBar(task, color, weekDays = [], onClick = undefined) {
-  const repeatDays = [...new Set((task.repeat_days || []).map(Number))]
-    .filter((n) => !Number.isNaN(n))
-    .sort((a, b) => a - b);
-
-  if (repeatDays.length === 0) return null;
-
-  // status=1 у самой недельной задачи для recurring означает «остановлена»
-  // (архивирована, больше не генерирует дни) — красим как выполненную целиком.
-  const isArchived = Number(task.status) === 1;
-  const dayStatus = task.day_status || {};
-  const clickable = onClick ? " is-clickable" : "";
-  const barPosition = (start, end) => ({
-    left: `calc(${start} * (100% / 7) + 6px)`,
-    width: `calc(${end - start + 1} * (100% / 7) - 12px)`,
-  });
-
-  if (task.volume_value) {
-    const dayVolume = task.day_volume || {};
-    const tracked = repeatDays.filter((i) => {
-      const str = weekDays[i]?.str;
-      return str && (Object.keys(dayStatus).length === 0 || str in dayStatus);
-    });
-    const share = task.volume_value / Math.max(1, tracked.length || repeatDays.length);
-
-    return repeatDays.map((dayIndex) => {
-      const str = weekDays[dayIndex]?.str;
-      const amount = Number(dayVolume[str]) || 0;
-      const done = isArchived || dayStatus[str] === 1;
-      const ratio = done && amount === 0 ? 1 : Math.max(0, Math.min(1, amount / share));
-      return (
-        <div
-          key={`${task.id}-recurring-volume-${dayIndex}`}
-          className={"week-grid-task-progress" + clickable}
-          style={barPosition(dayIndex, dayIndex)}
-          onClick={onClick}
-          title={`${amount}${task.volume_unit ? ` ${task.volume_unit}` : ""} в этот день · за неделю ${task.volume_done || 0} из ${task.volume_value}`}
-        >
-          <div
-            className="week-grid-task-progress-track"
-            style={{ backgroundColor: hexToRgba(color, 0.22), borderColor: hexToRgba(color, 0.34) }}
-          />
-          {ratio > 0 && (
-            <div className="week-grid-task-progress-fill" style={{ width: `${ratio * 100}%`, backgroundColor: color }} />
-          )}
-        </div>
-      );
-    });
-  }
-
-  const segments = [];
-  let current = null;
-
-  for (const dayIndex of repeatDays) {
-    const dateStr = weekDays[dayIndex]?.str;
-    const done = isArchived || dayStatus[dateStr] === 1;
-
-    if (current && current.end === dayIndex - 1 && current.done === done) {
-      current.end = dayIndex;
-    } else {
-      current = { start: dayIndex, end: dayIndex, done };
-      segments.push(current);
+    setActionError("");
+    try {
+      await persistReorder(sortedTasks.map((t) => t.id));
+    } catch (e) {
+      setTasks((prev) => prev.map((task) => (
+        previousOrder.has(task.id) ? { ...task, order_index: previousOrder.get(task.id) } : task
+      )));
+      reportViewFailure(e, "Не удалось сохранить порядок задач");
     }
   }
-
-  return segments.map((seg, segIndex) => (
-    <div
-      key={`${task.id}-recurring-${segIndex}`}
-      className={
-        "week-grid-task-bar " +
-        (seg.start === seg.end ? "week-grid-task-bar--single " : "") +
-        (task.important
-          ? "week-grid-task-bar--important"
-          : "week-grid-task-bar--normal") +
-        (seg.done ? " week-grid-task-bar--done" : "") +
-            clickable
-      }
-      style={{ ...barPosition(seg.start, seg.end), backgroundColor: color }}
-      onClick={onClick}
-      title={seg.done ? "Выполнено в этот день" : undefined}
-    />
-  ));
-}
-
-function handleDragStart(taskId) {
-  orderBeforeDragRef.current = new Map(tasks.map((task) => [task.id, task.order_index]));
-  setDragTaskId(taskId);
-}
-
-// Порядок строк задаёт sortedTasks: выполненные вниз, важные вверх, затем
-// категория. Перетаскивание меняет order_index только внутри такой группы —
-// между группами строка всё равно вернулась бы на место.
-function weekRowGroupKey(task) {
-  return [isWeekTaskDone(task, weekDays), !!task.important, task.category || ""].join("|");
-}
-
-function handleDragOver(e, overTaskId) {
-  e.preventDefault();
-
-  if (dragTaskId === null || dragTaskId === overTaskId) return;
-
-  const ordered = [...sortedTasks];
-  const fromIndex = ordered.findIndex((t) => t.id === dragTaskId);
-  const toIndex = ordered.findIndex((t) => t.id === overTaskId);
-  if (fromIndex === -1 || toIndex === -1) return;
-  if (weekRowGroupKey(ordered[fromIndex]) !== weekRowGroupKey(ordered[toIndex])) return;
-
-  const [moved] = ordered.splice(fromIndex, 1);
-  ordered.splice(toIndex, 0, moved);
-  const nextOrder = new Map(ordered.map((task, index) => [task.id, index]));
-
-  setTasks((prev) =>
-    prev.map((task) => ({ ...task, order_index: nextOrder.get(task.id) ?? task.order_index }))
-  );
-}
-
-async function handleDragEnd() {
-  setDragTaskId(null);
-  const previousOrder = orderBeforeDragRef.current;
-
-  setActionError("");
-  try {
-    await persistReorder(sortedTasks.map((t) => t.id));
-  } catch (e) {
-    setTasks((prev) => prev.map((task) => (
-      previousOrder.has(task.id) ? { ...task, order_index: previousOrder.get(task.id) } : task
-    )));
-    reportViewFailure(e, "Не удалось сохранить порядок задач");
-  }
-}
 
   const errorNotice = actionError
     ? <p className="form-error-banner" role="alert">{actionError}</p>
@@ -1337,19 +745,19 @@ async function handleDragEnd() {
                   <button
                     type="button"
                     className="week-nav-btn"
-                    onClick={goPrevWeek}
+                    onClick={() => goToWeek(-1)}
                     disabled={isTemplateMode}
                     aria-label="Предыдущая неделя"
                   >
                     <ChevronIcon direction="left" size={18} />
                   </button>
 
-                  <h2 className="week-period-label">{weekLabel}</h2>
+                  <h2 className="week-period-label">{formatWeekLabel(weekStart)}</h2>
 
                   <button
                     type="button"
                     className="week-nav-btn"
-                    onClick={goNextWeek}
+                    onClick={() => goToWeek(1)}
                     disabled={isTemplateMode}
                     aria-label="Следующая неделя"
                   >
@@ -1427,9 +835,9 @@ async function handleDragEnd() {
                       Задача
                     </div>
 
-                    {weekDays.map(({ date, key, str }) => (
+                    {weekDays.map(({ date, str }) => (
                       <div
-                        key={key}
+                        key={str}
                         className={"week-grid-cell week-grid-cell--day" + (str === todayString ? " is-today" : "")}
                       >
                         {date.toLocaleDateString("ru-RU", {
@@ -1449,19 +857,10 @@ async function handleDragEnd() {
                     )}
 
                     {sortedTasks.map((t) => {
-                      const startIndex = weekDays.findIndex(
-                        ({ str }) => str === t.start_date
-                      );
-                      const endIndex = weekDays.findIndex(
-                        ({ str }) => str === t.end_date
-                      );
-
-                      const safeStart = startIndex === -1 ? 0 : startIndex;
-                      const safeEnd = endIndex === -1 ? 6 : endIndex;
                       const color = categories[t.category]?.color || "#dcdcff";
                       const overdue = !isTemplateMode && isTaskOverdue(t);
                       const done = isWeekTaskDone(t, weekDays);
-                      const hasVolume = !!t.volume_value && (t.task_type === "volume" || t.task_type === "recurring");
+                      const hasVolume = hasVolumeGoal(t);
                       // Просмотр: клик по карточке отмечает выполнение, у объёмной —
                       // открывает отметку «сколько сделал» за день под курсором.
                       // Редактирование (и шаблон): клик открывает окно правки.
@@ -1552,17 +951,13 @@ async function handleDragEnd() {
                               />
                             ))}
 
-                            {t.task_type === "recurring"
-                            ? renderRecurringTaskBar(t, color, weekDays, onRowOpen(true))
-                            : renderWeekTaskBar(
-                                t,
-                                `calc(${safeStart} * (100% / 7) + 6px)`,
-                                `calc(${safeEnd - safeStart + 1} * (100% / 7) - 12px)`,
-                                color,
-                                overdue,
-                                "range",
-                                onRowOpen(true)
-                              )}
+                            <WeekTaskBar
+                              task={t}
+                              weekDays={weekDays}
+                              color={color}
+                              overdue={overdue}
+                              onClick={onRowOpen(true)}
+                            />
                           </div>
                         </div>
 
@@ -1847,7 +1242,7 @@ async function handleDragEnd() {
                                 <input
                                   type="checkbox"
                                   checked={isSelected}
-                                  onChange={() => selectNormalRangeDay(index)}
+                                  onChange={() => setForm((prev) => pickRangeDay(prev, index))}
                                 />
                                 <span>{label}</span>
                               </label>
@@ -1878,7 +1273,7 @@ async function handleDragEnd() {
                                 <input
                                   type="checkbox"
                                   checked={form.repeatDays.includes(index)}
-                                  onChange={() => toggleRepeatDay(index)}
+                                  onChange={() => setForm((prev) => toggleRepeatDay(prev, index))}
                                 />
                                 <span>{label}</span>
                               </label>
