@@ -17,6 +17,7 @@ from db import (
 )
 from bootstrap import DEFAULT_CATEGORIES
 from dependencies import get_current_user, get_db
+from schedule_sync import lock_user_plan
 from schemas import *
 from serializers import *
 
@@ -109,6 +110,7 @@ def delete_category(
 ):
     current_user_row = cast(Any, current_user)
 
+    lock_user_plan(db, current_user_row.id)
     db_row = (
         db.query(TaskCategory)
         .filter(

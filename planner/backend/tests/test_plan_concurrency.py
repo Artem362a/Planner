@@ -16,7 +16,7 @@ import mcp_server
 from auth import create_access_token
 from db import (
     Base, SCHEMAS, DayNote, DaySettings, DayTask, Goal, GoalCheckin, GoalStage, McpAllowlistEntry, Reminder,
-    User, UserSession, WeekTask, engine,
+    TaskCategory, User, UserSession, WeekTask, engine,
 )
 from dependencies import get_db
 from main import app
@@ -400,3 +400,33 @@ def test_mcp_stage_edit_wins_over_a_change_made_meanwhile(mcp_parallel):
         mcp_server.edit_goal_stage(goal_id=1, stage_id=1, done=True)
     with sessions() as db:
         assert (db.query(GoalStage.done).scalar(), db.query(Goal.status).scalar()) == (True, "done")
+
+
+def test_deleting_a_category_while_its_week_task_is_being_saved(parallel):
+    client, sessions, user_id = parallel
+    task_id = _add_week_task(sessions, user_id, end_date=MONDAY, category="work")
+    with sessions() as db:
+        db.add_all([
+            TaskCategory(user_id=user_id, key=key, title=key, color="#112233") for key in ("work", "other")
+        ])
+        db.add(DayTask(user_id=user_id, day=MONDAY, title="зарядка", category="work", source_week_task_id=task_id))
+        db.commit()
+        category_id = db.query(TaskCategory.id).filter(TaskCategory.key == "work").scalar()
+    body = {"name": "бег", "start_date": MONDAY.isoformat(), "end_date": MONDAY.isoformat()}
+    saves = []
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        def save_between_updates(conn, cursor, statement, *_):
+            if statement.startswith("UPDATE") and "day_tasks" in statement and not saves:
+                saves.append(pool.submit(client.patch, f"/week-tasks/{task_id}", json=body))
+                # Сохранение, которое ждёт своей очереди, за это время не закончится.
+                wait(saves, timeout=1)
+
+        event.listen(engine, "after_cursor_execute", save_between_updates)
+        try:
+            deleted = client.delete(f"/categories/{category_id}")
+        finally:
+            event.remove(engine, "after_cursor_execute", save_between_updates)
+    assert (deleted.status_code, saves[0].result().status_code) == (200, 200)
+    with sessions() as db:
+        assert (db.query(WeekTask.name).scalar(), db.query(DayTask.title).scalar()) == ("бег", "бег")
