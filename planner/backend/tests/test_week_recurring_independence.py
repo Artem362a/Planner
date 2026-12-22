@@ -356,3 +356,21 @@ class TestWeekTasksDayStatus:
         )
         row = next(t for t in r.json() if t["name"] == "normal task")
         assert row["day_status"] == {}
+
+    def test_duplicate_days_read_like_the_toggle(self, client, db, user, auth_headers):
+        """Из двух строк одного дня чекбокс недели переключает первую."""
+        from db import DayTask
+
+        wt = _create_recurring_week_task(client, auth_headers, repeat_days=[0], important=True)
+        db.add(DayTask(user_id=user.id, day=MONDAY, title="wt", status=1, source_week_task_id=wt["id"]))
+        db.commit()
+        week = {"week_start": MONDAY.isoformat()}
+        for status in (0, 1, 0):
+            r = client.put(
+                f"/week-tasks/{wt['id']}/week-status", headers=auth_headers, json={**week, "status": status}
+            )
+            assert r.json()["day_status"] == {MONDAY.isoformat(): status}
+            (row,) = client.get("/week-tasks", headers=auth_headers, params=week).json()
+            assert row["day_status"] == {MONDAY.isoformat(): status}
+            important = client.get("/week-tasks/important", headers=auth_headers, params=week).json()
+            assert len(important) == 1 - status

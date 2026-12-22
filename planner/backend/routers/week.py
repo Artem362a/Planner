@@ -209,6 +209,7 @@ def api_list_week_tasks(
     ]
     day_status_by_task: dict[int, dict[str, int]] = {}
     if recurring_ids:
+        # Из дублей дня в словарь попадает строка с меньшим id: её же меняет чекбокс недели.
         day_rows = (
             db.query(DayTask.source_week_task_id, DayTask.day, DayTask.status)
             .filter(
@@ -217,6 +218,7 @@ def api_list_week_tasks(
                 DayTask.day >= week_start,
                 DayTask.day <= week_end,
             )
+            .order_by(DayTask.id.desc())
             .all()
         )
         for source_id, day, status in day_rows:
@@ -285,6 +287,7 @@ def api_list_important_week_tasks(
                 DayTask.day >= week_start,
                 DayTask.day <= week_end,
             )
+            .order_by(DayTask.id.desc())
             .all()
         )
         status_by_task: dict[int, dict[date, int]] = {}
@@ -381,6 +384,7 @@ def api_set_week_task_week_status(
             DayTask.day >= body.week_start,
             DayTask.day <= week_end,
         )
+        .order_by(DayTask.id.desc())
         .all()
     )
     day_status = {day.isoformat(): int(status) for day, status in day_rows}

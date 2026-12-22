@@ -53,12 +53,14 @@ def list_goals_for_week(
         .all()
     )
 
+    # Из старых дублей в словарь попадает отметка с меньшим id: её же меняет переключатель.
     checkins = (
         db.query(GoalCheckin)
         .filter(
             GoalCheckin.user_id == current_user_row.id,
             GoalCheckin.check_date == week_start,
         )
+        .order_by(GoalCheckin.id.desc())
         .all()
     )
     checkins_by_goal_id = {
@@ -183,6 +185,7 @@ def list_goals_week_grid(
             GoalCheckin.check_date >= week_start,
             GoalCheckin.check_date <= week_end,
         )
+        .order_by(GoalCheckin.id.desc())
         .all()
     )
     checkin_done = {
@@ -595,6 +598,7 @@ def list_goals_for_day(
             GoalCheckin.user_id == current_user_row.id,
             GoalCheckin.check_date == target_day,
         )
+        .order_by(GoalCheckin.id.desc())
         .all()
     )
     checkins_by_goal_id = {cast(Any, row).goal_id: bool(cast(Any, row).done) for row in checkins}

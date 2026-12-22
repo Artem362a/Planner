@@ -600,6 +600,40 @@ class TestGoalToggleRules:
             assert (row.check_date.isoformat(), row.done) == (stored_on, done)
             assert self._status(db, goal_id) == "active"
 
+    def test_duplicate_checkins_read_like_the_toggle(self, client, db, user, auth_headers):
+        """Старые дубли одной отметки остались в базе; переключается первая из них."""
+        from db import GoalCheckin
+
+        monday = date(2025, 6, 2)
+        goal_id, _ = self._goal(db, user, goal_type="recurring", repeat_unit="day")
+        for done in (False, True):
+            db.add(GoalCheckin(goal_id=goal_id, user_id=user.id, check_date=monday, done=done))
+            db.flush()
+        db.commit()
+
+        def shown():
+            def get(url, **params):
+                r = client.get(url, headers=auth_headers, params=params)
+                assert r.status_code == 200, r.text
+                return r.json()
+
+            stats = get("/statistics", start_date=monday, end_date=monday)
+            return [
+                get(f"/goals/day/{monday}")[0]["day_done"],
+                get("/goals/week", week_start=monday)[0]["done"],
+                get("/goals/week-grid", week_start=monday)[0]["markers"][0]["done"],
+                stats["goals"]["recurring_progress"][0]["done"] == 1,
+            ]
+
+        assert shown() == [False] * 4
+        for done in (True, False):
+            r = client.patch(
+                "/goals/day-item/toggle", headers=auth_headers,
+                json={"goal_id": goal_id, "day": monday.isoformat()},
+            )
+            assert r.json()["day_done"] is done
+            assert shown() == [done] * 4
+
     def test_other_users_goal_and_foreign_stage_are_not_found(
         self, client, db, user, other_user, auth_headers
     ):
