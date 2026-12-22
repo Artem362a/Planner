@@ -1,4 +1,4 @@
-"""Parallel requests of one user must not duplicate day rows, settings or notes."""
+"""Parallel requests of one user must not duplicate day rows, settings, notes or check-ins."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from threading import Barrier, BrokenBarrierError
@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from auth import create_access_token
-from db import Base, SCHEMAS, DayNote, DaySettings, DayTask, User, UserSession, WeekTask, engine
+from db import Base, SCHEMAS, DayNote, DaySettings, DayTask, Goal, GoalCheckin, User, UserSession, WeekTask, engine
 from dependencies import get_db
 from main import app
 
@@ -146,3 +146,23 @@ def test_two_note_autosaves(parallel):
     with sessions() as db:
         assert db.query(DayNote).count() == 1
         assert db.query(DaySettings).count() == 1
+
+
+@pytest.mark.parametrize("url, body", [
+    ("/goals/week-item/toggle", {"kind": "goal", "week_start": MONDAY.isoformat()}),
+    ("/goals/day-item/toggle", {"day": MONDAY.isoformat()}),
+], ids=["week", "day"])
+def test_two_toggles_of_a_recurring_goal(parallel, url, body):
+    client, sessions, user_id = parallel
+    with sessions() as db:
+        goal = Goal(user_id=user_id, title="g", goal_type="recurring", repeat_unit="day", target_date=MONDAY)
+        db.add(goal)
+        db.commit()
+        goal_id = goal.id
+
+    def toggle():
+        return client.patch(url, json={"goal_id": goal_id, **body})
+
+    _run_together(sessions, toggle, toggle)
+    with sessions() as db:
+        assert [row.done for row in db.query(GoalCheckin)] == [False]
