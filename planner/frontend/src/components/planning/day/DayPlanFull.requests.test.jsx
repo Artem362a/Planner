@@ -525,3 +525,22 @@ it("opens its modals as named dialogs that hold the focus", async () => {
   await click(button("Отмена"));
   expect(document.activeElement).toBe(opener);
 });
+
+it("names the icon buttons of the list and of the forms after their item", async () => {
+  api.fetchDayTasks.mockResolvedValue([task(1, "Работа", { subtasks: [{ id: 5, title: "Письмо", done: false }] })]);
+  const name = (selector) => container.querySelector(selector).getAttribute("aria-label");
+  await openList(DAY);
+  expect(name(".day-task-delete")).toBe("Удалить задачу Работа");
+  expect(name(".day-task-edit")).toBe("Редактировать задачу Работа");
+
+  const toggle = container.querySelector(".subtasks-count-btn");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  await click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(name(".subtask-remove-btn")).toBe("Удалить подзадачу Письмо");
+  expect(name(".subtask-inline-add-row button")).toBe("Добавить подзадачу");
+
+  await click(container.querySelector(".day-task-edit"));
+  expect(name(".subtasks-form-remove")).toBe("Удалить подзадачу Письмо");
+  expect(name(".subtasks-form-input-row button")).toBe("Добавить подзадачу");
+});

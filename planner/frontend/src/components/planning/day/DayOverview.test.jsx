@@ -89,3 +89,19 @@ it("reports a failed load instead of an empty day and retries", async () => {
   expect(container.textContent).toContain("Отдых");
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
+
+it("names the checkbox and the subtask toggle of an important task", async () => {
+  api.fetchDayTasks.mockResolvedValue([
+    task(1, "Работа", { priority: "high", subtasks: [{ id: 5, title: "Письмо", done: false }] }),
+  ]);
+  await render();
+  await act(async () =>
+    [...container.querySelectorAll("button")].find((element) => element.textContent.trim() === "Важное").click()
+  );
+  expect(container.querySelector(".important-checkbox input").getAttribute("aria-label")).toBe("Выполнить задачу: Работа");
+  const toggle = container.querySelector(".important-toggle-icon");
+  expect(toggle.getAttribute("aria-label")).toBe("Подзадачи: Работа");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+});

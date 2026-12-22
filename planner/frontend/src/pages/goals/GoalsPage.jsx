@@ -674,6 +674,7 @@ export default function GoalsPage() {
                                 type="button"
                                 className="goal-action-btn goal-action-btn--danger"
                                 title="Удалить цель"
+                                aria-label={`Удалить цель ${goal.title}`}
                                 onClick={() => handleDeleteGoal(goal.id)}
                               >
                                 ×
@@ -683,6 +684,7 @@ export default function GoalsPage() {
                                 type="button"
                                 className="goal-action-btn"
                                 title="Редактировать цель"
+                                aria-label={`Редактировать цель ${goal.title}`}
                                 onClick={() => openEditModal(goal)}
                               >
                                 ✎
@@ -738,6 +740,7 @@ export default function GoalsPage() {
                     <button
                       type="button"
                       className="goal-modal-close"
+                      aria-label="Закрыть"
                       onClick={dismissModal}
                       disabled={goalSaving}
                     >

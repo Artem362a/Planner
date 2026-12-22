@@ -2542,6 +2542,7 @@ const overdueImportCandidates = useMemo(
                         <button
                           type="button"
                           className="subtasks-count-btn"
+                          aria-expanded={expandedTaskId === t.id}
                           onClick={(e) => {
                             e.stopPropagation();
                             toggleExpandedTask(t.id);
@@ -2577,6 +2578,7 @@ const overdueImportCandidates = useMemo(
                                 <button
                                   type="button"
                                   className="subtask-remove-btn"
+                                  aria-label={`Удалить подзадачу ${s.title}`}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     removeSubtaskInline(t, s.id);
@@ -2610,6 +2612,7 @@ const overdueImportCandidates = useMemo(
 
                           <button
                             type="button"
+                            aria-label="Добавить подзадачу"
                             onClick={async (e) => {
                               e.stopPropagation();
                               await addSubtaskInline(
@@ -2651,6 +2654,7 @@ const overdueImportCandidates = useMemo(
                     <button
                       type="button"
                       className="day-task-delete"
+                      aria-label={`Удалить задачу ${t.title}`}
                       onClick={() => removeTask(t)}
                     >
                       ×
@@ -2659,6 +2663,7 @@ const overdueImportCandidates = useMemo(
                     <button
                       type="button"
                       className="day-task-edit"
+                      aria-label={`Редактировать задачу ${t.title}`}
                       onClick={() => openEditModal(t)}
                     >
                       ✎
@@ -2918,7 +2923,7 @@ const overdueImportCandidates = useMemo(
                       <button
                         type="button"
                         className="day-timeline-menu"
-                        aria-label="Редактировать задачу"
+                        aria-label={`Редактировать задачу ${task.title}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           openEditModal(task);
@@ -3167,7 +3172,7 @@ const overdueImportCandidates = useMemo(
                       }
                     }}
                   />
-                  <button type="button" onClick={addSubtaskToForm}>
+                  <button type="button" aria-label="Добавить подзадачу" onClick={addSubtaskToForm}>
                     +
                   </button>
                 </div>
@@ -3180,6 +3185,7 @@ const overdueImportCandidates = useMemo(
                         <button
                           type="button"
                           className="subtasks-form-remove"
+                          aria-label={`Удалить подзадачу ${s.title}`}
                           onClick={() => removeSubtaskFromForm(s.id)}
                         >
                           ×
@@ -3265,8 +3271,9 @@ const overdueImportCandidates = useMemo(
             <h3 id="day-save-template-title" className="save-template-title">Сохранить шаблон</h3>
 
             <div className="save-template-field">
-              <label className="save-template-label">Название</label>
+              <label className="save-template-label" htmlFor="day-template-name">Название</label>
               <input
+                id="day-template-name"
                 type="text"
                 className="save-template-input"
                 placeholder="Например, Учёба + спорт"
@@ -3278,7 +3285,7 @@ const overdueImportCandidates = useMemo(
 
             <div className="save-template-field">
               <label className="save-template-label">Цвет</label>
-              <div className="category-color-palette save-template-palette">
+              <div className="category-color-palette save-template-palette" role="group" aria-label="Цвет шаблона">
                 {TEMPLATE_COLORS.map((color) => (
                   <button
                     key={color}
@@ -3287,6 +3294,8 @@ const overdueImportCandidates = useMemo(
                     style={{ "--swatch-color": color }}
                     onClick={() => setTemplateColor(color)}
                     title={color}
+                    aria-label={`Цвет ${color}`}
+                    aria-pressed={templateColor === color}
                   />
                 ))}
               </div>
@@ -3374,6 +3383,7 @@ const overdueImportCandidates = useMemo(
                     <button
                       type="button"
                       className="template-edit-btn"
+                      aria-label={`Редактировать шаблон ${tpl.name}`}
                       title="Редактировать шаблон (задачи, название, цвет, начало дня)"
                       onClick={() => enterTemplateEdit(tpl)}
                     >
@@ -3383,6 +3393,7 @@ const overdueImportCandidates = useMemo(
                     <button
                       type="button"
                       className="template-delete-btn"
+                      aria-label={`Удалить шаблон ${tpl.name}`}
                       onClick={async () => {
                         const ok = window.confirm(
                           `Удалить шаблон "${tpl.name}"?`

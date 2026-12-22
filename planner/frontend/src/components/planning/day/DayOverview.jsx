@@ -776,6 +776,7 @@ function ImportantToday({ selectedDay }) {
                 <label className="important-checkbox">
                   <input
                     type="checkbox"
+                    aria-label={`Выполнить задачу: ${t.title}`}
                     checked={Number(t.status) === 1}
                     onChange={() => toggleStatus(t)}
                   />
@@ -798,6 +799,8 @@ function ImportantToday({ selectedDay }) {
                         <button
                           type="button"
                           className="important-toggle-icon"
+                          aria-label={`Подзадачи: ${t.title}`}
+                          aria-expanded={isExpanded}
                           onClick={() => toggleExpanded(t.id)}
                         >
                           <DisclosureIcon open={isExpanded} />

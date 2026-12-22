@@ -472,6 +472,7 @@ export default function NotificationsBell() {
         type="button"
         className="header-bell-btn"
         aria-label="Уведомления"
+        aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
       >
         <img
@@ -519,6 +520,7 @@ export default function NotificationsBell() {
               <button
                 type="button"
                 className="notifications-refresh-btn"
+                aria-label="Обновить"
                 onClick={view === "reminders" ? loadReminders : loadNotifications}
                 disabled={view === "reminders" ? remindersLoading : loading}
               >
@@ -543,12 +545,14 @@ export default function NotificationsBell() {
                 <div className="reminder-form-row">
                   <input
                     type="date"
+                    aria-label="Дата напоминания"
                     min={todayString()}
                     value={reminderDate}
                     onChange={(e) => setReminderDate(e.target.value)}
                   />
                   <input
                     type="time"
+                    aria-label="Время напоминания"
                     value={reminderTime}
                     onChange={(e) => setReminderTime(e.target.value)}
                   />

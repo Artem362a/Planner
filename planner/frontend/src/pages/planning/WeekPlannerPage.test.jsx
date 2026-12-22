@@ -373,3 +373,18 @@ it("opens the task form as a named dialog and returns focus when it closes", asy
   await click(button("Отмена"));
   expect(document.activeElement).toBe(q(".fab-button"));
 });
+
+it("names the template buttons and the fields of a new template", async () => {
+  api.fetchWeekTasks.mockResolvedValue([makeTask()]);
+  api.fetchWeekTemplates.mockResolvedValue([{ id: 3, name: "Учёба", color: "#9B7BE8", tasks: [] }]);
+  await act(async () => root.render(
+    <MemoryRouter initialEntries={["/week-plan?date=2026-10-07"]}><WeekPlannerPage /></MemoryRouter>
+  ));
+  await click(button("Применить шаблон"));
+  expect(q(".template-edit-btn").getAttribute("aria-label")).toBe("Редактировать шаблон Учёба");
+  expect(q(".template-delete-btn").getAttribute("aria-label")).toBe("Удалить шаблон Учёба");
+  await click(button("Закрыть"));
+  await click(button("Сохранить как шаблон"));
+  expect(q(".template-name-input").getAttribute("aria-label")).toBe("Название шаблона");
+  expect(container.querySelectorAll('.category-color-swatch[aria-pressed="true"]')).toHaveLength(1);
+});

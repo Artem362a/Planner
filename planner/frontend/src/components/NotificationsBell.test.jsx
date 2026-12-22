@@ -128,3 +128,11 @@ it("shows a dismissed overdue notice again after local midnight, not after UTC m
   await openBell();
   expect(container.textContent).toContain("Просроченные задачи");
 });
+
+it("tells whether the panel is open", async () => {
+  await openBell();
+  const bell = container.querySelector(".header-bell-btn");
+  expect(bell.getAttribute("aria-expanded")).toBe("true");
+  await click(".header-bell-btn");
+  expect(bell.getAttribute("aria-expanded")).toBe("false");
+});

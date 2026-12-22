@@ -17,11 +17,20 @@ const PRIORITY_OPTIONS = [
 function PrioritySelect({ value, onChange }) {
   const [open, setOpen] = React.useState(false);
   const rootRef = React.useRef(null);
+  const triggerRef = React.useRef(null);
+  const listId = React.useId();
 
   const selected =
     PRIORITY_OPTIONS.find((item) => item.key === value) || PRIORITY_OPTIONS[0];
 
+  function close() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
+
   React.useEffect(() => {
+    if (!open) return;
+
     function handleClickOutside(event) {
       if (!rootRef.current?.contains(event.target)) {
         setOpen(false);
@@ -29,9 +38,7 @@ function PrioritySelect({ value, onChange }) {
     }
 
     function handleEscape(event) {
-      if (event.key === "Escape") {
-        setOpen(false);
-      }
+      if (event.key === "Escape") close();
     }
 
     document.addEventListener("mousedown", handleClickOutside);
@@ -41,12 +48,15 @@ function PrioritySelect({ value, onChange }) {
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("keydown", handleEscape);
     };
-  }, []);
+  }, [open]);
 
   return (
     <div className="priority-select" ref={rootRef}>
       <button
+        ref={triggerRef}
         type="button"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
         className={`priority-select-trigger ${open ? "priority-select-trigger--open" : ""}`}
         onClick={() => setOpen((prev) => !prev)}
       >
@@ -62,18 +72,19 @@ function PrioritySelect({ value, onChange }) {
       </button>
 
       {open && (
-        <div className="priority-select-dropdown">
+        <div className="priority-select-dropdown" id={listId} role="group" aria-label="Приоритет">
           <div className="priority-select-options">
             {PRIORITY_OPTIONS.map((item) => (
               <button
                 key={item.key}
                 type="button"
+                aria-pressed={item.key === selected.key}
                 className={`priority-select-option ${
                   item.key === selected.key ? "priority-select-option--active" : ""
                 }`}
                 onClick={() => {
                   onChange(item.key);
-                  setOpen(false);
+                  close();
                 }}
               >
                 <span

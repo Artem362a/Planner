@@ -103,3 +103,17 @@ it("updates a category once on a double click", async () => {
   await click(button("Сохранить"));
   expect(updateCategory).toHaveBeenCalledTimes(1);
 });
+
+it("names the category buttons and exposes the chosen colour and icon", async () => {
+  await render();
+  expect(q(".category-manager-edit-btn").getAttribute("aria-label")).toBe("Изменить категорию Учёба");
+  expect(q(".category-manager-delete-btn").getAttribute("aria-label")).toBe("Удалить категорию Учёба");
+  await click(q(".category-manager-edit-btn"));
+  const pressed = () => [...container.querySelectorAll('[aria-pressed="true"]')].map((el) => el.getAttribute("aria-label"));
+  expect(pressed()).toEqual(["Лавандовый"]);
+  const icon = q(".category-icon-picker-trigger");
+  expect(icon.getAttribute("aria-expanded")).toBe("false");
+  await click(icon);
+  expect(icon.getAttribute("aria-expanded")).toBe("true");
+  expect(pressed()).toHaveLength(2);
+});

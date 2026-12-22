@@ -316,6 +316,7 @@ export default function GoalStagesEditor({ stages, onChange, targetDate, title }
                     className="goal-timeline-remove"
                     onClick={() => removeStage(stage.id)}
                     title="Удалить этап"
+                    aria-label={`Удалить этап ${stage.title}`}
                   >
                     ×
                   </button>

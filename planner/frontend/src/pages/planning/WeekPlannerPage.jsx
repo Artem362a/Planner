@@ -1954,6 +1954,7 @@ async function handleDragEnd() {
 
                         <button
                           type="button"
+                          aria-label="Добавить подзадачу"
                           onClick={(e) => addSubtaskToForm(e)}
                         >
                           +
@@ -1970,6 +1971,7 @@ async function handleDragEnd() {
                               <button
                                 type="button"
                                 className="subtasks-form-remove"
+                                aria-label={`Удалить подзадачу ${s.title}`}
                                 onClick={() => removeSubtaskFromForm(s.id)}
                               >
                                 ×
@@ -2015,6 +2017,7 @@ async function handleDragEnd() {
                     <input
                       type="text"
                       className="template-name-input"
+                      aria-label="Название шаблона"
                       placeholder="Например, Учёба + спорт + дом"
                       value={templateName}
                       onChange={(e) => setTemplateName(e.target.value)}
@@ -2023,7 +2026,7 @@ async function handleDragEnd() {
 
                   <div className="save-template-field">
                     <span className="template-name-label">Цвет:</span>
-                    <div className="category-color-palette week-tpl-edit-palette">
+                    <div className="category-color-palette week-tpl-edit-palette" role="group" aria-label="Цвет шаблона">
                       {TEMPLATE_COLORS.map((color) => (
                         <button
                           key={color}
@@ -2037,6 +2040,8 @@ async function handleDragEnd() {
                           style={{ "--swatch-color": color }}
                           onClick={() => setTemplateColor(color)}
                           title={color}
+                          aria-label={`Цвет ${color}`}
+                          aria-pressed={templateColor === color}
                         />
                       ))}
                     </div>
@@ -2100,6 +2105,7 @@ async function handleDragEnd() {
                           <button
                             type="button"
                             className="template-edit-btn"
+                            aria-label={`Редактировать шаблон ${tpl.name}`}
                             title="Редактировать шаблон в режиме плана"
                             onClick={() => enterTemplateEdit(tpl)}
                           >
@@ -2109,6 +2115,7 @@ async function handleDragEnd() {
                           <button
                             type="button"
                             className="template-delete-btn"
+                            aria-label={`Удалить шаблон ${tpl.name}`}
                             onClick={() => deleteWeekTemplateHandler(tpl)}
                           >
                             ×

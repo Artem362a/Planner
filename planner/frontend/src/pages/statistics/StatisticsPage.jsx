@@ -505,6 +505,8 @@ export default function StatisticsPage({ user }) {
                           <button
                             type="button"
                             className={`stats-view-btn${catView === "bars" ? " stats-view-btn--active" : ""}`}
+                            aria-label="Столбцы"
+                            aria-pressed={catView === "bars"}
                             onClick={() => setCatView("bars")}
                           >
                             ≡
@@ -512,6 +514,8 @@ export default function StatisticsPage({ user }) {
                           <button
                             type="button"
                             className={`stats-view-btn${catView === "radar" ? " stats-view-btn--active" : ""}`}
+                            aria-label="Радар"
+                            aria-pressed={catView === "radar"}
                             onClick={() => setCatView("radar")}
                           >
                             ◎

@@ -72,7 +72,7 @@ function getFirstAvailableColor(usedColors) {
 
 function CategoryColorPalette({ value, onChange, unavailableColors = new Set() }) {
   return (
-    <div className="category-color-palette" aria-label="Цвет категории">
+    <div className="category-color-palette" role="group" aria-label="Цвет категории">
       {CATEGORY_COLOR_PALETTE.map((item) => {
         const isActive = normalizeColor(value) === normalizeColor(item.value);
         const isUnavailable =
@@ -96,6 +96,7 @@ function CategoryColorPalette({ value, onChange, unavailableColors = new Set() }
             disabled={isUnavailable}
             title={isUnavailable ? `${item.label} уже используется` : item.label}
             aria-label={isUnavailable ? `${item.label} уже используется` : item.label}
+            aria-pressed={isActive}
           />
         );
       })}
@@ -112,6 +113,8 @@ function CategoryIconPicker({ value, onChange }) {
       <button
         type="button"
         className="category-icon-picker-trigger"
+        aria-label={`Иконка: ${selected.label}`}
+        aria-expanded={isOpen}
         onClick={() => setIsOpen((prev) => !prev)}
       >
         <span className="category-icon-preview">
@@ -137,6 +140,7 @@ function CategoryIconPicker({ value, onChange }) {
               }}
               title={item.label}
               aria-label={item.label}
+              aria-pressed={item.key === selected.key}
             >
               <CategoryIcon name={item.key} />
             </button>
@@ -382,6 +386,7 @@ export default function CategoryManagerModal({
                   <button
                     type="button"
                     className="category-manager-edit-btn"
+                    aria-label={`Изменить категорию ${item.title}`}
                     onClick={() => startEdit(key, item)}
                   >
                     ✎
@@ -390,6 +395,7 @@ export default function CategoryManagerModal({
                     <button
                       type="button"
                       className="category-manager-delete-btn"
+                      aria-label={`Удалить категорию ${item.title}`}
                       onClick={() => handleDelete(key, item)}
                     >
                       ×

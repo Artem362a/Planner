@@ -399,6 +399,7 @@ export default function InboxPage() {
                             className="day-task-delete"
                             onClick={() => handleDelete(task.id)}
                             title="Удалить"
+                            aria-label={`Удалить задачу ${task.title}`}
                           >
                             ×
                           </button>
@@ -406,6 +407,7 @@ export default function InboxPage() {
                             className="day-task-edit"
                             onClick={() => openEdit(task)}
                             title="Редактировать"
+                            aria-label={`Редактировать задачу ${task.title}`}
                           >
                             ✎
                           </button>

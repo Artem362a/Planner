@@ -199,3 +199,11 @@ it("keeps the goals on screen when the refetch after saving fails", async () => 
   expect(q(".goal-card-title").textContent).toBe("Новое имя");
   expect(alertText()).toContain("Не удалось загрузить цели");
 });
+
+it("names the icon buttons after their goal", async () => {
+  goals = [makeGoal({ title: "Марафон" })];
+  await render();
+  expect(q('[title="Удалить цель"]').getAttribute("aria-label")).toBe("Удалить цель Марафон");
+  await click('[title="Редактировать цель"]');
+  expect(q(".goal-modal-close").getAttribute("aria-label")).toBe("Закрыть");
+});
