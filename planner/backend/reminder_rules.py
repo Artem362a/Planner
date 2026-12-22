@@ -42,11 +42,12 @@ def next_occurrence(remind_at: datetime, every: int, unit: str, now: datetime) -
     """Ближайшее срабатывание строго в будущем, с шагом от remind_at.
 
     Шаг от планового времени (не от момента ответа) — чтобы «каждый день в 9:00»
-    не уползало, даже если пользователь ответил в 9:40.
+    не уползало, даже если пользователь ответил в 9:40. Каждый шаг считаем от
+    самого remind_at: цепочка через короткий месяц превратила бы 31-е в 28-е.
     """
-    nxt = add_interval(remind_at, every, unit)
-    while nxt <= now:
-        nxt = add_interval(nxt, every, unit)
+    steps = 1
+    while (nxt := add_interval(remind_at, every * steps, unit)) <= now:
+        steps += 1
     return nxt
 
 
