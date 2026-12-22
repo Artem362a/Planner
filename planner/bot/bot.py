@@ -488,9 +488,20 @@ def _main_reply_kb() -> types.ReplyKeyboardMarkup:
     return kb
 
 
-# Незавершённые добавления: chat_id -> {"user_id", "dest" (day|week), "text"}.
+# Незавершённые добавления: (chat_id, id сообщения с выбором дня) ->
+# {"user_id", "dest" (day|week|remind), "text"}.
 # Шаг 1 — пользователь прислал текст; шаг 2 — выбирает день кнопкой.
-_pending_add: dict[int, dict] = {}
+_pending_add: dict[tuple[int, int], dict] = {}
+PENDING_ADD_PER_CHAT = 20
+
+
+def _remember_pending(chat_id: int, message_id: int, pending: dict) -> None:
+    _pending_add[(chat_id, message_id)] = pending
+    # Брошенные выборы дня никто не закрывает — вытесняем самые старые.
+    keys = [key for key in list(_pending_add) if key[0] == chat_id]
+    for key in keys[:-PENDING_ADD_PER_CHAT]:
+        _pending_add.pop(key, None)
+
 
 _RU_WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
 
@@ -508,7 +519,7 @@ def _day_picker_kb() -> types.InlineKeyboardMarkup:
             label = "Завтра"
         else:
             label = f"{_RU_WD[d.weekday()]} {d.day:02d}.{d.month:02d}"
-        row.append(types.InlineKeyboardButton(label, callback_data=f"pick:{offset}"))
+        row.append(types.InlineKeyboardButton(label, callback_data=f"pick:{d.isoformat()}"))
         if len(row) == 2:
             kb.row(*row)
             row = []
@@ -646,16 +657,20 @@ def _step_capture_name(message, user_id, dest):
     if not text or text.startswith("/"):
         bot.reply_to(message, "Отменено.")
         return
-    _pending_add[message.chat.id] = {"user_id": user_id, "dest": dest, "text": text}
     if dest == "remind":
         question = f"На какой день поставить напоминание «{html.escape(text[:80])}»?"
     else:
         where = "в план на неделю" if dest == "week" else "в план дня"
         question = f"На какой день добавить {where} «{html.escape(text[:80])}»?"
-    bot.send_message(
+    picker = bot.send_message(
         message.chat.id,
         question,
         reply_markup=_day_picker_kb(),
+    )
+    _remember_pending(
+        message.chat.id,
+        picker.message_id,
+        {"user_id": user_id, "dest": dest, "text": text},
     )
 
 
@@ -663,7 +678,7 @@ def _step_capture_name(message, user_id, dest):
 def cb_pick(call):
     chat_id = call.message.chat.id
     arg = call.data.split(":", 1)[1]
-    pending = _pending_add.pop(chat_id, None)
+    pending = _pending_add.pop((chat_id, call.message.message_id), None)
 
     if arg == "cancel":
         bot.answer_callback_query(call.id, "Отменено")
@@ -677,7 +692,12 @@ def cb_pick(call):
         bot.answer_callback_query(call.id, "Сессия истекла, начни заново")
         return
 
-    day = date.today() + timedelta(days=int(arg))
+    day = date.fromisoformat(arg)
+    if pending["dest"] == "remind" and day < date.today():
+        _remember_pending(chat_id, call.message.message_id, pending)
+        bot.answer_callback_query(call.id, "Этот день уже прошёл, выбери другой")
+        return
+
     text = pending["text"]
     label = f"{_RU_WD[day.weekday()]} {day.day:02d}.{day.month:02d}"
 

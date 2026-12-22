@@ -24,6 +24,7 @@ from db import (
     Reminder,
     ScheduleSyncAlert,
     TelegramLink,
+    WeekTask,
 )
 
 TOKEN = "123456:unit-test-token"
@@ -734,3 +735,65 @@ class TestMenuButtonsDuringInput:
         chat.say(chat.bot.BTN_INBOX)
         chat.say("молоко")
         assert [task.title for task in db.query(InboxTask)] == ["молоко"]
+
+
+class TestDayPicker:
+    def _open(self, chat, button, text):
+        chat.say(button)
+        chat.say(text)
+        return chat.sent[-1]
+
+    def _pass_midnight(self, chat, monkeypatch):
+        class Tomorrow(date):
+            @classmethod
+            def today(cls):
+                return date.today() + timedelta(days=1)
+
+        monkeypatch.setattr(chat.bot, "date", Tomorrow)
+
+    def test_open_pickers_keep_their_own_text(self, chat, db):
+        first = self._open(chat, chat.bot.BTN_DAY, "A")
+        second = self._open(chat, chat.bot.BTN_WEEK, "B")
+        chat.press(first, "Завтра")
+        assert [task.title for task in db.query(DayTask)] == ["A"]
+        assert db.query(WeekTask).count() == 0
+        chat.press(second, "Завтра")
+        assert [week.name for week in db.query(WeekTask)] == ["B"]
+
+    def test_cancel_drops_only_its_own_picker(self, chat, db):
+        first = self._open(chat, chat.bot.BTN_DAY, "A")
+        second = self._open(chat, chat.bot.BTN_WEEK, "B")
+        chat.press(first, "✖ Отмена")
+        chat.press(second, "Завтра")
+        assert [week.name for week in db.query(WeekTask)] == ["B"]
+
+    def test_picker_works_once(self, chat, db):
+        picker = self._open(chat, chat.bot.BTN_DAY, "A")
+        chat.press(picker, "Завтра")
+        chat.press(picker, "Завтра")
+        assert db.query(DayTask).count() == 1
+        assert "Сессия истекла" in chat.answers[-1]
+
+    def test_button_keeps_its_date_after_midnight(self, chat, db, monkeypatch):
+        picker = self._open(chat, chat.bot.BTN_DAY, "A")
+        shown = date.today() + timedelta(days=2)
+        self._pass_midnight(chat, monkeypatch)
+        chat.press(picker, index=2)
+        assert [task.day for task in db.query(DayTask)] == [shown]
+
+    def test_reminder_does_not_accept_a_day_that_has_passed(self, chat, monkeypatch):
+        chat.say("/remind")
+        chat.say("позвонить")
+        picker = chat.sent[-1]
+        self._pass_midnight(chat, monkeypatch)
+        chat.press(picker, "Сегодня")
+        assert "уже прошёл" in chat.answers[-1]
+        chat.press(picker, "Завтра")
+        assert "Во сколько напомнить" in chat.sent[-1].text
+
+    def test_abandoned_pickers_are_bounded(self, chat):
+        limit = chat.bot.PENDING_ADD_PER_CHAT
+        for n in range(limit + 3):
+            self._open(chat, chat.bot.BTN_DAY, str(n))
+        assert len(chat.bot._pending_add) == limit
+        assert [p["text"] for p in chat.bot._pending_add.values()][-1] == str(limit + 2)
