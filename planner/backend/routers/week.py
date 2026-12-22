@@ -492,7 +492,8 @@ def api_update_week_task(
     ).update({"title": body.name, "category": body.category}, synchronize_session=False)
 
     # Удаляем незавершённые дни, выпавшие из расписания. Экземпляр, перенесённый
-    # пользователем за пределы прежнего расписания, не трогаем.
+    # пользователем за пределы прежнего расписания, не трогаем. День с записанным
+    # объёмом закрываем, а не удаляем: иначе прогресс задачи уменьшится.
     in_schedule = _schedule_check(row)
     pending_rows = (
         db.query(DayTask)
@@ -503,10 +504,15 @@ def api_update_week_task(
         )
         .all()
     )
-    for dt in pending_rows:
-        day = cast(Any, dt).day
-        if was_scheduled(day) and not in_schedule(day):
-            db.delete(dt)
+    for raw_day_task in pending_rows:
+        day_task = cast(Any, raw_day_task)
+        if not was_scheduled(day_task.day) or in_schedule(day_task.day):
+            continue
+        if day_task.volume_done is None:
+            db.delete(raw_day_task)
+        else:
+            day_task.status = 1
+            sync_task_reminder(db, current_user_row.id, day_task)
     db.flush()
 
     if row.status != 1:

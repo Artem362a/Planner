@@ -1,9 +1,11 @@
 """Объёмные недельные задачи: цель, единица и прогресс по дням."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from db import DayTask, WeekTask
+import pytest
+
+from db import DayTask, Reminder, WeekTask
 
 MONDAY = date(2025, 6, 2)
 WEDNESDAY = date(2025, 6, 4)
@@ -102,6 +104,48 @@ def test_progress_survives_rescheduling(client, db, user, auth_headers):
     assert moved.status_code == 200, moved.text
     week = client.get("/week-tasks", headers=auth_headers, params={"week_start": start.isoformat()}).json()
     assert week[0]["volume_done"] == 25
+
+
+@pytest.mark.parametrize("before, after", [
+    ({}, {"start_date": "2025-06-03"}),
+    (
+        {"task_type": "recurring", "repeat_days": [0, 2]},
+        {"task_type": "recurring", "repeat_days": [2]},
+    ),
+], ids=["dates", "repeat_days"])
+def test_schedule_change_keeps_logged_day(client, db, user, auth_headers, before, after):
+    week_id = _create(client, auth_headers, **before).json()["id"]
+    monday = _instances(db, user, week_id)[MONDAY]
+    _log(client, auth_headers, MONDAY, monday.id, 40)
+    db.add(Reminder(
+        user_id=user.id, text="t", remind_at=datetime.now() + timedelta(days=1),
+        kind="task", source_task_id=monday.id,
+    ))
+    db.commit()
+
+    patched = client.patch(f"/week-tasks/{week_id}", headers=auth_headers, json={
+        "name": "Прочитать книгу", "start_date": MONDAY.isoformat(), "end_date": WEDNESDAY.isoformat(),
+        "task_type": "volume", "volume_value": 100, "volume_unit": "стр.", **after,
+    })
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["volume_done"] == 40
+    assert patched.json()["status"] == 0
+
+    db.expire_all()
+    kept = _instances(db, user, week_id)[MONDAY]
+    assert (kept.volume_done, kept.status) == (40, 1)
+    assert db.query(Reminder).filter(Reminder.source_task_id == kept.id).count() == 0
+
+
+def test_schedule_change_removes_days_without_progress(client, db, user, auth_headers):
+    week_id = _create(client, auth_headers).json()["id"]
+    monday = _instances(db, user, week_id)[MONDAY]
+    _log(client, auth_headers, MONDAY, monday.id, 40)
+    client.patch(f"/week-tasks/{week_id}", headers=auth_headers, json={
+        "name": "Прочитать книгу", "start_date": MONDAY.isoformat(), "end_date": "2025-06-03",
+        "task_type": "volume", "volume_value": 100, "volume_unit": "стр.",
+    })
+    assert sorted(_instances(db, user, week_id)) == [MONDAY, date(2025, 6, 3)]
 
 
 def test_progress_only_for_volume_tasks(client, db, user, auth_headers):
