@@ -7,13 +7,9 @@ from sqlalchemy.orm import Session
 
 from db import User
 from dependencies import get_current_user, get_db
-# mcp_server and routers.templates still take the aliased helpers from this module.
-from overdue import _clock_to_minutes  # noqa: F401
 from schemas import *
 from services import day_moves, day_plan, day_tasks, week_import
-from services.day_plan import day_start_time as _day_start_for_limit  # noqa: F401
 from services.day_plan import parse_day
-from services.day_plan import validate_timeline_limit as _validate_day_timeline_limit  # noqa: F401
 
 router = APIRouter()
 

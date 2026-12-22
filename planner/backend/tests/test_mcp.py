@@ -474,13 +474,13 @@ def test_streamable_http_requires_and_accepts_oauth_token(
 def test_tools_run_off_the_event_loop(mcp_user, monkeypatch):
     # asyncio.run keeps the event loop on this thread.
     threads = []
-    original = mcp_server.inbox_router.list_inbox
+    original = mcp_server.inbox_tasks.list_inbox
 
-    def spy(**kwargs):
+    def spy(*args):
         threads.append(threading.get_ident())
-        return original(**kwargs)
+        return original(*args)
 
-    monkeypatch.setattr(mcp_server.inbox_router, "list_inbox", spy)
+    monkeypatch.setattr(mcp_server.inbox_tasks, "list_inbox", spy)
     assert not _call_tool("list_inbox").isError
     assert len(threads) == 1
     assert threads[0] != threading.get_ident()
