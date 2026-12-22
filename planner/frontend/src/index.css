@@ -18,15 +18,18 @@
 @import "./styles/components/templates.css";
 @import "./styles/components/category-manager.css";
 @import "./styles/components/fab.css";
+@import "./styles/components/tags.css";
 @import "./styles/pages/week-planner.css";
+@import "./styles/pages/week-grid.css";
+@import "./styles/pages/week-task-form.css";
+@import "./styles/components/week-import.css";
+@import "./styles/components/week-volume-popover.css";
 @import "./styles/pages/about.css";
 @import "./styles/pages/account.css";
 @import "./styles/responsive.css";
 @import "./styles/pages/day-mobile-fixes.css";
 @import "./styles/pages/feedback.css";
-@import "./styles/pages/week-progress.css";
 @import "./styles/pages/legal-auth-forms.css";
-@import "./styles/pages/week-modal.css";
 @import "./styles/components/notifications.css";
 @import "./styles/components/schedule.css";
 @import "./styles/pages/notification-admin.css";
@@ -44,4 +47,4 @@
 @import "./styles/shared/icons.css";
 @import "./styles/pages/feedback-admin.css";
 @import "./styles/components/volume.css";
-@import "./styles/pages/week-grid-modes.css";
+

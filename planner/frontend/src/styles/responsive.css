@@ -201,33 +201,6 @@
     border-radius: 18px;
   }
 
-  .week-period-switcher {
-    gap: 10px;
-    margin-bottom: 16px;
-  }
-
-  .week-period-label {
-    font-size: 0.95rem;
-  }
-
-  .week-grid-header {
-    grid-template-columns: 160px repeat(7, minmax(72px, 1fr));
-    min-width: 700px;
-  }
-
-  .week-grid-row {
-    grid-template-columns: 160px minmax(504px, 1fr);
-    min-width: 700px;
-  }
-
-  .week-grid-cell--corner,
-  .week-grid-cell--day,
-  .week-grid-cell--task-name,
-  .week-grid-days-track,
-  .week-grid-cell--day-box {
-    min-height: 52px;
-  }
-
   .day-task-item {
     padding: 10px 10px;
     gap: 6px;
@@ -310,35 +283,6 @@
 
   .auth-card {
     padding: 20px;
-  }
-}
-@media (max-width: 480px) {
-  .week-grid-header,
-  .week-grid-row {
-    min-width: 690px;
-  }
-
-  .week-grid-header {
-    grid-template-columns: 126px repeat(7, 80px);
-  }
-
-  .week-grid-row {
-    grid-template-columns: 126px calc(80px * 7);
-  }
-
-  .week-grid-days-track {
-    grid-template-columns: repeat(7, 80px);
-    min-width: calc(80px * 7);
-  }
-
-  .week-grid-cell--task-name {
-    font-size: 11px;
-    padding: 8px 6px;
-  }
-
-  .week-grid-cell--corner,
-  .week-grid-cell--day {
-    font-size: 11px;
   }
 }
 /* --- Плавающая кнопка добавления: справа снизу --- */

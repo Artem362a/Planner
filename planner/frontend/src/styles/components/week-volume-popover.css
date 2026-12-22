@@ -1,0 +1,97 @@
+/* ������� ������ �� ���� �� ��������� ������ */
+
+/* Отметка объёма за день из календаря недели */
+.week-volume-pop {
+  position: fixed;
+  z-index: 1300;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--card-bg);
+  box-shadow: 0 14px 34px rgba(40, 28, 90, 0.22);
+  color: var(--text-main);
+  font-size: 13px;
+}
+
+.week-volume-pop-title {
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.week-volume-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.week-volume-pop-row input {
+  width: 64px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-input, #fff);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.week-volume-pop-row input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.week-volume-pop-unit {
+  color: var(--text-soft);
+}
+
+.week-volume-pop-save {
+  margin-left: auto;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.week-volume-pop-meta {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.week-volume-pop-error {
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.week-volume-pop-done {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+:root[data-theme="dark"] .week-volume-pop {
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="dark"] .week-volume-pop-save {
+  color: var(--text-on-accent);
+}

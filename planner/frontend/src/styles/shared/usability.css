@@ -28,13 +28,6 @@
 .ui-segmented { display:flex; flex-wrap:wrap; gap:4px; padding:4px; width:fit-content; border:1px solid var(--line-strong); border-radius:12px; background:var(--surface-input, var(--card-bg)); }
 .ui-segmented button { border:0; padding:8px 14px; border-radius:8px; color:var(--text-soft); background:transparent; cursor:pointer; }
 .ui-segmented button[aria-pressed="true"] { color:var(--text-main); background:var(--accent-soft); }
-.week-grid-excel { position:relative; }
-.week-grid-header { position:sticky; top:0; z-index:5; }
-.week-grid-cell--corner, .week-grid-cell--task-name, .week-grid-cell--goal-name { position:sticky; left:0; z-index:3; }
-.week-grid-cell--corner { z-index:6; }
-.week-grid-cell--task-name-done { opacity:1; }
-.week-grid-cell--day.is-today { box-shadow:inset 0 -3px var(--accent); color:var(--accent); }
-.week-grid-cell--day-box.is-today { background:color-mix(in srgb, var(--accent) 7%, transparent); }
 .day-list-selection-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:12px; }
 .day-task-item[aria-selected="true"] { outline:2px solid var(--accent); outline-offset:-2px; }
 .template-info { flex:1; min-width:0; }
@@ -44,8 +37,6 @@
 .apply-template-modal .ui-modal-heading { position:sticky; top:-1px; background:inherit; z-index:1; padding:0 0 8px; margin-bottom:0; border-bottom:1px solid var(--line); }
 .apply-template-modal .templates-list { margin-top:0; }
 .apply-template-modal .template-actions { min-height:36px; }
-.week-planner-page .week-period-switcher { margin-bottom:12px; }
-.week-planner-page .day-templates-buttons { margin-bottom:0; }
 .template-preview { margin-top:6px; font-size:13px; color:var(--text-soft); }
 .template-info > .template-preview { margin-top:0; margin-left:20px; }
 .template-preview summary { cursor:pointer; color:var(--accent); }
@@ -110,11 +101,6 @@
 :root[data-theme="dark"] .modal label { color:var(--text-soft) !important; }
 :root[data-theme="dark"] :is(.week-task-type-title,.week-repeat-title,.week-checkbox-text) { color:var(--text-soft); }
 :root[data-theme="dark"] .week-checkbox-box { background:var(--surface-input); border-color:var(--line-strong); }
-.week-important-row .week-checkbox-pretty { flex-direction:row; align-items:center; gap:8px; }
-.week-important-row { flex-direction:column; gap:10px; }
-.week-important-row p { margin:0; }
-:root[data-theme="dark"] .week-checkbox-pretty input:checked + .week-checkbox-box { background:var(--accent-soft); border-color:var(--accent); }
-.week-checkbox-pretty:has(input:focus-visible) .week-checkbox-box { outline:2px solid var(--accent); outline-offset:3px; }
 :is(.week-repeat-day,.week-task-type-option):has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
 :root[data-theme="dark"] .modal input[type="checkbox"] { accent-color:var(--accent); }
 :root[data-theme="dark"] :is(.about-hero-text,.about-hero-art,.about-card,.about-story-left,.about-story-right) { background:var(--surface-secondary); border:1px solid var(--line); box-shadow:none; }
