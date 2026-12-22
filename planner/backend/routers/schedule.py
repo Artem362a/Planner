@@ -3,11 +3,12 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from db import DayTask, ScheduleEvent, ScheduleSubscription, User
 from dependencies import get_current_user, get_db
+from rate_limit import limiter
 from schedule_sync import (
     ALLOWED_SUBGROUPS,
     SAMARA_TZ,
@@ -69,8 +70,10 @@ def get_schedule_subscription(
 
 
 @router.post("/subscription", response_model=ScheduleSyncResultOut)
+@limiter.limit("6/minute")
 def save_schedule_subscription(
     body: ScheduleSubscriptionIn,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -117,7 +120,9 @@ def save_schedule_subscription(
 
 
 @router.post("/sync", response_model=ScheduleSyncResultOut)
+@limiter.limit("6/minute")
 def sync_schedule_now(
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):

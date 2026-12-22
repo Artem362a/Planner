@@ -1,4 +1,4 @@
-"""Tests for rate limiting on /auth/*."""
+"""Tests for rate limiting on /auth/* and the outbound schedule sync."""
 from __future__ import annotations
 
 import pytest
@@ -42,6 +42,44 @@ class TestRateLimit:
             statuses.append(r.status_code)
         assert statuses[:5] == [200] * 5
         assert statuses[5] == 429
+
+    @pytest.mark.parametrize("method, path, body", [
+        ("PATCH", "/auth/password", {"current_password": "guess", "new_password": "newpass99"}),
+        ("DELETE", "/auth/account", {"password": "guess"}),
+    ])
+    def test_password_guessing_with_a_session_is_limited(
+        self, client, auth_headers, rate_limited, method, path, body
+    ):
+        statuses = [
+            client.request(method, path, headers=auth_headers, json=body).status_code
+            for _ in range(11)
+        ]
+        assert statuses == [400] * 10 + [429]
+
+    @pytest.mark.parametrize("path, body", [
+        ("/schedule/sync", None),
+        ("/schedule/subscription", {"subgroup": "all"}),
+    ])
+    def test_schedule_fetches_are_limited(
+        self, client, db, user, auth_headers, rate_limited, monkeypatch, path, body
+    ):
+        import schedule_sync
+        from db import ScheduleSubscription
+
+        fetched = []
+
+        def unavailable(url):
+            fetched.append(url)
+            raise schedule_sync.ScheduleSyncError("unavailable")
+
+        monkeypatch.setattr(schedule_sync, "fetch_ics", unavailable)
+        db.add(ScheduleSubscription(
+            user_id=user.id, feed_url="https://stud.l9labs.ru/bot/ics/test-token", subgroup="all",
+        ))
+        db.commit()
+        statuses = [client.post(path, headers=auth_headers, json=body).status_code for _ in range(7)]
+        assert statuses == [400] * 6 + [429]
+        assert len(fetched) == 6
 
     def test_limit_is_per_ip(self, client, rate_limited):
         """Use the ASGI client address, already resolved by Uvicorn in production."""

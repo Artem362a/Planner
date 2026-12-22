@@ -330,6 +330,7 @@ async def upload_avatar(
 
 
 @router.patch("/auth/password", response_model=MessageOut)
+@limiter.limit("10/minute")
 def update_password(
     body: UserPasswordUpdateIn,
     request: Request,
@@ -534,8 +535,10 @@ def export_account_data(
 
 
 @router.delete("/auth/account", response_model=MessageOut)
+@limiter.limit("10/minute")
 def delete_account(
     body: AccountDeleteIn,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
