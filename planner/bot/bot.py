@@ -46,7 +46,12 @@ from db import (  # noqa: E402
     User,
     WeekTask,
 )
-from reminder_rules import add_interval, reschedule_recurring  # noqa: E402
+from reminder_rules import (  # noqa: E402
+    add_interval,
+    catch_up_recurring,
+    latest_occurrence,
+    reschedule_recurring,
+)
 from task_progress import set_task_status, sync_task_reminder  # noqa: E402
 
 TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -1264,6 +1269,9 @@ def _deliver_due_reminders() -> None:
             if link:
                 tg_targets.append((int(link.chat_id), r.text, r.id))
 
+            if r.recur_every:
+                # После простоя бота пропущенные циклы не доставляем по одному.
+                r.remind_at = latest_occurrence(r.remind_at, r.recur_every, r.recur_unit, now)
             r.sent = True
             r.sent_at = now
         db.commit()
@@ -1310,10 +1318,10 @@ def _redeliver_unacked() -> None:
         }
 
         for r, u in rows:
-            # Наступил следующий цикл повторяющегося — перепланируем,
-            # чтобы оно не умерло без ответа.
+            # Наступил следующий цикл повторяющегося — возвращаем в очередь,
+            # следующий тик доставит его.
             if r.recur_every and add_interval(r.remind_at, r.recur_every, r.recur_unit) <= now:
-                reschedule_recurring(r, now)
+                catch_up_recurring(r, now)
                 continue
 
             repeat_min = u.reminder_repeat_min or 0

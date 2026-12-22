@@ -50,11 +50,33 @@ def next_occurrence(remind_at: datetime, every: int, unit: str, now: datetime) -
     return nxt
 
 
+def latest_occurrence(remind_at: datetime, every: int, unit: str, now: datetime) -> datetime:
+    """Последнее уже наступившее срабатывание (сам remind_at, если новых не было)."""
+    steps = 0
+    while add_interval(remind_at, every * (steps + 1), unit) <= now:
+        steps += 1
+    return add_interval(remind_at, every * steps, unit)
+
+
 def reschedule_recurring(reminder: Any, now: datetime) -> None:
     """Перевести повторяющееся напоминание в pending на следующее срабатывание."""
-    reminder.remind_at = next_occurrence(
-        reminder.remind_at, reminder.recur_every, reminder.recur_unit, now
+    _set_pending(
+        reminder,
+        next_occurrence(reminder.remind_at, reminder.recur_every, reminder.recur_unit, now),
     )
+
+
+def catch_up_recurring(reminder: Any, now: datetime) -> None:
+    """Вернуть напоминание без ответа в pending на уже наступившее срабатывание,
+    чтобы оно было доставлено, а не пропущено."""
+    _set_pending(
+        reminder,
+        latest_occurrence(reminder.remind_at, reminder.recur_every, reminder.recur_unit, now),
+    )
+
+
+def _set_pending(reminder: Any, remind_at: datetime) -> None:
+    reminder.remind_at = remind_at
     reminder.sent = False
     reminder.sent_at = None
     reminder.ack = None
