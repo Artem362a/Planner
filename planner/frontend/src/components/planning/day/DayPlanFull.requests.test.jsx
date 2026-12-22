@@ -119,3 +119,14 @@ it("does not put the list of the previous day into the new one when a save ends 
   expect(container.textContent).not.toContain("Задача А");
   expect(container.textContent).not.toContain("Новая");
 });
+
+it.each([0, 1])("editing a task keeps its status %s", async (status) => {
+  api.fetchDayTasks.mockResolvedValue([task(1, "Опечтка", { status })]);
+  api.updateDayTask.mockImplementation(async (_day, id, body) => ({ ...body, id }));
+  await openList();
+  await click(container.querySelector(".day-task-edit"));
+  await type(field("title"), "Опечатка");
+  await submit();
+  expect(api.updateDayTask).toHaveBeenCalledTimes(1);
+  expect(api.updateDayTask.mock.calls[0][2]).toMatchObject({ title: "Опечатка", status });
+});

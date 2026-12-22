@@ -1808,6 +1808,8 @@ const overdueImportCandidates = useMemo(
       return;
     }
 
+    // PATCH без статуса тоже сбросил бы отметку: на бэкенде у поля дефолт 0.
+    const editedTask = tasks.find((t) => t.id === editingTaskId);
     const body = {
       title: form.title,
       start_time: startTime,
@@ -1815,7 +1817,7 @@ const overdueImportCandidates = useMemo(
       duration_min: durationMin,
       priority: form.priority,
       category: form.category,
-      status: 0,
+      status: editedTask?.status ?? 0,
       subtasks: form.subtasks,
       insert_before_id: editingTaskId === null ? insertBeforeId : null,
       // -1 явно снимает напоминание (null бэкенд трактует как «не менять»).
