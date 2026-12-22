@@ -177,3 +177,25 @@ it("reports a stage that fails again on the retry", async () => {
   expect(goals).toHaveLength(1);
   expect(alertText(".goal-create-modal")).toBe("Сохранились не все этапы. Нет связи");
 });
+
+it("does not show a failed load as an empty goal list and lets the user retry", async () => {
+  goals = [makeGoal()];
+  api.fetchGoals.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await render();
+  expect(container.textContent).not.toContain("Пока нет целей");
+  expect(alertText()).toContain("Не удалось загрузить цели");
+  await click('[role="alert"] button');
+  expect(container.querySelectorAll(".goal-card")).toHaveLength(1);
+  expect(q('[role="alert"]')).toBeNull();
+});
+
+it("keeps the goals on screen when the refetch after saving fails", async () => {
+  goals = [makeGoal()];
+  await render();
+  await click('[title="Редактировать цель"]');
+  await setValue(q('input[name="title"]'), "Новое имя");
+  api.fetchGoals.mockRejectedValue(new TypeError("Failed to fetch"));
+  await submit();
+  expect(q(".goal-card-title").textContent).toBe("Новое имя");
+  expect(alertText()).toContain("Не удалось загрузить цели");
+});

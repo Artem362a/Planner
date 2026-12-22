@@ -174,6 +174,7 @@ export default function DayGoalsPanel({ selectedDay }) {
   const [goals, setGoals] = React.useState([]);
   const [upcomingGoals, setUpcomingGoals] = React.useState([]);
   const [loading, setLoading] = React.useState(false);
+  const [loadError, setLoadError] = React.useState(false);
   const [quickTitle, setQuickTitle] = React.useState("");
   const [isQuickOpen, setIsQuickOpen] = React.useState(false);
   // Свёрнутость блока переживает перезагрузку — на мобилках блок съедает
@@ -199,6 +200,7 @@ export default function DayGoalsPanel({ selectedDay }) {
 
     try {
       setLoading(true);
+      setLoadError(false);
       const data = await fetchGoalsForDay(selectedDay);
       if (isStale()) return;
       const list = Array.isArray(data) ? data : [];
@@ -217,6 +219,7 @@ export default function DayGoalsPanel({ selectedDay }) {
       if (isStale()) return;
       setGoals([]);
       setUpcomingGoals([]);
+      setLoadError(true);
     } finally {
       if (!isStale()) setLoading(false);
     }
@@ -347,7 +350,14 @@ export default function DayGoalsPanel({ selectedDay }) {
         <div className="day-goals-placeholder">Загрузка...</div>
       )}
 
-      {!collapsed && !loading && goals.length === 0 && (
+      {!collapsed && !loading && loadError && (
+        <div className="form-error-banner" role="alert">
+          Не удалось загрузить цели{" "}
+          <button type="button" className="secondary-btn" onClick={loadItems}>Повторить</button>
+        </div>
+      )}
+
+      {!collapsed && !loading && !loadError && goals.length === 0 && (
         upcomingGoals.length > 0 ? (
           <div className="day-goals-upcoming">
             {upcomingGoals.some((u) => u.overdue) && (

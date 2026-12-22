@@ -97,3 +97,15 @@ it("does not show a quick goal of the previous day", async () => {
   await act(async () => finishCreate());
   expect(container.textContent).not.toContain("Разовая");
 });
+
+it("does not show a failed load as a day without goals", async () => {
+  fetchGoalsForDay.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await render("2026-10-09");
+  expect(container.textContent).not.toContain("Целей пока нет");
+  expect(q('[role="alert"]').textContent).toContain("Не удалось загрузить цели");
+
+  fetchGoalsForDay.mockResolvedValue([makeGoal(1, "Зарядка")]);
+  await click(q('[role="alert"] button'));
+  expect(container.textContent).toContain("Зарядка");
+  expect(q('[role="alert"]')).toBeNull();
+});

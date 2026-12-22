@@ -149,6 +149,7 @@ async function saveStages(goal, stages, savedIds) {
 export default function GoalsPage() {
   const [goals, setGoals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [filter, setFilter] = useState("active");
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -171,9 +172,10 @@ export default function GoalsPage() {
       const data = await fetchGoals();
       const safeGoals = Array.isArray(data) ? data : [];
       setGoals(safeGoals);
+      setLoadError(false);
     } catch (error) {
       console.error(error);
-      setGoals([]);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -349,7 +351,7 @@ export default function GoalsPage() {
       setFormError("");
       if (isEditing) {
         const existing = goals.find((g) => g.id === editingGoalId);
-        const savedGoal = await updateGoal(editingGoalId, {
+        let savedGoal = await updateGoal(editingGoalId, {
           ...payload,
           status: existing?.status || "active",
         });
@@ -360,14 +362,16 @@ export default function GoalsPage() {
             createForm.stages,
             createForm.saved_stage_ids
           );
+          savedGoal = result.goal;
           if (result.error) {
             markStagesSaved(result);
-            replaceGoal(result.goal);
+            replaceGoal(savedGoal);
             setFormError(`Сохранились не все этапы. ${actionErrorText(result.error, "Попробуй ещё раз.")}`);
             return;
           }
         }
 
+        replaceGoal(savedGoal);
         await loadGoals();
         closeCreateModal();
         return;
@@ -530,7 +534,14 @@ export default function GoalsPage() {
 
               {loading && <div className="day-task-empty">Загрузка...</div>}
 
-              {!loading && visibleGoals.length === 0 && (
+              {!loading && loadError && (
+                <div className="form-error-banner" role="alert">
+                  Не удалось загрузить цели{" "}
+                  <button type="button" className="secondary-btn" onClick={loadGoals}>Повторить</button>
+                </div>
+              )}
+
+              {!loading && visibleGoals.length === 0 && !(loadError && goals.length === 0) && (
                 <div className="day-task-empty goals-empty-state">
                   {emptyGoalsText}
                 </div>

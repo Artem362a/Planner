@@ -150,7 +150,9 @@ function WeekPlannerPage() {
   const [weekStart, setWeekStart] = useState(() => getMonday(initialDate));
   const [tasks, setTasks] = useState([]);
   const todayString = formatLocalDate(new Date());
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [tasksError, setTasksError] = useState(false);
+  const [goalRowsError, setGoalRowsError] = useState(false);
 
   const [categories, setCategories] = useState({});
   const [isCategoryManagerOpen, setIsCategoryManagerOpen] = useState(false);
@@ -227,7 +229,6 @@ function WeekPlannerPage() {
       }));
     } catch (e) {
       console.error(e);
-      setCategories({});
     }
   }
 
@@ -246,9 +247,10 @@ function WeekPlannerPage() {
       const data = await fetchWeekTasks(week);
       if (isStale()) return;
       setTasks(Array.isArray(data) ? data : []);
+      setTasksError(false);
     } catch (e) {
       console.error(e);
-      if (!isStale()) setTasks([]);
+      if (!isStale()) setTasksError(true);
     } finally {
       if (!isStale()) setLoading(false);
     }
@@ -262,11 +264,23 @@ function WeekPlannerPage() {
 
     try {
       const data = await fetchGoalsWeekGrid(week);
-      if (!isStale()) setGoalRows(Array.isArray(data) ? data : []);
+      if (isStale()) return;
+      setGoalRows(Array.isArray(data) ? data : []);
+      setGoalRowsError(false);
     } catch (e) {
       console.error(e);
-      if (!isStale()) setGoalRows([]);
+      if (!isStale()) setGoalRowsError(true);
     }
+  }
+
+  // Перед показом другой недели: задачи прежней не должны остаться под новым
+  // заголовком, если загрузка затянется или не удастся.
+  function clearWeek() {
+    setTasks([]);
+    setGoalRows([]);
+    setTasksError(false);
+    setGoalRowsError(false);
+    setLoading(true);
   }
 
   // Отметить/снять отметку цели в конкретный день недели. Тип маркера решает,
@@ -368,12 +382,14 @@ function WeekPlannerPage() {
   function goPrevWeek() {
     const d = new Date(weekStart);
     d.setDate(d.getDate() - 7);
+    clearWeek();
     setWeekStart(d);
   }
 
   function goNextWeek() {
     const d = new Date(weekStart);
     d.setDate(d.getDate() + 7);
+    clearWeek();
     setWeekStart(d);
   }
 
@@ -540,11 +556,14 @@ function WeekPlannerPage() {
     setEditTplName(template.name);
     setEditTplColor(template.color || TEMPLATE_COLORS[0]);
     setTasks((template.tasks || []).map(mapTemplateTaskToWeek));
+    setTasksError(false);
+    setGoalRowsError(false);
     setLoading(false); // незавершённая загрузка недели уже не относится к экрану
     setIsApplyTemplateOpen(false);
   }
 
   function exitTemplateEdit() {
+    clearWeek();
     setEditingTpl(null); // эффект перезагрузит реальную неделю
   }
 
@@ -1325,6 +1344,23 @@ async function handleDragEnd() {
                   </div>
                 </div>
 
+                {(tasksError || goalRowsError) && (
+                  <div className="form-error-banner" role="alert">
+                    {tasksError ? "Не удалось загрузить задачи недели" : "Не удалось загрузить цели недели"}{" "}
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      disabled={loading}
+                      onClick={() => {
+                        loadTasks(weekStart);
+                        loadGoalRows(weekStart);
+                      }}
+                    >
+                      Повторить
+                    </button>
+                  </div>
+                )}
+
                 <div className="week-grid-excel">
                   <div className="week-grid-header">
                     <div className="week-grid-cell week-grid-cell--corner">
@@ -1346,7 +1382,7 @@ async function handleDragEnd() {
                   </div>
 
                   <div className="week-grid-body">
-                    {sortedTasks.length === 0 && !loading && (
+                    {sortedTasks.length === 0 && !loading && !tasksError && (
                       <div className="week-grid-empty">
                         Пока нет задач на эту неделю — добавь первую кнопкой «+»
                       </div>

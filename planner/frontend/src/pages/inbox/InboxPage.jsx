@@ -65,6 +65,7 @@ const EMPTY_FORM = { title: "", description: "", priority: "medium", category: "
 export default function InboxPage() {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
   const [categories, setCategories] = useState({});
   const [search, setSearch] = useState("");
@@ -108,17 +109,29 @@ export default function InboxPage() {
     }
   }
 
+  async function loadTasks() {
+    try {
+      const data = await fetchInboxTasks();
+      setTasks(Array.isArray(data) ? data : []);
+      setLoadError(false);
+    } catch (e) {
+      console.error(e);
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
-    Promise.all([fetchInboxTasks(), fetchCategories()])
-      .then(([inboxData, catData]) => {
-        setTasks(Array.isArray(inboxData) ? inboxData : []);
-        const map = {};
-        for (const c of (catData || [])) map[c.key] = c;
-        setCategories(map);
-      })
-      .catch(console.error)
-      .finally(() => setLoading(false));
+    loadTasks();
+    loadCategories();
   }, []);
+
+  function retryLoad() {
+    setLoading(true);
+    loadTasks();
+    loadCategories();
+  }
 
   function openCreate() {
     setEditingTask(null);
@@ -250,9 +263,15 @@ export default function InboxPage() {
                 <label>Категория<CategorySelect label="Фильтр по категории" value={categoryFilter} categories={categories} includeAll onChange={setCategoryFilter} /></label>
               </div>
               <div className="page-tasks-wrapper inbox-tasks-wrapper">
+                {loadError && !loading && (
+                  <div className="form-error-banner" role="alert">
+                    Не удалось загрузить входящие{" "}
+                    <button type="button" className="secondary-btn" onClick={retryLoad}>Повторить</button>
+                  </div>
+                )}
                 {loading ? (
                   <div className="inbox-empty">Загрузка…</div>
-                ) : tasks.length === 0 ? (
+                ) : loadError && tasks.length === 0 ? null : tasks.length === 0 ? (
                   <div className="inbox-empty">
                     <div className="inbox-empty-title">Входящие пусты</div>
                     <div className="inbox-empty-hint">

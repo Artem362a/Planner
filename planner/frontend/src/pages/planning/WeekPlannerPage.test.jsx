@@ -188,3 +188,45 @@ describe("switching the view while requests are in flight", () => {
     expect(container.textContent).not.toContain("Загрузка");
   });
 });
+
+describe("a failed load", () => {
+  const down = new TypeError("Failed to fetch");
+  const emptyText = "Пока нет задач на эту неделю";
+
+  it("is not shown as an empty week and can be retried", async () => {
+    api.fetchWeekTasks.mockRejectedValueOnce(down);
+    await render();
+    expect(container.textContent).not.toContain(emptyText);
+    expect(q('[role="alert"]').textContent).toContain("Не удалось загрузить задачи недели");
+
+    api.fetchWeekTasks.mockResolvedValue([makeTask()]);
+    await click(button("Повторить"));
+    expect(container.textContent).toContain("Бег");
+    expect(q('[role="alert"]')).toBeNull();
+  });
+
+  it("keeps tasks and goals of the same week after a background refetch", async () => {
+    api.fetchWeekTasks.mockResolvedValue([makeTask()]);
+    fetchGoalsWeekGrid.mockResolvedValue([{ goal_id: 1, title: "Диплом", markers: [] }]);
+    await render();
+    api.fetchWeekTasks.mockRejectedValue(down);
+    fetchGoalsWeekGrid.mockRejectedValue(down);
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(container.textContent).toContain("Бег");
+    expect(container.textContent).toContain("Диплом");
+    expect(q('[role="alert"]')).not.toBeNull();
+  });
+
+  it("does not leave tasks of the previous week on screen", async () => {
+    api.fetchWeekTasks.mockResolvedValueOnce([makeTask()]);
+    await render();
+    let fail;
+    api.fetchWeekTasks.mockImplementation(() => new Promise((_resolve, reject) => { fail = () => reject(down); }));
+    await click(q('[aria-label="Следующая неделя"]'));
+    expect(container.textContent).not.toContain("Бег");
+    expect(container.textContent).not.toContain(emptyText);
+    await act(async () => fail());
+    expect(container.textContent).not.toContain("Бег");
+    expect(container.textContent).not.toContain(emptyText);
+  });
+});

@@ -133,3 +133,22 @@ describe.each([["day", assignInboxToDay], ["week", assignInboxToWeek]])("assigni
     expect(container.querySelector('.task-modal [role="alert"]')).toBeNull();
   });
 });
+
+it("does not show a failed load as an empty inbox and lets the user retry", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  fetchInboxTasks.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await renderPage();
+  expect(container.textContent).not.toContain("Входящие пусты");
+  expect(container.querySelector('[role="alert"]').textContent).toContain("Не удалось загрузить входящие");
+
+  await act(async () => [...container.querySelectorAll("button")].find((el) => el.textContent === "Повторить").click());
+  expect(container.textContent).toContain("Не потерять задачу");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("shows inbox tasks when only the categories fail to load", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  fetchCategories.mockRejectedValue(new TypeError("Failed to fetch"));
+  await renderPage();
+  expect(container.textContent).toContain("Не потерять задачу");
+});
