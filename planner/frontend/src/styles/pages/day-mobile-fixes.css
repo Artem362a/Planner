@@ -50,31 +50,28 @@
     gap: 12px;
   }
 
-  .day-templates-buttons {
-    gap: 8px;
-  }
-
-  .day-templates-buttons .secondary-btn {
-    flex: 1 1 150px;
-  }
-
   .day-view-toggle {
     width: 100%;
+    min-height: 40px;
+    border-radius: 12px;
   }
 
   .day-view-toggle button {
     flex: 1;
     min-width: 0;
+    min-height: 32px;
+    border-radius: 9px;
   }
 
   .day-timeline-layout {
     grid-template-columns: 1fr;
     gap: 18px;
     padding-bottom: 88px;
+    overflow: visible;
   }
 
   .day-timeline-board {
-    grid-template-columns: 30px minmax(0, 1fr);
+    grid-template-columns: 42px minmax(0, 1fr);
   }
 
   .day-timeline-hours {
@@ -86,10 +83,13 @@
   }
 
   .day-timeline-task {
-    left: 2px;
+    left: 8px;
+    right: 0;
     grid-template-columns: 30px minmax(0, 1fr) 22px;
     gap: 7px;
+    min-height: 34px;
     padding: 8px 6px 8px 8px;
+    border-radius: 6px;
   }
 
   /* Строка времени держится в одну строку: компактный счётчик «0/8» влезает
@@ -148,8 +148,14 @@
   }
 
   .day-side-panel {
+    display: block;
     min-height: auto;
     padding: 16px;
+    border-radius: 10px;
+  }
+
+  .day-side-section + .day-side-section {
+    margin-top: 18px;
   }
 
   .day-task-hover-wrap {
@@ -327,15 +333,21 @@
   }
 
   .day-templates-buttons {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: 1fr;
     gap: 8px;
+    margin-bottom: 6px;
   }
 
   .day-templates-buttons .secondary-btn,
   .day-templates-buttons .primary-btn {
-    width: 100%;
+    flex: none;
     justify-content: center;
+    width: 100%;
+    height: auto;
+    min-height: 38px;
+    padding: 8px 12px;
+    border-radius: 10px;
   }
 
 

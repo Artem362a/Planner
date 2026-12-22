@@ -191,6 +191,23 @@
   font-weight: 700;
 }
 
+/* Back link inside purple header — white semi-transparent pill */
+.app-header .feedback-back-link {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 12px;
+  margin-bottom: 0;
+  margin-left: 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.app-header .feedback-back-link:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
 .feedback-page-header .feedback-page-title,
 .feedback-page-header .feedback-page-subtitle {
   width: 100%;

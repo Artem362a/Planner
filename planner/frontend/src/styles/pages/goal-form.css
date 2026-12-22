@@ -1,0 +1,152 @@
+/* Keep overlay scrollable and modal centered on all devices */
+.modal-overlay:has(.goal-create-modal) {
+  align-items: center;
+  padding: 20px 16px;
+  overflow-y: auto;
+}
+
+.goal-create-modal {
+  min-height: 460px;
+  max-height: none !important;
+  transition: width 0.2s ease, max-width 0.2s ease;
+}
+
+.goal-create-modal--expanded {
+  width: min(880px, calc(100vw - 24px)) !important;
+  max-width: 880px !important;
+}
+
+.goal-create-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.goal-modal-close {
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #7a6ca8;
+  cursor: pointer;
+  font-size: 24px;
+  line-height: 1;
+}
+
+/* Goal type */
+.goal-type-switch {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.goal-type-chip {
+  padding: 6px 14px;
+  border: 1px solid #e2daf5;
+  border-radius: 999px;
+  background: #fff;
+  color: #7c6fb0;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.16s, border-color 0.16s, color 0.16s;
+}
+
+/* hover only on mouse devices and never over the active chip — otherwise a
+   tap on a touch screen leaves :hover stuck, whitening the active chip */
+@media (hover: hover) {
+  .goal-type-chip:hover:not(.goal-type-chip--active) {
+    border-color: #b7a6f0;
+    background: #f7f4ff;
+  }
+}
+
+.goal-type-chip--active {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: 0 6px 14px rgba(111, 84, 219, 0.18);
+  color: #fff;
+  font-weight: 600;
+}
+
+/* Fields */
+.goal-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.goal-form-field {
+  min-width: 0;
+}
+
+.goal-form-field span {
+  color: #4b3d76;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Category field sits above other content */
+.goal-form-field--cat {
+  position: relative;
+  z-index: 20;
+}
+
+/* Two-column form layout for С этапами */
+.goal-form-cols {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.goal-form-col-main {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 16px;
+  width: 380px;
+  min-width: 0;
+}
+
+.goal-form-col-aside {
+  flex: 1;
+  min-width: 260px;
+}
+
+.subtasks-form-block--soft {
+  padding: 14px;
+  border: 1px solid #ece6ff;
+  border-radius: 18px;
+  background: #faf8ff;
+}
+
+.goal-form-col-aside .subtasks-form-block {
+  margin-top: 0;
+}
+
+@media (max-width: 700px) {
+  .modal-overlay:has(.goal-create-modal) {
+    align-items: flex-start;
+  }
+
+  .goal-create-modal {
+    min-height: 0;
+  }
+
+  .goal-type-switch {
+    flex-wrap: wrap;
+  }
+
+  .goal-form-cols {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .goal-form-col-main,
+  .goal-form-col-aside {
+    width: 100%;
+  }
+}

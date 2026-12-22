@@ -1558,9 +1558,6 @@
 }
 
 /* Create-goal modal header & footer text */
-:root[data-theme="dark"] .goal-create-modal-header p {
-  color: var(--text-soft);
-}
 :root[data-theme="dark"] .goal-modal-close {
   color: var(--text-soft);
 }
@@ -2354,9 +2351,6 @@
 }
 
 /* Read mode (expanded card) */
-:root[data-theme="dark"] .goal-timeline-line.is-filled {
-  background: var(--goal-accent, #9a86ff) !important;
-}
 :root[data-theme="dark"] .goal-meta-chip--overdue {
   background: rgba(240, 120, 120, 0.16) !important;
   color: #f0a09b !important;
