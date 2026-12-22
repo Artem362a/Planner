@@ -374,21 +374,21 @@ export default function GoalsPage() {
       }
 
       const createdGoal = await createGoal(payload);
-      let actualGoal = createdGoal;
+      const result = await saveStages(
+        createdGoal,
+        createForm.has_stages ? createForm.stages : [],
+        []
+      );
+      setGoals((prev) => [result.goal, ...prev]);
 
-      if (createForm.has_stages && createForm.stages.length > 0) {
-        for (let index = 0; index < createForm.stages.length; index += 1) {
-          const stage = createForm.stages[index];
-          actualGoal = await createGoalStage(createdGoal.id, {
-            title: stage.title,
-            done: stage.done || false,
-            planned_date: stage.planned_date || null,
-            order_index: index,
-          });
-        }
+      if (result.error) {
+        // Цель уже есть на сервере: дальше форма правит её, а не создаёт вторую.
+        setEditingGoalId(createdGoal.id);
+        markStagesSaved(result);
+        setFormError(`Цель создана, но сохранились не все этапы. ${actionErrorText(result.error, "Попробуй ещё раз.")}`);
+        return;
       }
 
-      setGoals((prev) => [actualGoal, ...prev]);
       closeCreateModal();
     } catch (error) {
       console.error(error);

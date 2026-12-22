@@ -144,3 +144,36 @@ it.each([
   expect(alertText()).toBe(message);
   expect(container.textContent).toContain("В процессе");
 });
+
+it("does not create a second goal when a stage fails and the user retries", async () => {
+  await render();
+  await click(".goals-fab-mobile");
+  await setValue(q('input[name="title"]'), "Диплом");
+  await setValue(q('input[name="target_date"]'), "2099-05-01");
+  await click(".goal-type-chip:last-child");
+  await addStage("Этап 1");
+  await addStage("Этап 2");
+  failOnce(api.createGoalStage, (_goalId, body) => body.title === "Этап 1");
+  await submit();
+  expect(alertText(".goal-create-modal")).toBe("Цель создана, но сохранились не все этапы. Нет связи");
+  expect(container.querySelectorAll(".goal-card")).toHaveLength(1);
+
+  await submit();
+  expect(q(".goal-create-modal")).toBeNull();
+  expect(goals).toHaveLength(1);
+  expect(stored(1).stages.map((stage) => [stage.title, stage.order_index]).sort()).toEqual([["Этап 1", 0], ["Этап 2", 1]]);
+});
+
+it("reports a stage that fails again on the retry", async () => {
+  await render();
+  await click(".goals-fab-mobile");
+  await setValue(q('input[name="title"]'), "Диплом");
+  await setValue(q('input[name="target_date"]'), "2099-05-01");
+  await click(".goal-type-chip:last-child");
+  await addStage("Этап 1");
+  api.createGoalStage.mockRejectedValue(new Error("Нет связи"));
+  await submit();
+  await submit();
+  expect(goals).toHaveLength(1);
+  expect(alertText(".goal-create-modal")).toBe("Сохранились не все этапы. Нет связи");
+});
