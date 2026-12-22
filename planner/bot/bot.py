@@ -424,6 +424,8 @@ def _overdue_count(user_id: int, day: date) -> int:
                     continue
                 if wt.end_date >= day:  # недельная ещё активна — не просрочка
                     continue
+                if wt.status == 1 and wt.task_type != "recurring":
+                    continue
                 seen_week_task_ids.add(swid)
             count += 1
         return count

@@ -864,6 +864,34 @@ class TestPlanButtons:
             assert task.status == expected
 
 
+class TestOverdueCount:
+    """Число в сводке совпадает со списком просроченных в приложении."""
+
+    @pytest.mark.parametrize("status, task_type, expected", [
+        (0, "normal", 1),
+        (1, "normal", 0),
+        (1, "volume", 0),
+        (1, "recurring", 1),
+    ])
+    def test_matches_the_app(
+        self, planner_bot, client, db, user, auth_headers, status, task_type, expected
+    ):
+        today = date.today()
+        start, end = today - timedelta(days=3), today - timedelta(days=2)
+        week_task = WeekTask(
+            user_id=user.id, name="w", start_date=start, end_date=end, status=status, task_type=task_type
+        )
+        db.add(week_task)
+        db.flush()
+        db.add_all(
+            DayTask(user_id=user.id, day=day, title="w", source_week_task_id=week_task.id)
+            for day in (start, end)
+        )
+        db.commit()
+        assert len(client.get("/day-tasks/overdue", headers=auth_headers).json()) == expected
+        assert planner_bot._overdue_count(user.id, today) == expected
+
+
 class TestTelegramSizeLimits:
     def _tasks(self, db, user, count, title):
         db.add_all(
