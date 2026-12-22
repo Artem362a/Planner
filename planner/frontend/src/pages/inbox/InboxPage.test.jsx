@@ -163,3 +163,18 @@ it("keeps the form open with the reason when saving fails", async () => {
   expect(container.querySelector('.task-modal [role="alert"]').textContent).toContain("Не удалось сохранить задачу");
   expect(container.querySelector('.task-modal input[type="text"]').value).toBe("Новая");
 });
+
+it("assigns to the week of the chosen Monday in a time zone west of UTC", async () => {
+  vi.stubEnv("TZ", "America/New_York");
+  try {
+    expect(new Date(2026, 11, 21).getTimezoneOffset()).toBe(300);
+    assignInboxToWeek.mockResolvedValue({});
+    await renderPage();
+    await act(async () => container.querySelector(".inbox-assign-btn--week").click());
+    await setValue(container.querySelector('.task-modal input[type="date"]'), "2026-12-21");
+    await act(async () => container.querySelector(".task-modal .week-add-btn").click());
+    expect(assignInboxToWeek).toHaveBeenCalledWith(42, "2026-12-21");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

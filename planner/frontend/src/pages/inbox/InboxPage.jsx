@@ -23,7 +23,9 @@ function formatLocalDate(date) {
 }
 
 function getMonday(dateStr) {
-  const d = new Date(dateStr);
+  // new Date("ГГГГ-ММ-ДД") — это полночь UTC: западнее Гринвича получился бы предыдущий день.
+  const [y, m, date] = dateStr.split("-").map(Number);
+  const d = new Date(y, m - 1, date);
   const day = d.getDay();
   const diff = day === 0 ? -6 : 1 - day;
   d.setDate(d.getDate() + diff);
