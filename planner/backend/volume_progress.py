@@ -137,20 +137,29 @@ def _total_for(db: Session, user_id: int, week_row: Any, day: date) -> int:
 def day_tasks_to_out(db: Session, user_id: int, tasks: list[Any]) -> list[TaskOut]:
     """Сериализовать дневные задачи, добавив прогресс объёмных."""
     week_rows = _volume_week_tasks(db, user_id, (t.source_week_task_id for t in tasks))
-    cache: dict[tuple[int, date | None], int] = {}
+    # Повторяющиеся считаем по неделям (ключ — понедельник), обычные — за весь период.
+    ids_by_week: dict[date | None, set[int]] = {}
+    for task in tasks:
+        week_row = week_rows.get(task.source_week_task_id)
+        if week_row is not None:
+            monday = week_bounds(task.day)[0] if is_weekly_volume(week_row) else None
+            ids_by_week.setdefault(monday, set()).add(week_row.id)
+    totals = {
+        monday: volume_totals(db, user_id, ids, monday, week_last_day(monday) if monday else None)
+        for monday, ids in ids_by_week.items()
+    }
+
     result: list[TaskOut] = []
     for task in tasks:
         out = _task_to_out(task)
         week_row = week_rows.get(task.source_week_task_id)
         if week_row is not None:
-            key = (week_row.id, week_bounds(task.day)[0] if is_weekly_volume(week_row) else None)
-            if key not in cache:
-                cache[key] = _total_for(db, user_id, week_row, task.day)
+            monday = week_bounds(task.day)[0] if is_weekly_volume(week_row) else None
             out.volume = VolumeProgressOut(
                 week_task_id=week_row.id,
                 target=week_row.volume_value,
                 unit=week_row.volume_unit,
-                done_total=cache[key],
+                done_total=totals[monday].get(week_row.id, 0),
                 done_today=int(task.volume_done or 0),
                 period="week" if is_weekly_volume(week_row) else "task",
             )

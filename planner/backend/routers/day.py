@@ -582,24 +582,39 @@ def get_overdue_tasks(
         .all()
     )
 
+    origin_days = {cast(Any, row).day for row in pending_past}
+    # Все дни прошедшие, поэтому без своих настроек день начинается в 06:00.
+    cursors = dict.fromkeys(origin_days, _clock_to_minutes(_time(6, 0)))
+    for day, start_time in (
+        db.query(DaySettings.day, DaySettings.start_time)
+        .filter(DaySettings.user_id == current_user_row.id, DaySettings.day.in_(origin_days))
+        .order_by(DaySettings.id.desc())
+    ):
+        cursors[day] = _clock_to_minutes(start_time)
+
     actual_task_days: dict[int, date] = {}
-    for origin_day in {cast(Any, row).day for row in pending_past}:
-        cursor = _clock_to_minutes(_day_start_for_limit(db, current_user_row, origin_day))
-        day_rows = (
-            db.query(DayTask)
-            .filter(DayTask.user_id == current_user_row.id, DayTask.day == origin_day)
-            .order_by(DayTask.order_index.asc(), DayTask.id.asc())
-            .all()
+    for raw_day_task in (
+        db.query(DayTask)
+        .filter(DayTask.user_id == current_user_row.id, DayTask.day.in_(origin_days))
+        .order_by(DayTask.day.asc(), DayTask.order_index.asc(), DayTask.id.asc())
+    ):
+        day_task = cast(Any, raw_day_task)
+        cursor = cursors[day_task.day]
+        if day_task.start_time is not None:
+            cursor = (
+                int(getattr(day_task, "start_day_offset", 0) or 0) * 1440
+                + _clock_to_minutes(day_task.start_time)
+            )
+        actual_task_days[day_task.id] = day_task.day + timedelta(days=cursor // 1440)
+        cursors[day_task.day] = cursor + int(day_task.duration_min or 0)
+
+    week_tasks = {
+        cast(Any, row).id: row
+        for row in db.query(WeekTask).filter(
+            WeekTask.user_id == current_user_row.id,
+            WeekTask.id.in_({cast(Any, t).source_week_task_id for t in pending_past} - {None}),
         )
-        for raw_day_task in day_rows:
-            day_task = cast(Any, raw_day_task)
-            if day_task.start_time is not None:
-                cursor = (
-                    int(getattr(day_task, "start_day_offset", 0) or 0) * 1440
-                    + _clock_to_minutes(day_task.start_time)
-                )
-            actual_task_days[day_task.id] = origin_day + timedelta(days=cursor // 1440)
-            cursor += int(day_task.duration_min or 0)
+    }
 
     result = []
     seen_week_task_ids: set[int] = set()
@@ -617,14 +632,7 @@ def get_overdue_tasks(
             if t.source_week_task_id in seen_week_task_ids:
                 continue
 
-            week_task = (
-                db.query(WeekTask)
-                .filter(
-                    WeekTask.id == t.source_week_task_id,
-                    WeekTask.user_id == current_user_row.id,
-                )
-                .first()
-            )
+            week_task = week_tasks.get(t.source_week_task_id)
             if week_task is None:
                 continue
 
