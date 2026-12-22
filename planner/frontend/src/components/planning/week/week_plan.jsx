@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { fetchImportantWeekTasks, fetchCategories } from "../../../api/tasks";
+import ErrorNotice from "../day/ErrorNotice";
 
 function getMonday(d) {
   const date = new Date(d);
@@ -86,6 +87,8 @@ const FALLBACK_COLOR = "#BBBBBB";
 const WeekPlan = ({ selectedDate }) => {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [categories, setCategories] = useState({});
 
   const weekStart = useMemo(
@@ -125,6 +128,7 @@ const WeekPlan = ({ selectedDate }) => {
 
     async function loadImportant() {
       setLoading(true);
+      setLoadFailed(false);
       try {
         const data = await fetchImportantWeekTasks(formatDate(weekStart), {
           fallbackToPending: true,
@@ -132,7 +136,10 @@ const WeekPlan = ({ selectedDate }) => {
         if (active) setTasks(Array.isArray(data) ? data : []);
       } catch (e) {
         console.error("Failed to load important week tasks:", e);
-        if (active) setTasks([]);
+        if (active) {
+          setTasks([]);
+          setLoadFailed(true);
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -140,7 +147,7 @@ const WeekPlan = ({ selectedDate }) => {
 
     loadImportant();
     return () => { active = false; };
-  }, [weekStart]);
+  }, [weekStart, loadAttempt]);
 
   return (
     <div className="week-content">
@@ -160,7 +167,14 @@ const WeekPlan = ({ selectedDate }) => {
         <div className="week-mini-grid-body">
           {loading && <div className="week-empty-text">Загрузка...</div>}
 
-          {!loading && tasks.length === 0 && (
+          {!loading && loadFailed && (
+            <ErrorNotice
+              message="Не удалось загрузить задачи недели."
+              onRetry={() => setLoadAttempt((attempt) => attempt + 1)}
+            />
+          )}
+
+          {!loading && !loadFailed && tasks.length === 0 && (
             <div className="week-empty-text">
               Нет невыполненных задач на этой неделе
             </div>

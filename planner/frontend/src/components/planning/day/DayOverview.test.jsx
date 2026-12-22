@@ -75,3 +75,17 @@ it("keeps both quick subtask ticks and undoes a failed one", async () => {
   expect(row.status).toBe(0);
   expect(container.querySelector('[role="alert"]').textContent).toContain("Не удалось сохранить");
 });
+
+it("reports a failed load instead of an empty day and retries", async () => {
+  await render(DAY);
+  api.fetchDayTasks.mockRejectedValue(new Error("502"));
+  await render(NEXT);
+  expect(container.textContent).not.toContain("Работа");
+  expect(container.textContent).not.toContain("Сегодня нет задач");
+  const notice = container.querySelector('[role="alert"]');
+  expect(notice.textContent).toContain("Не удалось загрузить задачи");
+  api.fetchDayTasks.mockResolvedValue([task(2, "Отдых")]);
+  await act(async () => notice.querySelector("button").click());
+  expect(container.textContent).toContain("Отдых");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});

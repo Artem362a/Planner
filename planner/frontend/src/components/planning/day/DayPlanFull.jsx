@@ -220,6 +220,9 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   // Строки с сервера; на экран идут tasks — с правками, которые ещё сохраняются.
   const [taskRows, setTasks] = useState([]);
   const { tasks, change: changeTask, enqueue } = useTaskChanges(taskRows, setTasks);
+  // Загрузились ли задачи того, что на экране: до этого день нельзя назвать пустым.
+  const [tasksLoaded, setTasksLoaded] = useState(false);
+  const [tasksLoadFailed, setTasksLoadFailed] = useState(false);
   const [viewMode, setViewMode] = useState("timeline");
   // Режим «🔔»: на задачах с временем показываются свичи напоминаний.
   const [remindMode, setRemindMode] = useState(false);
@@ -365,11 +368,16 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     missedRefreshRef.current = false;
     tasksRequestRef.current += 1;
     const request = tasksRequestRef.current;
+    const isCurrent = () => viewRef.current === view && tasksRequestRef.current === request;
     try {
       const items = await fetchDayTasks(dayString);
-      if (viewRef.current === view && tasksRequestRef.current === request) setTasks(items);
+      if (!isCurrent()) return;
+      setTasks(items);
+      setTasksLoaded(true);
+      setTasksLoadFailed(false);
     } catch (err) {
       console.error(err);
+      if (isCurrent()) setTasksLoadFailed(true);
     }
   }, [dayString]);
 
@@ -384,6 +392,9 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     if (isTemplateMode) return; // в режиме шаблона задачи засеяны локально
     previousTaskRectsRef.current = new Map();
     previousTaskOrderRef.current = [];
+    setTasks([]);
+    setTasksLoaded(false);
+    setTasksLoadFailed(false);
     const view = viewRef.current;
     loadTasks();
     loadDayStart().catch((err) => {
@@ -521,6 +532,8 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     setEditingTemplateName(tpl.name || "");
     setEditingTemplateColor(tpl.color || TEMPLATE_COLORS[0]);
     setTasks((tpl.tasks || []).map(mapTemplateTaskToDay));
+    setTasksLoaded(true);
+    setTasksLoadFailed(false);
     setViewMode("list");
     setIsApplyTemplateOpen(false);
     setExpandedTaskId(null);
@@ -2334,6 +2347,9 @@ const overdueImportCandidates = useMemo(
         </div>
 
         {!subtaskModalTask && actionNotice}
+        {tasksLoadFailed && (
+          <ErrorNotice message="Не удалось загрузить задачи этого дня." onRetry={loadTasks} />
+        )}
 
         {viewMode === "list" ? (
           <div className="day-timeline-layout">
@@ -2628,7 +2644,7 @@ const overdueImportCandidates = useMemo(
             );
             })}
 
-            {tasksWithComputedTime.length === 0 && (
+            {tasksLoaded && tasksWithComputedTime.length === 0 && (
               <li className="day-task-empty">Пока нет задач на этот день</li>
             )}
             </ul>
@@ -2871,7 +2887,7 @@ const overdueImportCandidates = useMemo(
                   );
                 })}
 
-                {tasksWithComputedTime.length === 0 && (
+                {tasksLoaded && tasksWithComputedTime.length === 0 && (
                   <div className="day-timeline-empty">
                     Пока нет задач на этот день
                   </div>

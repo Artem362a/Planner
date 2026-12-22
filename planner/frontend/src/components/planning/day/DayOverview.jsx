@@ -55,12 +55,20 @@ function formatDuration(durationMin) {
   return `${hh}:${String(mm).padStart(2, "0")}`;
 }
 
+const NO_TASKS = [];
+
 function ImportantToday({ selectedDay }) {
   const dayString = selectedDay;
 
   const [taskRows, setTasks] = useState([]);
-  const { tasks, change: changeTask } = useTaskChanges(taskRows, setTasks);
+  // День, к которому относятся taskRows, и день, который не загрузился.
+  const [loadedDay, setLoadedDay] = useState(null);
+  const [failedDay, setFailedDay] = useState(null);
+  const loaded = loadedDay === dayString;
+  const loadFailed = failedDay === dayString;
+  const { tasks, change: changeTask } = useTaskChanges(loaded ? taskRows : NO_TASKS, setTasks);
   const [actionError, setActionError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [categories, setCategories] = useState({});
   const [expandedId, setExpandedId] = useState(null);
   const [expandedGroupId, setExpandedGroupId] = useState(null);
@@ -76,11 +84,18 @@ function ImportantToday({ selectedDay }) {
     const load = () => {
       lastRequest += 1;
       const request = lastRequest;
+      const isCurrent = () => !cancelled && request === lastRequest;
       fetchDayTasks(dayString)
         .then((data) => {
-          if (!cancelled && request === lastRequest) setTasks(data);
+          if (!isCurrent()) return;
+          setTasks(data);
+          setLoadedDay(dayString);
+          setFailedDay(null);
         })
-        .catch(console.error);
+        .catch((error) => {
+          console.error(error);
+          if (isCurrent()) setFailedDay(dayString);
+        });
     };
 
     load();
@@ -103,7 +118,7 @@ function ImportantToday({ selectedDay }) {
       window.removeEventListener("day-tasks-changed", onChange);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [dayString]);
+  }, [dayString, loadAttempt]);
 
   useEffect(() => {
     let cancelled = false;
@@ -417,6 +432,12 @@ function ImportantToday({ selectedDay }) {
     saveTaskChange(task.id, (t) => withSubtaskDone(t, subtask.id, !subtask.done));
 
   const subtaskModalTask = tasksWithComputedTime.find((t) => t.id === subtaskTaskId);
+  const loadNotice = loadFailed && (
+    <ErrorNotice
+      message="Не удалось загрузить задачи этого дня."
+      onRetry={() => setLoadAttempt((attempt) => attempt + 1)}
+    />
+  );
   const actionNotice = (
     <ErrorNotice message={actionError} onClose={() => setActionError("")} />
   );
@@ -481,9 +502,10 @@ function ImportantToday({ selectedDay }) {
       <div className="important-card">
         {renderSwitcher()}
         {!subtaskModalTask && actionNotice}
+        {loadNotice}
 
         {visibleTimelineTasks.length === 0 ? (
-          <div className="important-empty">Сегодня нет задач</div>
+          loaded && <div className="important-empty">Сегодня нет задач</div>
         ) : (
           <div className="day-overview-timeline-scroll">
             <div
@@ -723,7 +745,8 @@ function ImportantToday({ selectedDay }) {
       <div className="important-card">
         {renderSwitcher()}
         {actionNotice}
-        <div className="important-empty">Сегодня нет важных задач</div>
+        {loadNotice}
+        {loaded && <div className="important-empty">Сегодня нет важных задач</div>}
       </div>
     );
   }
@@ -732,6 +755,7 @@ function ImportantToday({ selectedDay }) {
     <div className="important-card">
       {renderSwitcher()}
       {actionNotice}
+      {loadNotice}
       <div className="day-overview-scroll">
         <ul className="important-list">
           {importantTasks.map((t) => {

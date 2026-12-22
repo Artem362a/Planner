@@ -305,3 +305,40 @@ it("catches up on a change announced while the editor was open", async () => {
   expect(api.fetchDayTasks).toHaveBeenCalledTimes(1);
   expect(container.textContent).toContain("Из бота");
 });
+
+const alertText = () => container.querySelector('[role="alert"]')?.textContent ?? "";
+
+it("does not leave the previous day's tasks when a day fails to load, and retries", async () => {
+  api.fetchDayTasks.mockImplementation(async (day) => {
+    if (day === DAY) return [task(1, "Задача А")];
+    throw new Error("502");
+  });
+  await openList();
+  await render(NEXT);
+  expect(container.textContent).not.toContain("Задача А");
+  expect(container.textContent).not.toContain("Пока нет задач");
+  expect(alertText()).toContain("Не удалось загрузить задачи");
+  api.fetchDayTasks.mockResolvedValue([task(2, "Задача Б")]);
+  await click(button("Повторить"));
+  expect(container.textContent).toContain("Задача Б");
+  expect(alertText()).toBe("");
+});
+
+it("keeps loaded tasks when a background refetch fails", async () => {
+  api.fetchDayTasks.mockResolvedValue([task(1, "Работа")]);
+  await openList();
+  api.fetchDayTasks.mockRejectedValue(new Error("502"));
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  expect(container.textContent).toContain("Работа");
+  expect(alertText()).toContain("Не удалось загрузить задачи");
+});
+
+it.each(["Таймлайн", "Список"])("does not call a day empty while it is loading: %s", async (view) => {
+  const loading = deferred();
+  api.fetchDayTasks.mockReturnValue(loading.promise);
+  await render();
+  await click(button(view));
+  expect(container.textContent).not.toContain("Пока нет задач");
+  await act(async () => loading.resolve([]));
+  expect(container.textContent).toContain("Пока нет задач");
+});
