@@ -490,3 +490,17 @@ it("announces the state of a small-task group attached to a bigger task", async 
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(container.querySelector('[aria-label="Выполнить задачу: Мелочь 2"]')).not.toBeNull();
 });
+
+it("shows imported tasks and does not log their contents", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  api.fetchWeekImportCandidates.mockResolvedValue([{ week_task_id: 3, import_day: DAY, title: "Отчёт" }]);
+  api.importWeekTasksToDay.mockResolvedValue([task(7, "Отчёт")]);
+  await openList();
+  await act(async () => { window.dispatchEvent(new CustomEvent("open-day-import-week")); });
+  await click(container.querySelector(".week-import-item input"));
+  api.fetchDayTasks.mockResolvedValue([task(7, "Отчёт")]);
+  await click(button("Импортировать"));
+  expect(container.querySelector(".week-import-modal")).toBeNull();
+  expect(container.querySelector(".day-task-title").textContent).toBe("Отчёт");
+  expect(log).not.toHaveBeenCalled();
+});

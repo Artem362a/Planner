@@ -1193,7 +1193,7 @@ const overdueImportCandidates = useMemo(
   setImportError("");
   setIsImporting(true);
   try {
-    const created = await importWeekTasksToDay(
+    await importWeekTasksToDay(
   dayString,
   selectedItems.map((item) => ({
     week_task_id: item.week_task_id,
@@ -1201,9 +1201,6 @@ const overdueImportCandidates = useMemo(
     is_overdue: !!item.is_overdue,
   }))
 );
-
-    console.log("IMPORTED TASKS:", created);
-    console.log("CURRENT DAY:", dayString);
 
     if (isSameView()) await loadTasks();
     closeImportWeekModal();
