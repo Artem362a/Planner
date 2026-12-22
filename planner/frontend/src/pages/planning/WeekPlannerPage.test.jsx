@@ -126,3 +126,65 @@ describe("editing a task longer than the visible week", () => {
     });
   });
 });
+
+describe("switching the view while requests are in flight", () => {
+  let pending;
+  const settle = (week, value) => act(async () => pending[week].splice(0).forEach((resolve) => resolve(value)));
+  const defer = (week) => new Promise((resolve) => { (pending[week] ||= []).push(resolve); });
+  const nextWeek = () => click(q('[aria-label="Следующая неделя"]'));
+
+  beforeEach(() => {
+    pending = {};
+    api.fetchWeekTasks.mockImplementation(defer);
+  });
+
+  it("ignores the previous week arriving last", async () => {
+    await render();
+    await nextWeek();
+    await settle("2026-10-12", [makeTask({ id: 2, name: "Неделя Б", start_date: "2026-10-13", end_date: "2026-10-13" })]);
+    await settle("2026-10-05", [makeTask({ id: 1, name: "Неделя А" })]);
+    expect(container.textContent).toContain("Неделя Б");
+    expect(container.textContent).not.toContain("Неделя А");
+  });
+
+  it("ignores goals of the previous week arriving last", async () => {
+    const row = (title) => [{ goal_id: 1, title, markers: [] }];
+    const goalsPending = {};
+    fetchGoalsWeekGrid.mockImplementation((week) => new Promise((resolve) => { goalsPending[week] = resolve; }));
+    await render();
+    await nextWeek();
+    await act(async () => goalsPending["2026-10-12"](row("Цель Б")));
+    await act(async () => goalsPending["2026-10-05"](row("Цель А")));
+    expect(container.textContent).toContain("Цель Б");
+    expect(container.textContent).not.toContain("Цель А");
+  });
+
+  it("does not reload or add tasks of a week that was left during a save", async () => {
+    let finishSave;
+    api.createWeekTask.mockImplementation((body) => new Promise((resolve) => {
+      finishSave = () => resolve({ ...body, id: 30 });
+    }));
+    await render();
+    await click(q('[aria-label="Добавить задачу"]'));
+    await setValue(q('input[name="name"]'), "Поздняя");
+    await act(async () => q(".task-modal-form").requestSubmit());
+    await click(button("Отмена"));
+    await nextWeek();
+    await settle("2026-10-12", []);
+    await act(async () => finishSave());
+    expect(container.textContent).not.toContain("Поздняя");
+  });
+
+  it("keeps the template being edited when the real week arrives", async () => {
+    api.fetchWeekTemplates.mockResolvedValue([
+      { id: 5, name: "Шаблон", color: "#9B7BE8", tasks: [{ name: "Из шаблона", start_offset: 0, end_offset: 0 }] },
+    ]);
+    await render();
+    await click(button("Применить шаблон"));
+    await click(q(".template-edit-btn"));
+    await settle("2026-10-05", [makeTask({ name: "Реальная" })]);
+    expect(container.textContent).toContain("Из шаблона");
+    expect(container.textContent).not.toContain("Реальная");
+    expect(container.textContent).not.toContain("Загрузка");
+  });
+});

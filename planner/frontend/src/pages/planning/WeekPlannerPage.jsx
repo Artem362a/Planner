@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import TemplatePreview from "../../components/planning/TemplatePreview";
 import TemplateColorPicker from "../../components/planning/TemplateColorPicker";
@@ -201,6 +201,17 @@ function WeekPlannerPage() {
   // Синтетические id для локальных задач шаблона (отрицательные).
   const weekTplTaskIdRef = useRef(-1);
 
+  // Что сейчас на экране: неделя или шаблон. Ответ запроса, начатого в другом
+  // виде, применять нельзя — он подменил бы чужие задачи.
+  const viewKey = editingTpl ? `template:${editingTpl.id}` : formatLocalDate(weekStart);
+  const viewKeyRef = useRef(viewKey);
+  const tasksRequestRef = useRef(0);
+  const goalRowsRequestRef = useRef(0);
+
+  useLayoutEffect(() => {
+    viewKeyRef.current = viewKey;
+  }, [viewKey]);
+
   async function loadCategories() {
     try {
       const items = await fetchCategories();
@@ -225,25 +236,36 @@ function WeekPlannerPage() {
   }
 
   async function loadTasks(currentWeekStart) {
+    const week = formatLocalDate(currentWeekStart);
+    if (viewKeyRef.current !== week) return;
+    const request = ++tasksRequestRef.current;
+    const isStale = () => viewKeyRef.current !== week || tasksRequestRef.current !== request;
+
     setLoading(true);
     try {
-      const data = await fetchWeekTasks(formatLocalDate(currentWeekStart));
+      const data = await fetchWeekTasks(week);
+      if (isStale()) return;
       setTasks(Array.isArray(data) ? data : []);
     } catch (e) {
       console.error(e);
-      setTasks([]);
+      if (!isStale()) setTasks([]);
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   }
 
   async function loadGoalRows(currentWeekStart) {
+    const week = formatLocalDate(currentWeekStart);
+    if (viewKeyRef.current !== week) return;
+    const request = ++goalRowsRequestRef.current;
+    const isStale = () => viewKeyRef.current !== week || goalRowsRequestRef.current !== request;
+
     try {
-      const data = await fetchGoalsWeekGrid(formatLocalDate(currentWeekStart));
-      setGoalRows(Array.isArray(data) ? data : []);
+      const data = await fetchGoalsWeekGrid(week);
+      if (!isStale()) setGoalRows(Array.isArray(data) ? data : []);
     } catch (e) {
       console.error(e);
-      setGoalRows([]);
+      if (!isStale()) setGoalRows([]);
     }
   }
 
@@ -518,6 +540,7 @@ function WeekPlannerPage() {
     setEditTplName(template.name);
     setEditTplColor(template.color || TEMPLATE_COLORS[0]);
     setTasks((template.tasks || []).map(mapTemplateTaskToWeek));
+    setLoading(false); // незавершённая загрузка недели уже не относится к экрану
     setIsApplyTemplateOpen(false);
   }
 
@@ -561,7 +584,7 @@ function WeekPlannerPage() {
       setTemplates((prev) =>
         prev.map((t) => (t.id === updated.id ? updated : t))
       );
-      exitTemplateEdit();
+      if (viewKeyRef.current === viewKey) exitTemplateEdit();
     } catch (e) {
       console.error(e);
     }
@@ -604,6 +627,11 @@ function WeekPlannerPage() {
     }
   }
 
+  function applySavedTask(taskId, saved) {
+    if (viewKeyRef.current !== viewKey) return;
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? mergeSavedWeekTask(t, saved) : t)));
+  }
+
   async function toggleWeekTaskStatus(task) {
     // Recurring: чекбокс закрывает/открывает все дни этой недели разом.
     // Остановка повтора (status=1) — отдельная кнопка в окне редактирования.
@@ -620,7 +648,7 @@ function WeekPlannerPage() {
           weekDays[0].str,
           nextStatus
         );
-        setTasks((prev) => prev.map((t) => (t.id === task.id ? mergeSavedWeekTask(t, saved) : t)));
+        applySavedTask(task.id, saved);
       } catch (e) {
         console.error(e);
       }
@@ -632,7 +660,7 @@ function WeekPlannerPage() {
 
     try {
       const saved = await persistUpdate(task.id, updated);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? mergeSavedWeekTask(t, saved) : t)));
+      applySavedTask(task.id, saved);
     } catch (e) {
       console.error(e);
     }
@@ -824,17 +852,13 @@ function WeekPlannerPage() {
       setIsSaving(true);
       if (!editingTask) {
         const created = await persistCreate(baseBody);
-        setTasks((prev) => [...prev, created]);
+        if (viewKeyRef.current === viewKey) setTasks((prev) => [...prev, created]);
       } else {
         const updated = await persistUpdate(editingTask.id, {
           ...editingTask,
           ...baseBody,
         });
-        setTasks((prev) =>
-          prev.map((t) =>
-            t.id === editingTask.id ? mergeSavedWeekTask(t, updated) : t
-          )
-        );
+        applySavedTask(editingTask.id, updated);
         // Прогресс по дням (day_status / day_volume) считается для недели —
         // перечитываем её, чтобы календарь не показал устаревшую заливку.
         if (!isTemplateMode) loadTasks(weekStart);

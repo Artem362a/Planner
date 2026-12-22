@@ -189,26 +189,36 @@ export default function DayGoalsPanel({ selectedDay }) {
     });
   }
 
+  // Номер последней загрузки: день могли переключить, пока шёл запрос, и
+  // запоздавший ответ прошлого дня не должен попасть в новый.
+  const requestRef = React.useRef(0);
+
   const loadItems = React.useCallback(async () => {
+    const request = ++requestRef.current;
+    const isStale = () => requestRef.current !== request;
+
     try {
       setLoading(true);
       const data = await fetchGoalsForDay(selectedDay);
+      if (isStale()) return;
       const list = Array.isArray(data) ? data : [];
       setGoals(list);
       // На сегодня по целям делать нечего — вместо пустоты подтянем ближайшие
       // активные цели, чтобы блок не выглядел так, будто целей нет вообще.
       if (list.length === 0) {
         const all = await fetchGoals();
+        if (isStale()) return;
         setUpcomingGoals(computeUpcomingGoals(Array.isArray(all) ? all : []));
       } else {
         setUpcomingGoals([]);
       }
     } catch (error) {
       console.error(error);
+      if (isStale()) return;
       setGoals([]);
       setUpcomingGoals([]);
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   }, [selectedDay]);
 
@@ -226,26 +236,28 @@ export default function DayGoalsPanel({ selectedDay }) {
   }
 
   async function handleToggleGoal(goal) {
+    const request = requestRef.current;
     try {
       const updatedGoal = await toggleGoalDayItem({
         goal_id: goal.id,
         stage_id: null,
         day: selectedDay,
       });
-      replaceGoal(updatedGoal);
+      if (requestRef.current === request) replaceGoal(updatedGoal);
     } catch (error) {
       console.error(error);
     }
   }
 
   async function handleToggleStage(goal, stage) {
+    const request = requestRef.current;
     try {
       const updatedGoal = await toggleGoalDayItem({
         goal_id: goal.id,
         stage_id: stage.id,
         day: selectedDay,
       });
-      replaceGoal(updatedGoal);
+      if (requestRef.current === request) replaceGoal(updatedGoal);
     } catch (error) {
       console.error(error);
     }
@@ -257,6 +269,7 @@ export default function DayGoalsPanel({ selectedDay }) {
     const title = quickTitle.trim();
     if (!title) return;
 
+    const request = requestRef.current;
     try {
       const created = await createGoal({
         title,
@@ -270,7 +283,7 @@ export default function DayGoalsPanel({ selectedDay }) {
         schedule_mode: null,
       });
 
-      setGoals((prev) => [created, ...prev]);
+      if (requestRef.current === request) setGoals((prev) => [created, ...prev]);
       setQuickTitle("");
       setIsQuickOpen(false);
     } catch (error) {
