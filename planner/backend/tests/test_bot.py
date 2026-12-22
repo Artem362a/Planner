@@ -6,6 +6,8 @@ import html
 import importlib.util
 import logging
 import re
+import subprocess
+import sys
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -1139,3 +1141,119 @@ class TestStartup:
         calls = self._run(planner_bot, monkeypatch, outage=0)
         assert calls == [("get_updates", -1), ("polling", None)]
         assert pauses == []
+
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+# telebot берёт первый подходящий обработчик, поэтому порядок — часть поведения.
+MESSAGE_HANDLERS = [
+    ("handle_start", ["start"]),
+    ("handle_help", ["help"]),
+    ("handle_menu", ["menu"]),
+    ("handle_main_buttons", None),
+    ("handle_remind", ["remind"]),
+    ("handle_reminders", ["reminders"]),
+    ("handle_add", ["add"]),
+    ("handle_today", ["today"]),
+    ("handle_inbox", ["inbox", "in"]),
+    ("handle_text", None),
+]
+CALLBACK_HANDLERS = [
+    ("cb_pick", "pick:2026-01-01"),
+    ("cb_reminders", "rem:new"),
+    ("cb_toggle", "tgl:1:1"),
+    ("cb_capture", "cap:in"),
+    ("cb_menu", "menu:today"),
+    ("cb_snooze", "rsnz:1:10"),
+    ("cb_ack", "rack:1:done"),
+]
+
+# Настоящий запуск файла, но вместо Telegram и фоновых потоков — печать.
+RUN_ENTRY_POINT = """
+import runpy, sys, threading, telebot
+
+start_thread = threading.Thread.start
+
+def start(self):
+    if type(self) is threading.Thread:
+        print("thread", self._target.__name__)
+    else:
+        start_thread(self)
+
+threading.Thread.start = start
+telebot.TeleBot.set_my_commands = lambda self, commands: print("commands", *[c.command for c in commands])
+telebot.TeleBot.get_updates = lambda self, offset: print("get_updates", offset)
+telebot.TeleBot.infinity_polling = lambda self, timeout: print(
+    "polling", len(self.message_handlers), len(self.callback_query_handlers)
+)
+sys.path[0] = str(sys.argv[1])
+runpy.run_path(sys.argv[1] + "/bot.py", run_name="__main__")
+"""
+
+
+class TestHandlers:
+    def test_message_handlers_keep_their_order(self, planner_bot):
+        handlers = planner_bot.bot.message_handlers
+        assert [
+            (h["function"].__name__, h["filters"].get("commands")) for h in handlers
+        ] == MESSAGE_HANDLERS
+        assert all(h["filters"]["content_types"] == ["text"] for h in handlers)
+
+    @pytest.mark.parametrize(
+        "text, expected",
+        [
+            ("/start 000001", "handle_start"),
+            ("/help", "handle_help"),
+            ("/menu", "handle_menu"),
+            ("🗓 Сегодня", "handle_main_buttons"),
+            ("📥 Входящие", "handle_main_buttons"),
+            ("➕ В день", "handle_main_buttons"),
+            ("📅 В неделю", "handle_main_buttons"),
+            ("⏰ Напоминание", "handle_main_buttons"),
+            ("❓ Помощь", "handle_main_buttons"),
+            ("/remind", "handle_remind"),
+            ("/reminders", "handle_reminders"),
+            ("/add молоко", "handle_add"),
+            ("/today", "handle_today"),
+            ("/inbox молоко", "handle_inbox"),
+            ("/in молоко", "handle_inbox"),
+            ("/unknown", "handle_text"),
+            ("молоко", "handle_text"),
+        ],
+    )
+    def test_text_reaches_its_handler(self, planner_bot, text, expected):
+        bot = planner_bot.bot
+        message = SimpleNamespace(text=text, content_type="text", chat=SimpleNamespace(type="private"))
+        matching = [h for h in bot.message_handlers if bot._test_message_handler(h, message)]
+        assert matching[0]["function"].__name__ == expected
+        assert matching[-1]["function"].__name__ == "handle_text"
+
+    def test_each_callback_has_exactly_one_handler(self, planner_bot):
+        handlers = planner_bot.bot.callback_query_handlers
+        assert [h["function"].__name__ for h in handlers] == [name for name, _ in CALLBACK_HANDLERS]
+        for name, data in CALLBACK_HANDLERS:
+            call = SimpleNamespace(data=data)
+            matching = [h for h in handlers if h["filters"]["func"](call)]
+            assert [h["function"].__name__ for h in matching] == [name]
+
+
+def test_entry_point_starts_as_a_script(monkeypatch):
+    """Как в docker-compose: рабочая папка — backend, запускается bot/bot.py."""
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv("TELEGRAM_PROXY", "")
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+    result = subprocess.run(
+        [sys.executable, "-c", RUN_ENTRY_POINT, str(BACKEND_DIR.parent / "bot")],
+        cwd=BACKEND_DIR, capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "commands menu today add remind reminders inbox help",
+        "thread _digest_loop",
+        "thread _reminders_loop",
+        "thread _schedule_alerts_loop",
+        "get_updates -1",
+        "Telegram bot started (long polling)…",
+        f"polling {len(MESSAGE_HANDLERS)} {len(CALLBACK_HANDLERS)}",
+    ]
