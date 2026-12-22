@@ -442,8 +442,7 @@ def api_create_week_task(
     )
 
     db.add(db_row)
-    db.commit()
-    db.refresh(db_row)
+    db.flush()
 
     _sync_day_tasks_for_week_task(db, cast(Any, db_row), current_user_row.id)
     db.commit()
@@ -490,8 +489,7 @@ def api_update_week_task(
     is_volume = row.volume_value is not None or body.task_type == "volume"
     row.subtasks = [] if is_volume else [s.dict() for s in body.subtasks]
 
-    db.commit()
-    db.refresh(db_row)
+    db.flush()
 
     # Обновляем название и категорию в уже существующих незавершённых дневных задачах
     db.query(DayTask).filter(

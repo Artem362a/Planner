@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import pytest
+from fastapi.testclient import TestClient
 
 
 # Use a fixed historical Monday so weekdays and dates are deterministic.
@@ -117,6 +118,42 @@ class TestInvertedRange:
         db.commit()
         r = client.get("/week-tasks", headers=auth_headers, params={"week_start": MONDAY.isoformat()})
         assert [t["name"] for t in r.json()] == ["old"]
+
+
+class TestFailedDaySyncSavesNothing:
+    @pytest.fixture
+    def failing_sync(self, client, monkeypatch):
+        """Sends one request during which creating the day tasks fails."""
+        from routers import week
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("connection dropped")
+
+        def send(method, url, **kwargs):
+            soft_client = TestClient(client.app, raise_server_exceptions=False)
+            with monkeypatch.context() as patch:
+                patch.setattr(week, "_sync_day_tasks_for_week_task", fail)
+                assert soft_client.request(method, url, **kwargs).status_code == 500
+
+        return send
+
+    def test_create(self, db, user, auth_headers, failing_sync):
+        from db import WeekTask
+
+        failing_sync("POST", "/week-tasks", headers=auth_headers, json={
+            "name": "wt", "start_date": MONDAY.isoformat(), "end_date": SUNDAY.isoformat(),
+        })
+        assert db.query(WeekTask).filter(WeekTask.user_id == user.id).count() == 0
+
+    def test_update(self, client, db, auth_headers, failing_sync):
+        from db import WeekTask
+
+        week_id = _create_week_task(client, auth_headers).json()["id"]
+        failing_sync("PATCH", f"/week-tasks/{week_id}", headers=auth_headers, json={
+            "name": "wt", "start_date": "2025-06-09", "end_date": "2025-06-10",
+        })
+        row = db.get(WeekTask, week_id)
+        assert (row.start_date, row.end_date) == (MONDAY, SUNDAY)
 
 
 class TestListWeekTasks:
