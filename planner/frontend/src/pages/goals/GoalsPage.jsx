@@ -382,6 +382,7 @@ export default function GoalsPage() {
         title: goal.title,
         description: goal.description,
         color: goal.color,
+        category_key: goal.category_key || null,
         status: nextStatus,
         goal_type: goal.goal_type || "one_time",
         target_date: goal.target_date || null,
