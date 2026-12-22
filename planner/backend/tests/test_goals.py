@@ -523,6 +523,106 @@ class TestToggleGoalDayItem:
         assert checkin.done is True
 
 
+class TestGoalToggleRules:
+    """The two endpoints differ on purpose: ticking the last stage in the week
+    completes the goal, ticking it in the day does not."""
+
+    DAY = "2027-01-06"
+    WEEK = "2027-01-04"
+
+    @staticmethod
+    def _goal(db, owner, *, stages: int = 0, **fields) -> tuple[int, list[int]]:
+        from db import Goal, GoalStage
+
+        goal = Goal(user_id=owner.id, title="g", color="#fff", has_stages=stages > 0, **fields)
+        db.add(goal)
+        db.flush()
+        rows = [GoalStage(goal_id=goal.id, title=f"s{i}", order_index=i) for i in range(stages)]
+        db.add_all(rows)
+        db.commit()
+        return goal.id, [row.id for row in rows]
+
+    def _week(self, client, headers, goal_id, *, kind="goal", stage_id=None):
+        return client.patch("/goals/week-item/toggle", headers=headers, json={
+            "kind": kind, "goal_id": goal_id, "stage_id": stage_id, "week_start": self.WEEK,
+        })
+
+    def _day(self, client, headers, goal_id, *, stage_id=None):
+        return client.patch("/goals/day-item/toggle", headers=headers, json={
+            "goal_id": goal_id, "stage_id": stage_id, "day": self.DAY,
+        })
+
+    @staticmethod
+    def _status(db, goal_id):
+        from db import Goal
+
+        db.expire_all()
+        return db.get(Goal, goal_id).status
+
+    def test_week_stage_toggle_updates_the_goal_status(self, client, db, user, auth_headers):
+        goal_id, (first, second) = self._goal(db, user, stages=2)
+        statuses = []
+        for stage_id, done in [(first, True), (second, True), (first, False)]:
+            r = self._week(client, auth_headers, goal_id, kind="stage", stage_id=stage_id)
+            assert (r.status_code, r.json()) == (200, {"done": done})
+            statuses.append(self._status(db, goal_id))
+        assert statuses == ["active", "done", "active"]
+
+    def test_day_stage_toggle_leaves_the_goal_active(self, client, db, user, auth_headers):
+        goal_id, (stage_id,) = self._goal(db, user, stages=1)
+        for done in (True, False):
+            r = self._day(client, auth_headers, goal_id, stage_id=stage_id)
+            assert r.status_code == 200
+            assert r.json()["stages"][0]["done"] is done
+            assert r.json()["status"] == "active"
+            assert self._status(db, goal_id) == "active"
+
+    def test_week_one_time_goal_toggles_on_and_off(self, client, db, user, auth_headers):
+        goal_id, _ = self._goal(db, user)
+        for done, status in [(True, "done"), (False, "active")]:
+            r = self._week(client, auth_headers, goal_id)
+            assert (r.status_code, r.json()) == (200, {"done": done})
+            assert self._status(db, goal_id) == status
+
+    @pytest.mark.parametrize("view", ["week", "day"])
+    def test_recurring_checkin_toggles_on_and_off(self, client, db, user, auth_headers, view):
+        from db import GoalCheckin
+
+        goal_id, _ = self._goal(db, user, goal_type="recurring", repeat_unit="day")
+        toggle, key, stored_on = (
+            (self._week, "done", self.WEEK) if view == "week" else (self._day, "day_done", self.DAY)
+        )
+        for done in (True, False, True):
+            r = toggle(client, auth_headers, goal_id)
+            assert (r.status_code, r.json()[key]) == (200, done)
+            db.expire_all()
+            row = db.query(GoalCheckin).filter(GoalCheckin.goal_id == goal_id).one()
+            assert (row.check_date.isoformat(), row.done) == (stored_on, done)
+            assert self._status(db, goal_id) == "active"
+
+    def test_other_users_goal_and_foreign_stage_are_not_found(
+        self, client, db, user, other_user, auth_headers
+    ):
+        from db import GoalStage
+
+        mine, _ = self._goal(db, user, stages=1)
+        _, (my_other_stage,) = self._goal(db, user, stages=1)
+        theirs, (their_stage,) = self._goal(db, other_user, stages=1)
+
+        assert self._week(client, auth_headers, theirs).status_code == 404
+        assert self._day(client, auth_headers, theirs).status_code == 404
+        for goal_id, stage_id in [(theirs, their_stage), (mine, their_stage), (mine, my_other_stage)]:
+            assert self._week(client, auth_headers, goal_id, kind="stage", stage_id=stage_id).status_code == 404
+            assert self._day(client, auth_headers, goal_id, stage_id=stage_id).status_code == 404
+        db.expire_all()
+        assert db.query(GoalStage).filter(GoalStage.done.is_(True)).count() == 0
+        assert self._status(db, theirs) == "active"
+
+    def test_week_stage_toggle_needs_a_stage_id(self, client, db, user, auth_headers):
+        goal_id, _ = self._goal(db, user, stages=1)
+        assert self._week(client, auth_headers, goal_id, kind="stage").status_code == 400
+
+
 class TestGoalsWeekGrid:
     def _monday(self):
         today = date.today()
