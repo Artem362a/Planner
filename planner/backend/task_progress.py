@@ -138,6 +138,29 @@ def complete_week_task_days(db: Session, user_id: int, week_task_id: int) -> Non
     _close_pending_days(db, user_id, pending, max(date.today(), days[0].day))
 
 
+def _reopen_inbox_item(db: Session, user_id: int, task: Any, *, whole_week_task: bool) -> None:
+    """Снимает completed_at с записи Inbox, если по ней больше нет выполненных задач.
+
+    whole_week_task — открыта недельная задача целиком: её остальные дни могли
+    остаться закрытыми каскадом, но выполненной она от этого не считается.
+    """
+    source_inbox_id = getattr(task, "source_inbox_task_id", None)
+    if not source_inbox_id:
+        return
+    done = db.query(DayTask.id).filter(
+        DayTask.user_id == user_id,
+        DayTask.source_inbox_task_id == source_inbox_id,
+        DayTask.status == 1,
+        DayTask.id != task.id,
+    )
+    if whole_week_task:
+        done = done.filter(DayTask.source_week_task_id.is_distinct_from(task.source_week_task_id))
+    if done.first() is None:
+        db.query(InboxTask).filter(
+            InboxTask.id == source_inbox_id, InboxTask.user_id == user_id
+        ).update({"completed_at": None}, synchronize_session=False)
+
+
 def reopen_week_task_day(db: Session, user_id: int, week_task_id: int) -> None:
     """Недельную задачу (не recurring) вернули в работу: открываем её последний
     наступивший день. Более ранние остаются выполненными, как и в плане дня."""
@@ -148,6 +171,7 @@ def reopen_week_task_day(db: Session, user_id: int, week_task_id: int) -> None:
     current = [row for row in days if row.day <= last_day][-1]
     if current.status == 1:
         current.status = 0
+        _reopen_inbox_item(db, user_id, current, whole_week_task=True)
         sync_task_reminder(db, user_id, current)
         db.flush()
 
@@ -157,6 +181,7 @@ def sync_task_progress(
 ) -> None:
     """Keep week instances and the inbox in sync after a day-task edit."""
     d = task.day
+    whole_week_task = False
     # Синхронизация в недельную задачу, если дневная была импортирована из недели.
     # Recurring-задачи (повтор по дням недели) — исключение: там каждый день
     # независимое повторение, а не растянутый на несколько дней один инстанс.
@@ -177,6 +202,7 @@ def sync_task_progress(
         if week_task is not None:
             week_task_row = cast(Any, week_task)
             is_recurring = week_task_row.task_type == "recurring"
+            whole_week_task = not is_recurring
 
             # У объёмной задачи прогресс — сам объём: список дня остаётся его личным.
             if subtasks_changed and week_task_row.task_type != "volume":
@@ -247,6 +273,7 @@ def sync_task_progress(
                                     status=0,
                                     subtasks=list(week_task_row.subtasks) if week_task_row.subtasks else [],
                                     source_week_task_id=task.source_week_task_id,
+                                    source_inbox_task_id=getattr(task, "source_inbox_task_id", None),
                                     order_index=(max_ord[0] + 1) if max_ord else 0,
                                 ))
 
@@ -257,7 +284,8 @@ def sync_task_progress(
             inbox_row = db.query(InboxTask).filter(InboxTask.id == source_inbox_id, InboxTask.user_id == user_id).first()
             if inbox_row is not None:
                 cast(Any, inbox_row).completed_at = datetime.utcnow()
-
+    elif old_status == 1 and task.status == 0:
+        _reopen_inbox_item(db, user_id, task, whole_week_task=whole_week_task)
 
 
 def set_task_status(db: Session, user_id: int, task: Any, status: int) -> None:

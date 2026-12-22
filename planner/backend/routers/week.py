@@ -71,6 +71,17 @@ def _sync_day_tasks_for_week_task(
     wanted сужает создание до нужных дней расписания.
     """
     in_schedule = _schedule_check(week_task)
+    # У самой недельной задачи ссылки на Inbox нет, она хранится в её днях.
+    source_inbox_id = (
+        db.query(DayTask.source_inbox_task_id)
+        .filter(
+            DayTask.user_id == user_id,
+            DayTask.source_week_task_id == week_task.id,
+            DayTask.source_inbox_task_id.isnot(None),
+        )
+        .limit(1)
+        .scalar()
+    )
 
     for d in date_range(week_task.start_date, week_task.end_date):
         if not in_schedule(d) or (wanted is not None and not wanted(d)):
@@ -96,6 +107,7 @@ def _sync_day_tasks_for_week_task(
                 status=0,
                 subtasks=list(week_task.subtasks) if week_task.subtasks else [],
                 source_week_task_id=week_task.id,
+                source_inbox_task_id=source_inbox_id,
                 order_index=_get_next_day_order(db, user_id, d),
             ))
 
