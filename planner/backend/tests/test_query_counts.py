@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import event
 
-from db import DayTask, Goal, GoalStage, WeekTask, engine
+from db import DayTask, Goal, GoalStage, Notification, NotificationRecipient, WeekTask, engine
 
 TODAY = date.today()
 MONDAY = TODAY - timedelta(days=TODAY.weekday())
@@ -54,6 +54,11 @@ def _goal(db, user_id, i):
                 stages=[GoalStage(title="s", planned_date=TODAY)]))
 
 
+def _notification(db, user_id, i):
+    db.add(NotificationRecipient(user_id=user_id, notification=Notification(
+        title=f"n{i}", message="m", created_by_user_id=user_id)))
+
+
 @pytest.mark.parametrize("url, add_row", [
     (f"/week-tasks?week_start={MONDAY}", _recurring_task),
     ("/day-tasks/overdue", _overdue_task),
@@ -62,6 +67,7 @@ def _goal(db, user_id, i):
     (f"/goals/day/{TODAY}", _goal),
     (f"/goals/week?week_start={MONDAY}", _goal),
     (f"/goals/week-grid?week_start={MONDAY}", _goal),
+    ("/notifications", _notification),
 ])
 def test_query_count_does_not_depend_on_rows(client, db, user, auth_headers, url, add_row):
     counts = []

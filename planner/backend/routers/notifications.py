@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager
 from task_progress import set_task_status
 
 from db import (
@@ -554,7 +554,8 @@ def list_my_notifications(
 
     rows = (
         db.query(NotificationRecipient)
-        .join(Notification, Notification.id == NotificationRecipient.notification_id)
+        .join(NotificationRecipient.notification)
+        .options(contains_eager(NotificationRecipient.notification))
         .filter(NotificationRecipient.user_id == current_user_row.id)
         .order_by(Notification.created_at.desc(), Notification.id.desc())
         .all()
