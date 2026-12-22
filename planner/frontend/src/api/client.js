@@ -15,7 +15,9 @@ export async function handleResponse(res, errorText, options = {}) {
   }
   if (!res.ok) {
     const error = await res.json().catch(() => ({}));
-    throw httpError(error.detail || errorText, res.status);
+    // FastAPI validation errors (422) carry a list of objects in detail.
+    const detail = typeof error.detail === "string" ? error.detail : "";
+    throw httpError(detail || errorText, res.status);
   }
   return res.json();
 }
