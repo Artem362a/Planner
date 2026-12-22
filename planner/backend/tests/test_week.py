@@ -186,7 +186,7 @@ class TestFailedDaySyncSavesNothing:
     @pytest.fixture
     def failing_sync(self, client, monkeypatch):
         """Sends one request during which creating the day tasks fails."""
-        from routers import week
+        from services import week_tasks
 
         def fail(*args, **kwargs):
             raise RuntimeError("connection dropped")
@@ -194,7 +194,7 @@ class TestFailedDaySyncSavesNothing:
         def send(method, url, **kwargs):
             soft_client = TestClient(client.app, raise_server_exceptions=False)
             with monkeypatch.context() as patch:
-                patch.setattr(week, "_sync_day_tasks_for_week_task", fail)
+                patch.setattr(week_tasks, "create_missing_days", fail)
                 assert soft_client.request(method, url, **kwargs).status_code == 500
 
         return send

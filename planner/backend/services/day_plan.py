@@ -37,7 +37,7 @@ def validate_day_offset(value: int, *, anchor: bool = False) -> int:
     return value
 
 
-def _find_settings(db: Session, user_id: int, day: date) -> Any:
+def find_settings(db: Session, user_id: int, day: date) -> Any:
     return (
         db.query(DaySettings)
         .filter(DaySettings.user_id == user_id, DaySettings.day == day)
@@ -47,7 +47,7 @@ def _find_settings(db: Session, user_id: int, day: date) -> Any:
 
 
 def day_start_time(db: Session, user: Any, day: date) -> time:
-    settings = _find_settings(db, user.id, day)
+    settings = find_settings(db, user.id, day)
     if settings is not None:
         return settings.start_time
     if day > date.today():
@@ -63,7 +63,7 @@ def save_settings(db: Session, user: Any, day: date, start_time: str) -> dict[st
     parsed_time = parse_clock(start_time, "time")
 
     lock_user_plan(db, user.id)
-    settings = _find_settings(db, user.id, day)
+    settings = find_settings(db, user.id, day)
     if settings is None:
         db.add(DaySettings(user_id=user.id, day=day, start_time=parsed_time, plan_locked=True))
     else:
