@@ -360,6 +360,7 @@ class TestGoalStages:
         assert renamed.json()["status"] == "done"
         ticked = client.patch(path, headers=auth_headers, json={"title": "renamed", "done": True})
         assert ticked.json()["status"] == "active"
+
     def test_create_stage(self, client, auth_headers):
         target = (date.today() + timedelta(days=10)).isoformat()
         goal = client.post(
