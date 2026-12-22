@@ -246,7 +246,7 @@ def set_task_status(db: Session, user_id: int, task: Any, status: int) -> None:
     Reminder acknowledgements retain their delivery record, so callers manage
     the source reminder's lifecycle after updating task progress.
     """
+    lock_day_plan(db, user_id, task.day)
     old_status = task.status
     task.status = status
-    lock_day_plan(db, user_id, task.day)
     sync_task_progress(db, user_id, task, old_status)

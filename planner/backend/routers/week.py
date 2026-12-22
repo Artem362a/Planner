@@ -26,7 +26,7 @@ from volume_progress import (
     week_last_day,
     week_volume_summary,
 )
-from schedule_sync import lock_day_plan
+from schedule_sync import lock_day_plan, lock_user_plan
 from schemas import *
 from serializers import *
 
@@ -115,6 +115,30 @@ def _repeat_days_in_week(row: Any, week_start: date, week_end: date) -> list[dat
     ]
 
 
+def _missing_recurring_days(
+    db: Session, user_id: int, rows: list[Any], week_start: date, week_end: date
+) -> list[tuple[Any, date]]:
+    """Дни недели, на которые у повторяющихся задач ещё нет DayTask."""
+    active = [row for row in rows if (row.task_type or "").strip() == "recurring" and row.status != 1]
+    if not active:
+        return []
+    existing = {
+        (source_id, day)
+        for source_id, day in db.query(DayTask.source_week_task_id, DayTask.day).filter(
+            DayTask.user_id == user_id,
+            DayTask.source_week_task_id.in_([row.id for row in active]),
+            DayTask.day >= week_start,
+            DayTask.day <= week_end,
+        )
+    }
+    return [
+        (row, d)
+        for row in active
+        for d in _repeat_days_in_week(row, week_start, week_end)
+        if (row.id, d) not in existing
+    ]
+
+
 @router.get("/week-tasks", response_model=list[WeekTaskOut])
 def api_list_week_tasks(
     week_start: date,
@@ -146,53 +170,23 @@ def api_list_week_tasks(
         .all()
     )
 
-    # Для recurring задач: создаём DayTask'и на текущей неделе если их ещё нет
-    any_created = False
-    for row in rows:
-        row_cast = cast(Any, row)
-        if (row_cast.task_type or "").strip() == "recurring" and row_cast.status != 1:
-            week_range_start = max(row_cast.start_date, week_start)
-            week_range_end = min(row_cast.end_date, week_end)
-            raw_repeat = row_cast.repeat_days or []
-            repeat_set: set[int] = set()
-            for rd in raw_repeat:
-                try:
-                    repeat_set.add(int(rd))
-                except (TypeError, ValueError):
-                    pass
-            for d in date_range(week_range_start, week_range_end):
-                if repeat_set and d.weekday() not in repeat_set:
-                    continue
-                exists = (
-                    db.query(DayTask)
-                    .filter(
-                        DayTask.user_id == current_user_row.id,
-                        DayTask.day == d,
-                        DayTask.source_week_task_id == row_cast.id,
-                    )
-                    .first()
-                )
-                if exists is None:
-                    max_ord = (
-                        db.query(DayTask.order_index)
-                        .filter(DayTask.user_id == current_user_row.id, DayTask.day == d)
-                        .order_by(DayTask.order_index.desc())
-                        .first()
-                    )
-                    db.add(DayTask(
-                        user_id=current_user_row.id,
-                        day=d,
-                        title=row_cast.name,
-                        duration_min=None,
-                        priority="high" if row_cast.important else "medium",
-                        category=row_cast.category,
-                        status=0,
-                        subtasks=list(row_cast.subtasks) if row_cast.subtasks else [],
-                        source_week_task_id=row_cast.id,
-                        order_index=(max_ord[0] + 1) if max_ord else 0,
-                    ))
-                    any_created = True
-    if any_created:
+    # Для recurring задач: создаём DayTask'и на текущей неделе если их ещё нет.
+    # Замок берём, только когда есть что создавать, и под ним проверяем заново.
+    if _missing_recurring_days(db, current_user_row.id, rows, week_start, week_end):
+        lock_user_plan(db, current_user_row.id)
+        for row, d in _missing_recurring_days(db, current_user_row.id, rows, week_start, week_end):
+            db.add(DayTask(
+                user_id=current_user_row.id,
+                day=d,
+                title=row.name,
+                duration_min=None,
+                priority="high" if row.important else "medium",
+                category=row.category,
+                status=0,
+                subtasks=list(row.subtasks) if row.subtasks else [],
+                source_week_task_id=row.id,
+                order_index=_get_next_day_order(db, current_user_row.id, d),
+            ))
         db.commit()
 
     # Для recurring задач подтягиваем факт по каждому дню недели из реальных
@@ -315,6 +309,7 @@ def api_set_week_task_week_status(
 
     current_user_row = cast(Any, current_user)
 
+    lock_user_plan(db, current_user_row.id)
     db_row = (
         db.query(WeekTask)
         .filter(
@@ -341,6 +336,7 @@ def api_set_week_task_week_status(
                 DayTask.day == d,
                 DayTask.source_week_task_id == row.id,
             )
+            .order_by(DayTask.id.asc())
             .first()
         )
         if day_task is None:
@@ -461,6 +457,7 @@ def api_update_week_task(
 ):
     current_user_row = cast(Any, current_user)
 
+    lock_user_plan(db, current_user_row.id)
     db_row = (
         db.query(WeekTask)
         .filter(
@@ -649,6 +646,7 @@ def api_log_week_task_volume(
     if (week_row.task_type or "") == "recurring" and repeat_days and body.day.weekday() not in repeat_days:
         raise HTTPException(400, "В этот день задача не повторяется")
 
+    lock_day_plan(db, current_user_row.id, body.day)
     day_task = (
         db.query(DayTask)
         .filter(
@@ -675,7 +673,6 @@ def api_log_week_task_volume(
         db.add(day_task)
         db.flush()
 
-    lock_day_plan(db, current_user_row.id, body.day)
     set_day_volume(db, current_user_row.id, day_task, body.done)
     sync_task_reminder(db, current_user_row.id, cast(Any, day_task))
     db.commit()

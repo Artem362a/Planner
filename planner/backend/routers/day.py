@@ -15,7 +15,7 @@ from db import (
     WeekTask,
 )
 from dependencies import get_current_user, get_db
-from schedule_sync import lock_day_plan
+from schedule_sync import lock_day_plan, lock_user_plan
 from task_progress import sync_task_progress, sync_task_reminder
 from volume_progress import day_tasks_to_out, set_day_volume
 from schemas import *
@@ -49,6 +49,7 @@ def _day_start_for_limit(db: Session, user: Any, d: date) -> _time:
     settings = (
         db.query(DaySettings)
         .filter(DaySettings.user_id == user.id, DaySettings.day == d)
+        .order_by(DaySettings.id.asc())
         .first()
     )
     if settings is not None:
@@ -162,6 +163,7 @@ def get_day_settings(
             DaySettings.user_id == current_user_row.id,
             DaySettings.day == d,
         )
+        .order_by(DaySettings.id.asc())
         .first()
     )
 
@@ -202,12 +204,14 @@ def save_day_settings(
     except Exception:
         raise HTTPException(400, "Bad time format, use HH:MM")
 
+    lock_user_plan(db, current_user_row.id)
     settings = (
         db.query(DaySettings)
         .filter(
             DaySettings.user_id == current_user_row.id,
             DaySettings.day == d,
         )
+        .order_by(DaySettings.id.asc())
         .first()
     )
 
@@ -501,13 +505,13 @@ def reorder_day_tasks(
     if len(db_rows) != len(body.ordered_ids):
         raise HTTPException(404, "Some tasks not found")
 
+    lock_day_plan(db, current_user_row.id, d)
     rows = [cast(DayTaskRow, row) for row in db_rows]
     task_map: dict[int, DayTaskRow] = {task.id: task for task in rows}
 
     for index, task_id in enumerate(body.ordered_ids):
         task_map[task_id].order_index = index
 
-    lock_day_plan(db, current_user_row.id, d)
     db.flush()
     _validate_day_timeline_limit(db, current_user_row, d)
     _sync_computed_day_reminders(db, current_user_row, d)
@@ -709,7 +713,7 @@ def _week_instance_exists(
     )
     if exclude_id is not None:
         q = q.filter(DayTask.id != exclude_id)
-    return q.first()
+    return q.order_by(DayTask.id.asc()).first()
 
 
 def _moved_task_row(user_id: int, t: Any, new_date: date, order_index: int) -> DayTask:
@@ -1094,6 +1098,7 @@ def import_week_tasks_to_days(
     created_tasks: list[DayTask] = []
     target_day = body.target_day
 
+    lock_user_plan(db, current_user_row.id)
     max_order_row = (
         db.query(DayTask.order_index)
         .filter(

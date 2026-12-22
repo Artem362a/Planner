@@ -144,6 +144,7 @@ def apply_template(
     if not tmpl:
         raise HTTPException(404, "Template not found")
 
+    lock_day_plan(db, current_user_row.id, d)
     existing_total = (
         db.query(func.coalesce(func.sum(DayTask.duration_min), 0))
         .filter(DayTask.user_id == current_user_row.id, DayTask.day == d)
@@ -193,9 +194,6 @@ def apply_template(
         db.add(task)
         created_tasks.append(task)
 
-    lock_day_plan(db, current_user_row.id, d)
-    db.flush()
-
     # Если в шаблоне задано начало дня — применяем его к настройкам этого дня.
     tmpl_day_start = getattr(tmpl, "day_start", None)
     if tmpl_day_start:
@@ -211,6 +209,7 @@ def apply_template(
                     DaySettings.user_id == current_user_row.id,
                     DaySettings.day == d,
                 )
+                .order_by(DaySettings.id.asc())
                 .first()
             )
             cast(Any, settings).start_time = parsed_start
