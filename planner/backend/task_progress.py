@@ -178,26 +178,9 @@ def sync_task_progress(
                 if old_status != task.status:
                     week_task_row.status = task.status
                     if task.status == 1:
-                        # Помечаем прошлые незавершённые дни как выполненные
-                        db.query(DayTask).filter(
-                            DayTask.user_id == user_id,
-                            DayTask.source_week_task_id == task.source_week_task_id,
-                            DayTask.day < d,
-                            DayTask.status == 0,
-                        ).update({"status": 1}, synchronize_session=False)
-                        # Удаляем будущие незавершённые дни. Дни с уже записанным
-                        # объёмом (объёмная задача) не удаляем — это факт, его
-                        # потеря уменьшила бы прогресс; просто закрываем их.
-                        future = db.query(DayTask).filter(
-                            DayTask.user_id == user_id,
-                            DayTask.source_week_task_id == task.source_week_task_id,
-                            DayTask.day > d,
-                            DayTask.status == 0,
-                        )
-                        future.filter(DayTask.volume_done.isnot(None)).update(
-                            {"status": 1}, synchronize_session=False
-                        )
-                        future.filter(DayTask.volume_done.is_(None)).delete(synchronize_session=False)
+                        siblings = _week_task_days(db, user_id, task.source_week_task_id)
+                        pending = [row for row in siblings if row.day != d and row.status == 0]
+                        _close_pending_days(db, user_id, pending, d)
                     elif task.status == 0:
                         restore_day = d + timedelta(days=1)
                         raw_rd = cast(list[Any] | None, getattr(week_task_row, "repeat_days", None)) or []

@@ -5,7 +5,7 @@ DayTasks and the parent WeekTask. This file locks that contract.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -111,6 +111,36 @@ class TestMarkDoneCascade:
 
         week_row = db.query(WeekTask).filter(WeekTask.id == wt["id"]).first()
         assert week_row.status == 1
+
+
+    @pytest.mark.parametrize("sibling, completed", [(0, 2), (3, 1)], ids=["earlier", "later_with_volume"])
+    def test_closed_siblings_lose_their_reminders(
+        self, client, db, user, auth_headers, sibling, completed
+    ):
+        from db import DayTask, Reminder
+
+        start = date.today() + timedelta(days=1)
+        wt = _create_week_task(
+            client, auth_headers, task_type="volume", volume_value=100,
+            start_date=start.isoformat(), end_date=(start + timedelta(days=5)).isoformat(),
+        )
+
+        def url(offset):
+            day = start + timedelta(days=offset)
+            return f"/day/{day}/tasks/{_day_task_id(db, user.id, wt['id'], day)}"
+
+        sibling_id = _day_task_id(db, user.id, wt["id"], start + timedelta(days=sibling))
+        client.patch(url(sibling), headers=auth_headers, json={
+            "title": "t", "start_time": "12:00", "duration_min": 30, "remind_lead_min": 10,
+        })
+        client.put(f"{url(sibling)}/volume", headers=auth_headers, json={"done": 5})
+        reminders = db.query(Reminder).filter(Reminder.source_task_id == sibling_id)
+        assert reminders.count() == 1
+
+        client.patch(url(completed), headers=auth_headers, json={"title": "t", "status": 1})
+        db.expire_all()
+        assert db.get(DayTask, sibling_id).status == 1
+        assert reminders.count() == 0
 
 
 class TestAllSubtasksDoneAutoCompletes:
