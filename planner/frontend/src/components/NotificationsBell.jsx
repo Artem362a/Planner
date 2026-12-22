@@ -323,7 +323,10 @@ export default function NotificationsBell() {
     deletingRef.current.add(id);
     setReminderError("");
     try {
-      await deleteReminder(id);
+      await deleteReminder(id).catch((error) => {
+        // Уже удалено в другой вкладке или через бота.
+        if (error.status !== 404) throw error;
+      });
       setReminders((prev) => prev.filter((r) => r.id !== id));
     } catch (error) {
       console.error(error);

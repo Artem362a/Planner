@@ -73,6 +73,16 @@ it("keeps a reminder and reports the error when deletion fails, then removes it 
   expect(container.textContent).not.toContain("Не удалось удалить");
 });
 
+it("removes a reminder that is already deleted elsewhere", async () => {
+  fetchReminders.mockResolvedValue([{ id: 7, text: "Позвонить врачу", remind_at: "2099-01-01T10:00", kind: "custom" }]);
+  await openBell();
+  await click('button[title="Напоминания"]');
+  deleteReminder.mockRejectedValueOnce(Object.assign(new Error("Reminder not found"), { status: 404 }));
+  await click('[aria-label="Удалить напоминание"]');
+  expect(container.textContent).not.toContain("Позвонить врачу");
+  expect(container.textContent).not.toContain("Не удалось удалить");
+});
+
 it("keeps a server notification when deletion fails, then removes it on retry", async () => {
   fetchMyNotifications.mockResolvedValue([
     { id: 5, title: "Ответ на отзыв", message: "Спасибо", created_at: "2026-09-07T10:00:00", is_read: true },
