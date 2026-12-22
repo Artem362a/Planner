@@ -192,3 +192,12 @@
   font-size: 11px;
   line-height: 1.4;
 }
+
+/* На телефоне отметка с итогом вытесняла название задачи. Перенос на вторую
+   строку не годится: высота строк группы зашита в DayPlanFull. */
+@media (max-width: 700px) {
+  .day-timeline-attached-task .volume-badge,
+  .day-timeline-attached-task .volume-log-field > span:first-child {
+    display: none;
+  }
+}
