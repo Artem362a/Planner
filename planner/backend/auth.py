@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 import jwt
 from jwt import InvalidTokenError
 from passlib.context import CryptContext
+from passlib.exc import PasswordValueError
 
 load_dotenv()
 
@@ -64,6 +65,8 @@ def validate_password_strength(password: str) -> str | None:
         return f"Пароль слишком короткий — минимум {PASSWORD_MIN_LENGTH} символов"
     if len(password) > PASSWORD_MAX_LENGTH:
         return f"Пароль слишком длинный — максимум {PASSWORD_MAX_LENGTH} символов"
+    if "\x00" in password:
+        return "Пароль содержит недопустимый символ"
     if password.lower() in _COMMON_PASSWORDS:
         return "Этот пароль слишком распространён — придумайте другой"
     if password.isdigit():
@@ -80,7 +83,11 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return pwd_context.verify(password, password_hash)
+    try:
+        return pwd_context.verify(password, password_hash)
+    except PasswordValueError:
+        # Too long or with a NUL: passlib refuses it, so it was never set.
+        return False
 
 
 def create_access_token(data: dict) -> tuple[str, str]:

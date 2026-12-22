@@ -465,6 +465,38 @@ class TestRevokeSingleSession:
         assert r.status_code == 404
 
 
+class TestUnverifiablePasswords:
+    """Passwords the hasher refuses to check count as wrong ones."""
+
+    BAD = pytest.mark.parametrize("bad", ["a1B2c" * 1000, "pass\x00word123"], ids=["overlong", "nul"])
+
+    @BAD
+    def test_login(self, client, user, bad):
+        r = client.post("/auth/login", json={"email": user.email, "password": bad})
+        assert r.status_code == 401
+
+    @BAD
+    def test_password_update(self, client, auth_headers, bad):
+        r = client.patch("/auth/password", headers=auth_headers,
+                         json={"current_password": bad, "new_password": "newpass99"})
+        assert r.status_code == 400
+
+    @BAD
+    def test_account_delete(self, client, auth_headers, bad):
+        r = client.request("DELETE", "/auth/account", headers=auth_headers, json={"password": bad})
+        assert r.status_code == 400
+
+    def test_new_password_with_nul(self, client, auth_headers):
+        r = client.patch("/auth/password", headers=auth_headers,
+                         json={"current_password": "password123", "new_password": "pass\x00word123"})
+        assert r.status_code == 400
+
+    def test_register_with_nul(self, client):
+        r = client.post("/auth/register",
+                        json={"email": "n@test.com", "username": "nul", "password": "pass\x00word123"})
+        assert r.status_code == 400
+
+
 class TestPasswordPolicy:
     def test_accepts_reasonable_passwords(self):
         from auth import validate_password_strength
