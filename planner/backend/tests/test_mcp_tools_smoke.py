@@ -38,7 +38,7 @@ def mcp_access(monkeypatch, _txn, db, developer):
     monkeypatch.setattr(mcp_server, "get_access_token", lambda: access)
     monkeypatch.setattr(
         mcp_server, "SessionLocal",
-        lambda: Session(bind=_txn, join_transaction_mode="create_savepoint"),
+        lambda: Session(bind=_txn, autoflush=False, join_transaction_mode="create_savepoint"),
     )
     return developer
 

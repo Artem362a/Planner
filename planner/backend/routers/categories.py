@@ -7,9 +7,13 @@ from sqlalchemy.orm import Session
 
 from db import (
     DayTask,
+    DayTemplate,
+    Goal,
+    InboxTask,
     TaskCategory,
     User,
     WeekTask,
+    WeekTemplate,
 )
 from bootstrap import DEFAULT_CATEGORIES
 from dependencies import get_current_user, get_db
@@ -148,6 +152,26 @@ def delete_category(
         WeekTask.user_id == current_user_row.id,
         WeekTask.category == row.key,
     ).update({"category": other.key}, synchronize_session=False)
+
+    db.query(InboxTask).filter(
+        InboxTask.user_id == current_user_row.id,
+        InboxTask.category == row.key,
+    ).update({"category": other.key}, synchronize_session=False)
+
+    db.query(Goal).filter(
+        Goal.user_id == current_user_row.id,
+        Goal.category_key == row.key,
+    ).update({"category_key": other.key}, synchronize_session=False)
+
+    for model in (DayTemplate, WeekTemplate):
+        for tmpl in db.query(model).filter(model.user_id == current_user_row.id):
+            tasks = cast(list[dict[str, Any]], tmpl.tasks_json or [])
+            if any(t.get("category") == row.key for t in tasks):
+                # Новый список: правку внутри JSON-колонки SQLAlchemy не замечает.
+                tmpl.tasks_json = [
+                    {**t, "category": other.key} if t.get("category") == row.key else t
+                    for t in tasks
+                ]
 
     db.delete(db_row)
     db.commit()

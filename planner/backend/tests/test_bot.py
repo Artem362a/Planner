@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 import requests
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 from telebot import types
 from telebot.apihelper import ApiTelegramException
@@ -25,6 +26,7 @@ from db import (
     ScheduleSyncAlert,
     TelegramLink,
     WeekTask,
+    engine,
 )
 
 TOKEN = "123456:unit-test-token"
@@ -862,6 +864,57 @@ class TestPlanButtons:
             chat.press_data(plan, f"tgl:{task.id}")
             db.expire_all()
             assert task.status == expected
+
+
+class TestOverdueCount:
+    """Число в сводке совпадает со списком просроченных в приложении."""
+
+    @pytest.mark.parametrize("status, task_type, expected", [
+        (0, "normal", 1),
+        (1, "normal", 0),
+        (1, "volume", 0),
+        (1, "recurring", 1),
+    ])
+    def test_matches_the_app(
+        self, planner_bot, client, db, user, auth_headers, status, task_type, expected
+    ):
+        today = date.today()
+        start, end = today - timedelta(days=3), today - timedelta(days=2)
+        week_task = WeekTask(
+            user_id=user.id, name="w", start_date=start, end_date=end, status=status, task_type=task_type
+        )
+        db.add(week_task)
+        db.flush()
+        db.add_all(
+            DayTask(user_id=user.id, day=day, title="w", source_week_task_id=week_task.id)
+            for day in (start, end)
+        )
+        db.commit()
+        assert len(client.get("/day-tasks/overdue", headers=auth_headers).json()) == expected
+        assert planner_bot._overdue_count(user.id, today) == expected
+
+    def test_reads_all_week_tasks_at_once(self, planner_bot, db, user):
+        today = date.today()
+        day = today - timedelta(days=1)
+        for i in range(3):
+            week_task = WeekTask(user_id=user.id, name=f"w{i}", start_date=day, end_date=day)
+            db.add(week_task)
+            db.flush()
+            db.add(DayTask(user_id=user.id, day=day, title="t", source_week_task_id=week_task.id))
+        db.commit()
+        user_id = user.id
+        selects = []
+
+        def record(conn, cursor, statement, *_):
+            if statement.lstrip().upper().startswith("SELECT"):
+                selects.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            assert planner_bot._overdue_count(user_id, today) == 3
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        assert len(selects) == 2
 
 
 class TestTelegramSizeLimits:

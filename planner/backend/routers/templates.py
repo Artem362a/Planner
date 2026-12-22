@@ -23,6 +23,12 @@ from serializers import *
 
 router = APIRouter()
 
+
+def _open_subtasks(template_task: dict[str, Any]) -> list[dict[str, Any]]:
+    """Подзадачи шаблона без отметок: шаблон могли сохранить с уже сделанных задач."""
+    return [{**s, "done": False} for s in template_task.get("subtasks") or []]
+
+
 @router.get("/day-templates", response_model=list[DayTemplateOut])
 def list_templates(
     db: Session = Depends(get_db),
@@ -144,6 +150,7 @@ def apply_template(
     if not tmpl:
         raise HTTPException(404, "Template not found")
 
+    lock_day_plan(db, current_user_row.id, d)
     existing_total = (
         db.query(func.coalesce(func.sum(DayTask.duration_min), 0))
         .filter(DayTask.user_id == current_user_row.id, DayTask.day == d)
@@ -187,14 +194,11 @@ def apply_template(
             priority=t.get("priority", "medium"),
             category=t.get("category"),
             status=0,
-            subtasks=t.get("subtasks") or [],
+            subtasks=_open_subtasks(t),
             order_index=next_order + idx,
         )
         db.add(task)
         created_tasks.append(task)
-
-    lock_day_plan(db, current_user_row.id, d)
-    db.flush()
 
     # Если в шаблоне задано начало дня — применяем его к настройкам этого дня.
     tmpl_day_start = getattr(tmpl, "day_start", None)
@@ -211,6 +215,7 @@ def apply_template(
                     DaySettings.user_id == current_user_row.id,
                     DaySettings.day == d,
                 )
+                .order_by(DaySettings.id.asc())
                 .first()
             )
             cast(Any, settings).start_time = parsed_start
@@ -357,8 +362,11 @@ def apply_week_template(
         if end_offset < start_offset:
             end_offset = start_offset
 
-        start_date = body.week_start + timedelta(days=start_offset)
-        end_date = body.week_start + timedelta(days=end_offset)
+        try:
+            start_date = body.week_start + timedelta(days=start_offset)
+            end_date = body.week_start + timedelta(days=end_offset)
+        except OverflowError:
+            raise HTTPException(400, "Дни задачи в шаблоне выходят за пределы календаря")
 
         row = WeekTask(
             user_id=current_user_row.id,
@@ -367,12 +375,12 @@ def apply_week_template(
             end_date=end_date,
             category=t.get("category"),
             important=bool(t.get("important", False)),
-            status=int(t.get("status", 0)),
+            status=0,
             task_type=t.get("task_type", "normal"),
             repeat_days=t.get("repeat_days") or [],
             volume_value=t.get("volume_value"),
             volume_unit=t.get("volume_unit"),
-            subtasks=t.get("subtasks") or [],
+            subtasks=_open_subtasks(t),
             order_index=next_order + idx,
         )
         db.add(row)

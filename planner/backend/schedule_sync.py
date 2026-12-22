@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from db import (
@@ -36,6 +36,8 @@ MAX_ICS_EVENTS = 2000
 ALLOWED_ICS_HOST = "stud.l9labs.ru"
 ALLOWED_SUBGROUPS = {"1", "2", "all"}
 LESSON_TYPES = {"lecture", "practice", "lab", "other"}
+# Первый ключ advisory-блокировки, второй — id пользователя.
+_USER_PLAN_LOCK = 1
 
 
 class ScheduleSyncError(ValueError):
@@ -413,10 +415,22 @@ def event_matches_subgroup(event: ParsedScheduleEvent, subgroup: str) -> bool:
     return subgroup == "all" or event.subgroup is None or event.subgroup == subgroup
 
 
+def lock_user_plan(db: Session, user_id: int) -> None:
+    """Пропускает изменения плана одного пользователя по очереди, до конца транзакции.
+
+    В базе нет ограничений уникальности на дневные строки, поэтому брать до
+    проверки «такой строки ещё нет». Замок один на пользователя, а не на день:
+    запросам, которые меняют несколько дней, не нужен порядок захвата.
+    """
+    db.execute(select(func.pg_advisory_xact_lock(_USER_PLAN_LOCK, user_id)))
+
+
 def lock_day_plan(db: Session, user_id: int, target_day: date) -> None:
+    lock_user_plan(db, user_id)
     settings = (
         db.query(DaySettings)
         .filter(DaySettings.user_id == user_id, DaySettings.day == target_day)
+        .order_by(DaySettings.id.asc())
         .first()
     )
     if settings is None:
@@ -433,6 +447,8 @@ def lock_day_plan(db: Session, user_id: int, target_day: date) -> None:
             start_time=start_time or time(6, 0),
             plan_locked=True,
         ))
+        # Сессии работают без autoflush: иначе следующий запрос не увидит строку.
+        db.flush()
     else:
         settings.plan_locked = True
 

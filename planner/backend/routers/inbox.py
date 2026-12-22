@@ -162,6 +162,7 @@ def assign_inbox_to_day(
         raise HTTPException(404, "Inbox task not found")
 
     t = cast(Any, inbox_row)
+    lock_day_plan(db, user.id, body.day)
     new_task = DayTask(
         user_id=user.id,
         day=body.day,
@@ -177,7 +178,6 @@ def assign_inbox_to_day(
     )
     db.add(new_task)
     t.assigned_at = datetime.utcnow()
-    lock_day_plan(db, user.id, body.day)
     db.commit()
     db.refresh(new_task)
 

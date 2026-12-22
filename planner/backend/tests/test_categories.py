@@ -136,3 +136,58 @@ class TestDelete:
         row = _make_category(db, other_user.id, key="theirs", title="Theirs")
         r = client.delete(f"/categories/{row.id}", headers=auth_headers)
         assert r.status_code == 404
+
+
+def _seed_references(db, user_id):
+    """Everything besides tasks that stores a category key."""
+    from db import DayTemplate, Goal, InboxTask, WeekTemplate
+
+    rows = [
+        InboxTask(user_id=user_id, title="i", category="sport"),
+        Goal(user_id=user_id, title="g", category_key="sport"),
+        DayTemplate(user_id=user_id, name="d", tasks_json=[
+            {"title": "x", "category": "sport"}, {"title": "y", "category": "home"},
+        ]),
+        WeekTemplate(user_id=user_id, name="w", tasks_json=[
+            {"name": "x", "category": "sport"}, {"name": "y", "category": None},
+        ]),
+    ]
+    db.add_all(rows)
+    db.commit()
+    return rows
+
+
+def _references(db, rows):
+    db.expire_all()
+    inbox, goal, day_template, week_template = rows
+    return [
+        inbox.category,
+        goal.category_key,
+        [t["category"] for t in day_template.tasks_json],
+        [t["category"] for t in week_template.tasks_json],
+    ]
+
+
+class TestDeleteMovesReferences:
+    def test_inbox_goals_and_templates_move_to_other(self, client, db, user, other_user, auth_headers):
+        sport = _make_category(db, user.id, key="sport", title="Sport")
+        _make_category(db, user.id, key="other", title="Другое")
+        own = _seed_references(db, user.id)
+        foreign = _seed_references(db, other_user.id)
+
+        r = client.delete(f"/categories/{sport.id}", headers=auth_headers)
+        assert r.status_code == 200
+
+        assert _references(db, own) == ["other", "other", ["other", "home"], ["other", None]]
+        assert _references(db, foreign) == ["sport", "sport", ["sport", "home"], ["sport", None]]
+
+    def test_new_category_does_not_inherit_old_references(self, client, db, user, auth_headers):
+        sport = _make_category(db, user.id, key="sport", title="Sport")
+        inbox = _seed_references(db, user.id)[0]
+        client.delete(f"/categories/{sport.id}", headers=auth_headers)
+
+        new = client.post(
+            "/categories", headers=auth_headers, json={"title": "Sport", "color": "#ffffff"}
+        ).json()
+        db.expire_all()
+        assert inbox.category != new["key"]

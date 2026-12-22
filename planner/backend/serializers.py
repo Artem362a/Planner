@@ -251,6 +251,9 @@ def _make_unique_category_key(db: Session, user_id: int, title: str) -> str:
 
 
 def _is_week_task_available_on_day(task: WeekTaskRow, target_day: date) -> bool:
+    if not (task.start_date <= target_day <= task.end_date):
+        return False
+
     if (task.task_type or "").strip() == "recurring":
         raw_repeat_days = cast(list[Any] | None, task.repeat_days) or []
         repeat_days: list[int] = []
@@ -261,9 +264,10 @@ def _is_week_task_available_on_day(task: WeekTaskRow, target_day: date) -> bool:
             except (TypeError, ValueError):
                 continue
 
-        return target_day.weekday() in repeat_days
+        # Без дней повтора задача повторяется каждый день, как и в плане недели.
+        return not repeat_days or target_day.weekday() in repeat_days
 
-    return task.start_date <= target_day <= task.end_date
+    return True
 
 
 def _week_task_to_import_candidate(

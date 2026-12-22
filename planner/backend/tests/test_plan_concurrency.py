@@ -1,0 +1,261 @@
+"""Parallel requests of one user must not duplicate day rows, settings, notes or check-ins."""
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import contextmanager
+from datetime import date
+from threading import Barrier, BrokenBarrierError
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.schema import CreateSchema, DropSchema
+
+from auth import create_access_token
+from db import Base, SCHEMAS, DayNote, DaySettings, DayTask, Goal, GoalCheckin, User, UserSession, WeekTask, engine
+from dependencies import get_db
+from main import app
+
+MONDAY = date(2025, 6, 2)
+
+
+@pytest.fixture
+def parallel():
+    # The ordinary test SAVEPOINT cannot be shared between concurrent requests.
+    # Give this test its own schemas, so even committed fixtures are isolated.
+    prefix = f"test_plan_{uuid4().hex}_"
+    schemas = {name: prefix + name for name in SCHEMAS}
+    test_engine = engine.execution_options(schema_translate_map=schemas)
+    sessions = sessionmaker(bind=test_engine, autoflush=False)
+    with engine.begin() as connection:
+        for name in schemas.values():
+            connection.execute(CreateSchema(name))
+    try:
+        Base.metadata.create_all(test_engine)
+        with sessions() as db:
+            user = User(email="race@test.com", username="race", password_hash="unused", email_verified=True)
+            db.add(user)
+            db.flush()
+            token, jti = create_access_token({"sub": str(user.id)})
+            db.add(UserSession(user_id=user.id, jti=jti))
+            db.commit()
+            user_id = user.id
+
+        def get_test_db():
+            with sessions() as db:
+                yield db
+
+        app.dependency_overrides[get_db] = get_test_db
+        yield TestClient(app, headers={"Authorization": f"Bearer {token}"}), sessions, user_id
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        with engine.begin() as connection:
+            for name in schemas.values():
+                connection.execute(DropSchema(name, cascade=True))
+
+
+def _run_together(sessions, *calls):
+    """Hold each first insert until every request is about to insert.
+
+    Requests that take turns never meet here, so the wait for a partner ends early.
+    """
+    barrier = Barrier(len(calls))
+
+    def rendezvous(session, *_):
+        if session.new:
+            try:
+                barrier.wait(timeout=1)
+            except BrokenBarrierError:
+                pass
+
+    event.listen(sessions, "before_flush", rendezvous)
+    try:
+        with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+            responses = [future.result() for future in [pool.submit(call) for call in calls]]
+    finally:
+        event.remove(sessions, "before_flush", rendezvous)
+    assert [r.status_code for r in responses] == [200] * len(calls), [r.text for r in responses]
+
+
+@contextmanager
+def _just_before_lock(change):
+    """Another request finishes its change while this one waits for the user's lock."""
+    pending = [change]
+
+    def run(conn, cursor, statement, *_):
+        if "pg_advisory_xact_lock" in statement and pending:
+            pending.pop()()
+
+    event.listen(engine, "before_cursor_execute", run)
+    try:
+        yield
+    finally:
+        event.remove(engine, "before_cursor_execute", run)
+    assert not pending
+
+
+def _add_week_task(sessions, user_id, **kwargs):
+    with sessions() as db:
+        row = WeekTask(user_id=user_id, name="зарядка", start_date=MONDAY, subtasks=[], **kwargs)
+        db.add(row)
+        db.commit()
+        return row.id
+
+
+def _days(sessions):
+    with sessions() as db:
+        return sorted(day for (day,) in db.query(DayTask.day))
+
+
+def test_two_tabs_opening_a_new_recurring_week(parallel):
+    client, sessions, user_id = parallel
+    _add_week_task(sessions, user_id, end_date=date(2025, 7, 6), task_type="recurring", repeat_days=[0, 2])
+
+    def open_week():
+        return client.get("/week-tasks", params={"week_start": MONDAY.isoformat()})
+
+    _run_together(sessions, open_week, open_week)
+    assert _days(sessions) == [MONDAY, date(2025, 6, 4)]
+
+
+@pytest.mark.parametrize("fields, expected", [
+    ({"repeat_days": [2]}, [date(2025, 6, 4)]),
+    ({"status": 1}, []),
+    (None, []),
+], ids=["narrowed", "stopped", "deleted"])
+def test_opening_the_week_uses_the_schedule_changed_meanwhile(parallel, fields, expected):
+    client, sessions, user_id = parallel
+    task_id = _add_week_task(sessions, user_id, end_date=date(2025, 7, 6), task_type="recurring", repeat_days=[0, 2])
+
+    def change():
+        with sessions() as db:
+            row = db.get(WeekTask, task_id)
+            if fields is None:
+                db.delete(row)
+            for name, value in (fields or {}).items():
+                setattr(row, name, value)
+            db.commit()
+
+    with _just_before_lock(change):
+        response = client.get("/week-tasks", params={"week_start": MONDAY.isoformat()})
+    assert response.status_code == 200
+    assert len(response.json()) == (0 if fields is None else 1)
+    assert _days(sessions) == expected
+
+
+def test_deleting_a_task_while_its_week_is_being_opened(parallel):
+    client, sessions, user_id = parallel
+    task_id = _add_week_task(sessions, user_id, end_date=date(2025, 7, 6), task_type="recurring", repeat_days=[0, 2])
+    deletes = []
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        def delete_first(session, *_):
+            if session.new and not deletes:
+                deletes.append(pool.submit(client.delete, f"/week-tasks/{task_id}"))
+                # Удаление, которое ждёт своей очереди, за это время не закончится.
+                wait(deletes, timeout=1)
+
+        event.listen(sessions, "before_flush", delete_first)
+        try:
+            opened = client.get("/week-tasks", params={"week_start": MONDAY.isoformat()})
+        finally:
+            event.remove(sessions, "before_flush", delete_first)
+    assert (opened.status_code, deletes[0].result().status_code) == (200, 200)
+    assert _days(sessions) == []
+
+
+@pytest.mark.parametrize("method, url, body", [
+    ("PATCH", "/day/{day}/tasks/{id}", {"title": "renamed"}),
+    ("PUT", "/day/{day}/tasks/{id}/volume", {"done": 3}),
+    ("POST", "/day/{day}/reorder", {"ordered_ids": [1]}),
+    ("DELETE", "/day/{day}/tasks/{id}", None),
+    ("DELETE", "/day-tasks/{id}/dismiss", None),
+    ("POST", "/day-tasks/{id}/reschedule", {"new_date": "2999-01-01"}),
+    ("PUT", "/week-tasks/{week_id}/volume", {"day": MONDAY.isoformat(), "done": 3}),
+], ids=["edit", "volume", "reorder", "delete", "dismiss", "reschedule", "week_volume"])
+def test_changing_a_task_removed_meanwhile_is_not_found(parallel, method, url, body):
+    client, sessions, user_id = parallel
+    week_id = _add_week_task(sessions, user_id, end_date=MONDAY, task_type="volume", volume_value=10)
+    with sessions() as db:
+        row = DayTask(user_id=user_id, day=MONDAY, title="t", source_week_task_id=week_id)
+        db.add(row)
+        db.commit()
+        assert row.id == 1
+
+    def remove():
+        with sessions() as db:
+            db.query(DayTask).delete()
+            db.query(WeekTask).delete()
+            db.commit()
+
+    with _just_before_lock(remove):
+        response = client.request(method, url.format(day=MONDAY, id=1, week_id=week_id), json=body)
+    assert response.status_code == 404
+
+
+def test_week_status_races_opening_the_week(parallel):
+    client, sessions, user_id = parallel
+    task_id = _add_week_task(sessions, user_id, end_date=date(2025, 7, 6), task_type="recurring", repeat_days=[0, 2])
+    _run_together(
+        sessions,
+        lambda: client.get("/week-tasks", params={"week_start": MONDAY.isoformat()}),
+        lambda: client.put(
+            f"/week-tasks/{task_id}/week-status", json={"week_start": MONDAY.isoformat(), "status": 1}
+        ),
+    )
+    assert _days(sessions) == [MONDAY, date(2025, 6, 4)]
+
+
+def test_two_volume_logs_on_a_day_without_an_instance(parallel):
+    client, sessions, user_id = parallel
+    task_id = _add_week_task(sessions, user_id, end_date=MONDAY, task_type="volume", volume_value=10, repeat_days=[])
+
+    def log():
+        return client.put(f"/week-tasks/{task_id}/volume", json={"day": MONDAY.isoformat(), "done": 3})
+
+    _run_together(sessions, log, log)
+    assert _days(sessions) == [MONDAY]
+
+
+@pytest.mark.parametrize("other", ["note", "settings"])
+def test_task_save_races_another_first_save_of_the_day(parallel, other):
+    client, sessions, _ = parallel
+    saves = {
+        "note": lambda: client.put(f"/day-notes/{MONDAY}", json={"text": "note"}),
+        "settings": lambda: client.put(f"/day/{MONDAY}/settings", json={"start_time": "08:00"}),
+    }
+    _run_together(sessions, saves[other], lambda: client.post(f"/day/{MONDAY}/tasks", json={"title": "task"}))
+    with sessions() as db:
+        assert db.query(DaySettings).count() == 1
+
+
+def test_two_note_autosaves(parallel):
+    client, sessions, _ = parallel
+    _run_together(
+        sessions,
+        lambda: client.put(f"/day-notes/{MONDAY}", json={"text": "no"}),
+        lambda: client.put(f"/day-notes/{MONDAY}", json={"text": "note"}),
+    )
+    with sessions() as db:
+        assert db.query(DayNote).count() == 1
+        assert db.query(DaySettings).count() == 1
+
+
+@pytest.mark.parametrize("url, body", [
+    ("/goals/week-item/toggle", {"kind": "goal", "week_start": MONDAY.isoformat()}),
+    ("/goals/day-item/toggle", {"day": MONDAY.isoformat()}),
+], ids=["week", "day"])
+def test_two_toggles_of_a_recurring_goal(parallel, url, body):
+    client, sessions, user_id = parallel
+    with sessions() as db:
+        goal = Goal(user_id=user_id, title="g", goal_type="recurring", repeat_unit="day", target_date=MONDAY)
+        db.add(goal)
+        db.commit()
+        goal_id = goal.id
+
+    def toggle():
+        return client.patch(url, json={"goal_id": goal_id, **body})
+
+    _run_together(sessions, toggle, toggle)
+    with sessions() as db:
+        assert [row.done for row in db.query(GoalCheckin)] == [False]

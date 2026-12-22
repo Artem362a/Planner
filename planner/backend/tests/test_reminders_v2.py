@@ -2,7 +2,9 @@
 настройки напоминаний пользователя."""
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
+
+import pytest
 
 from db import DayTask, Reminder
 from reminder_rules import add_interval, latest_occurrence, next_occurrence
@@ -294,6 +296,33 @@ class TestTaskReminderSync:
         assert self._task_reminder(db, r.json()["id"]) is None
 
 
+class TestReminderLeadLimit:
+    @pytest.mark.parametrize("lead", [525_601, 2 * 10**9, 10**12])
+    def test_rejects_unreasonable_lead(self, client, auth_headers, lead):
+        day = (date.today() + timedelta(days=1)).isoformat()
+        body = {"title": "Созвон", "start_time": "12:00"}
+        created = client.post(f"/day/{day}/tasks", headers=auth_headers, json=body).json()
+        body["remind_lead_min"] = lead
+        assert client.post(f"/day/{day}/tasks", headers=auth_headers, json=body).status_code == 422
+        r = client.patch(f"/day/{day}/tasks/{created['id']}", headers=auth_headers, json=body)
+        assert r.status_code == 422
+
+    @pytest.mark.parametrize("lead, saved", [(-1440, None), (0, 0), (525_600, 525_600)])
+    def test_accepts_the_rest(self, client, auth_headers, lead, saved):
+        day = (date.today() + timedelta(days=1)).isoformat()
+        body = {"title": "Созвон", "start_time": "12:00", "remind_lead_min": lead}
+        r = client.post(f"/day/{day}/tasks", headers=auth_headers, json=body)
+        assert r.status_code == 200
+        assert r.json()["remind_lead_min"] == saved
+
+    def test_day_with_a_larger_saved_lead_still_opens(self, client, db, user, auth_headers):
+        db.add(DayTask(user_id=user.id, day=date.today(), title="t", remind_lead_min=10**6))
+        db.commit()
+        r = client.get(f"/day/{date.today().isoformat()}", headers=auth_headers)
+        assert r.status_code == 200
+        assert r.json()[0]["remind_lead_min"] == 10**6
+
+
 class TestTaskReminderAnchor:
     """Напоминание у задачи без фиксированного времени (режим «Длительность») —
     якорь передаётся фронтом отдельным полем remind_anchor_time."""
@@ -489,6 +518,89 @@ class TestTaskReminderAnchor:
         rem = self._task_reminder(db, new_id)
         assert rem is not None
         assert rem.remind_at == datetime.fromisoformat(f"{tomorrow}T23:49")
+
+
+class TestTaskEditKeepsReminder:
+    """Правка, не меняющая время напоминания, не трогает сработавшее и отложенное."""
+
+    def _task(self, db, user, *, day_shift, remind_at=None, sent=False):
+        """Задача на 10:00 с напоминанием на 9:50, отложенным на remind_at."""
+        day = date.today() + timedelta(days=day_shift)
+        task = DayTask(
+            user_id=user.id,
+            day=day,
+            title="Созвон",
+            priority="medium",
+            status=0,
+            order_index=0,
+            start_time=time(10, 0),
+            duration_min=30,
+            remind_lead_min=10,
+            subtasks=[{"id": 1, "title": "a", "done": False}, {"id": 2, "title": "b", "done": False}],
+        )
+        db.add(task)
+        db.flush()
+        rem = Reminder(
+            user_id=user.id,
+            text="Задача «Созвон» в 10:00",
+            kind="task",
+            source_task_id=task.id,
+            remind_at=remind_at or datetime.combine(day, time(9, 50)),
+            sent=sent,
+            sent_at=datetime.now() if sent else None,
+        )
+        db.add(rem)
+        db.commit()
+        return task, rem.id
+
+    def _patch(self, client, headers, task, **changes):
+        body = {"title": task.title, "status": 0, "subtasks": task.subtasks, **changes}
+        r = client.patch(f"/day/{task.day}/tasks/{task.id}", headers=headers, json=body)
+        assert r.status_code == 200, r.text
+
+    @pytest.mark.parametrize("edit", ["rename", "subtask", "reorder"])
+    @pytest.mark.parametrize("state", ["snoozed", "fired"])
+    def test_after_the_planned_time(self, client, db, user, auth_headers, state, edit):
+        planned = datetime.combine(date.today() - timedelta(days=1), time(9, 50))
+        remind_at = datetime.now().replace(microsecond=0) + timedelta(hours=1) if state == "snoozed" else planned
+        task, rem_id = self._task(db, user, day_shift=-1, remind_at=remind_at, sent=state == "fired")
+
+        if edit == "rename":
+            self._patch(client, auth_headers, task, title="Планёрка")
+        elif edit == "subtask":
+            self._patch(client, auth_headers, task, subtasks=[{**task.subtasks[0], "done": True}, task.subtasks[1]])
+        else:
+            r = client.post(f"/day/{task.day}/reorder", headers=auth_headers, json={"ordered_ids": [task.id]})
+            assert r.status_code == 200
+
+        db.expire_all()
+        rem = db.get(Reminder, rem_id)
+        assert rem is not None
+        assert (rem.remind_at, rem.sent) == (remind_at, state == "fired")
+        if edit == "rename":
+            assert rem.text == "Задача «Планёрка» в 10:00"
+
+    def test_rename_keeps_a_snooze_made_before_the_planned_time(self, client, db, user, auth_headers):
+        snoozed_to = datetime.combine(date.today() + timedelta(days=1), time(10, 5))
+        task, rem_id = self._task(db, user, day_shift=1, remind_at=snoozed_to)
+        self._patch(client, auth_headers, task, title="Планёрка")
+        db.expire_all()
+        assert db.get(Reminder, rem_id).remind_at == snoozed_to
+
+    def test_new_start_time_replaces_a_snooze(self, client, db, user, auth_headers):
+        tomorrow = date.today() + timedelta(days=1)
+        task, rem_id = self._task(db, user, day_shift=1, remind_at=datetime.combine(tomorrow, time(10, 5)))
+        self._patch(client, auth_headers, task, start_time="12:00")
+        db.expire_all()
+        assert db.get(Reminder, rem_id).remind_at == datetime.combine(tomorrow, time(11, 50))
+
+    def test_done_removes_a_snoozed_reminder(self, client, db, user, auth_headers):
+        task, rem_id = self._task(
+            db, user, day_shift=-1, remind_at=datetime.now() + timedelta(hours=1)
+        )
+        self._patch(client, auth_headers, task, status=1)
+        db.expire_all()
+        assert db.get(Reminder, rem_id) is None
 
 
 class TestReminderSettings:

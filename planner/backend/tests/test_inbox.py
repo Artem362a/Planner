@@ -282,3 +282,131 @@ class TestRescheduleKeepsInboxLink:
         db.expire_all()
         inbox_row = db.query(InboxTask).filter(InboxTask.id == created["id"]).first()
         assert inbox_row.completed_at is not None
+
+
+class TestReopenInboxTask:
+    """Возврат задачи в работу возвращает в работу и исходную запись Inbox."""
+
+    def _assign(self, client, headers, how, body):
+        item = client.post("/inbox", headers=headers, json={"title": "Разобрать"}).json()
+        r = client.post(f"/inbox/{item['id']}/assign-{how}", headers=headers, json=body)
+        assert r.status_code == 200
+        return item["id"]
+
+    def _set_status(self, client, headers, task, status):
+        r = client.patch(
+            f"/day/{task.day}/tasks/{task.id}",
+            headers=headers,
+            json={"title": task.title, "status": status},
+        )
+        assert r.status_code == 200
+
+    def _rows(self, db, inbox_id):
+        from db import DayTask
+
+        db.expire_all()
+        return (
+            db.query(DayTask)
+            .filter(DayTask.source_inbox_task_id == inbox_id)
+            .order_by(DayTask.day)
+            .all()
+        )
+
+    def _is_completed(self, db, inbox_id):
+        from db import InboxTask
+
+        db.expire_all()
+        return db.get(InboxTask, inbox_id).completed_at is not None
+
+    def test_day_assignment(self, client, db, auth_headers):
+        inbox_id = self._assign(client, auth_headers, "day", {"day": "2027-01-04"})
+        (task,) = self._rows(db, inbox_id)
+        self._set_status(client, auth_headers, task, 1)
+        assert self._is_completed(db, inbox_id)
+        self._set_status(client, auth_headers, task, 0)
+        assert not self._is_completed(db, inbox_id)
+
+    def test_stays_completed_while_another_task_from_it_is_done(self, client, db, auth_headers):
+        inbox_id = self._assign(client, auth_headers, "day", {"day": "2027-01-04"})
+        client.post(f"/inbox/{inbox_id}/assign-day", headers=auth_headers, json={"day": "2027-01-05"})
+        first, second = self._rows(db, inbox_id)
+        self._set_status(client, auth_headers, first, 1)
+        self._set_status(client, auth_headers, second, 1)
+        self._set_status(client, auth_headers, first, 0)
+        assert self._is_completed(db, inbox_id)
+        self._set_status(client, auth_headers, second, 0)
+        assert not self._is_completed(db, inbox_id)
+
+    def test_week_assignment(self, client, db, auth_headers):
+        """Понедельник и вторник каскад закрыл, но сама задача снова открыта."""
+        inbox_id = self._assign(client, auth_headers, "week", {"week_start": "2027-01-04"})
+        wednesday = self._rows(db, inbox_id)[2]
+        self._set_status(client, auth_headers, wednesday, 1)
+        assert self._is_completed(db, inbox_id)
+        self._set_status(client, auth_headers, wednesday, 0)
+        assert not self._is_completed(db, inbox_id)
+        # Возвращённые дни четверг–воскресенье тоже помнят, откуда они.
+        assert len(self._rows(db, inbox_id)) == 7
+
+    def test_reopening_in_the_week_plan(self, client, db, auth_headers):
+        inbox_id = self._assign(client, auth_headers, "week", {"week_start": "2027-01-04"})
+        monday = self._rows(db, inbox_id)[0]
+        self._set_status(client, auth_headers, monday, 1)
+        assert self._is_completed(db, inbox_id)
+        r = client.patch(
+            f"/week-tasks/{monday.source_week_task_id}",
+            headers=auth_headers,
+            json={"name": "Разобрать", "start_date": "2027-01-04", "end_date": "2027-01-10", "status": 0},
+        )
+        assert r.status_code == 200
+        assert not self._is_completed(db, inbox_id)
+        assert len(self._rows(db, inbox_id)) == 7
+
+    def _patch_week(self, client, headers, week_id, week_start, **fields):
+        r = client.patch(
+            f"/week-tasks/{week_id}",
+            headers=headers,
+            json={
+                "name": "Разобрать",
+                "start_date": week_start.isoformat(),
+                "end_date": (week_start + timedelta(days=6)).isoformat(),
+                **fields,
+            },
+        )
+        assert r.status_code == 200, r.text
+
+    @pytest.mark.parametrize("weeks_ago", [0, 1])
+    def test_completing_in_the_week_plan(self, client, db, auth_headers, weeks_ago):
+        monday = date.today() - timedelta(days=date.today().weekday(), weeks=weeks_ago)
+        inbox_id = self._assign(client, auth_headers, "week", {"week_start": monday.isoformat()})
+        week_id = self._rows(db, inbox_id)[0].source_week_task_id
+        self._patch_week(client, auth_headers, week_id, monday, status=1)
+        assert self._is_completed(db, inbox_id)
+        self._patch_week(client, auth_headers, week_id, monday, status=0)
+        assert not self._is_completed(db, inbox_id)
+
+    def test_reaching_the_volume_target_on_a_closed_day(self, client, db, auth_headers):
+        monday = date.today() - timedelta(days=date.today().weekday(), weeks=1)
+        inbox_id = self._assign(client, auth_headers, "week", {"week_start": monday.isoformat()})
+        first, second = self._rows(db, inbox_id)[:2]
+        week_id = first.source_week_task_id
+        self._set_status(client, auth_headers, second, 1)
+        self._set_status(client, auth_headers, second, 0)
+        self._patch_week(client, auth_headers, week_id, monday, task_type="volume", volume_value=10)
+        r = client.put(
+            f"/week-tasks/{week_id}/volume", headers=auth_headers,
+            json={"day": monday.isoformat(), "done": 10},
+        )
+        assert r.json()["status"] == 1
+        assert self._is_completed(db, inbox_id)
+
+    def test_reopening_in_the_week_plan_on_a_later_day(self, client, db, auth_headers):
+        """Последний наступивший день создан заново, выполненным был понедельник."""
+        monday = date.today() - timedelta(days=date.today().weekday(), weeks=1)
+        inbox_id = self._assign(client, auth_headers, "week", {"week_start": monday.isoformat()})
+        first = self._rows(db, inbox_id)[0]
+        self._set_status(client, auth_headers, first, 1)
+        assert self._is_completed(db, inbox_id)
+        self._patch_week(client, auth_headers, first.source_week_task_id, monday, status=0)
+        assert [row.status for row in self._rows(db, inbox_id)] == [1, 0, 0, 0, 0, 0, 0]
+        assert not self._is_completed(db, inbox_id)

@@ -5,7 +5,7 @@ from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from db import (
     Goal,
@@ -14,6 +14,7 @@ from db import (
     User,
 )
 from dependencies import get_current_user, get_db
+from schedule_sync import lock_user_plan
 from schemas import *
 from serializers import *
 
@@ -42,6 +43,7 @@ def list_goals_for_week(
 
     rows = (
         db.query(Goal)
+        .options(selectinload(Goal.stages))
         .filter(
             Goal.user_id == current_user_row.id,
             Goal.status != "archived",
@@ -51,12 +53,14 @@ def list_goals_for_week(
         .all()
     )
 
+    # Из старых дублей в словарь попадает отметка с меньшим id: её же меняет переключатель.
     checkins = (
         db.query(GoalCheckin)
         .filter(
             GoalCheckin.user_id == current_user_row.id,
             GoalCheckin.check_date == week_start,
         )
+        .order_by(GoalCheckin.id.desc())
         .all()
     )
     checkins_by_goal_id = {
@@ -164,6 +168,7 @@ def list_goals_week_grid(
     # (как выполненные задачи), а не исчезают. Прячем только архивные.
     rows = (
         db.query(Goal)
+        .options(selectinload(Goal.stages))
         .filter(
             Goal.user_id == current_user_row.id,
             Goal.status != "archived",
@@ -180,6 +185,7 @@ def list_goals_week_grid(
             GoalCheckin.check_date >= week_start,
             GoalCheckin.check_date <= week_end,
         )
+        .order_by(GoalCheckin.id.desc())
         .all()
     )
     checkin_done = {
@@ -306,6 +312,7 @@ def toggle_goal_week_item(
         return {"done": bool(stage_row.done)}
 
     if (goal_row.goal_type or "one_time") == "recurring":
+        lock_user_plan(db, current_user_row.id)
         checkin = (
             db.query(GoalCheckin)
             .filter(
@@ -313,6 +320,7 @@ def toggle_goal_week_item(
                 GoalCheckin.user_id == current_user_row.id,
                 GoalCheckin.check_date == body.week_start,
             )
+            .order_by(GoalCheckin.id.asc())
             .first()
         )
 
@@ -384,6 +392,7 @@ def toggle_goal_day_item(
         return _goal_to_out(goal_row)
 
     if (goal_row.goal_type or "one_time") == "recurring":
+        lock_user_plan(db, current_user_row.id)
         checkin = (
             db.query(GoalCheckin)
             .filter(
@@ -391,6 +400,7 @@ def toggle_goal_day_item(
                 GoalCheckin.user_id == current_user_row.id,
                 GoalCheckin.check_date == body.day,
             )
+            .order_by(GoalCheckin.id.asc())
             .first()
         )
 
@@ -427,6 +437,7 @@ def list_goals(
 
     rows = (
         db.query(Goal)
+        .options(selectinload(Goal.stages))
         .filter(Goal.user_id == current_user_row.id)
         .order_by(Goal.order_index.asc(), Goal.id.asc())
         .all()
@@ -571,6 +582,7 @@ def list_goals_for_day(
 
     rows = (
         db.query(Goal)
+        .options(selectinload(Goal.stages))
         .filter(
             Goal.user_id == current_user_row.id,
             Goal.status != "archived",
@@ -586,6 +598,7 @@ def list_goals_for_day(
             GoalCheckin.user_id == current_user_row.id,
             GoalCheckin.check_date == target_day,
         )
+        .order_by(GoalCheckin.id.desc())
         .all()
     )
     checkins_by_goal_id = {cast(Any, row).goal_id: bool(cast(Any, row).done) for row in checkins}

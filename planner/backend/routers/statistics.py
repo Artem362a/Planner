@@ -209,14 +209,17 @@ def get_statistics(
             GoalCheckin.check_date >= selected_start_date,
             GoalCheckin.check_date <= selected_end_date,
         )
+        .order_by(GoalCheckin.id.desc())
         .all()
         if goal_ids
         else []
     )
+    # Из старых дублей считается отметка с меньшим id, как и на странице целей.
+    checkin_done = {(c.goal_id, c.check_date): c.done for c in checkins}
     done_checkin_dates: dict[int, set] = defaultdict(set)
-    for c in checkins:
-        if c.done:
-            done_checkin_dates[c.goal_id].add(c.check_date)
+    for (goal_id, check_date), done in checkin_done.items():
+        if done:
+            done_checkin_dates[goal_id].add(check_date)
 
     def _recurring_applicable_dates(goal_row):
         out = []

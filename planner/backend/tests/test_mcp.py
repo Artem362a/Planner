@@ -285,7 +285,7 @@ def test_mcp_tools_cannot_read_or_delete_another_users_task(
     monkeypatch.setattr(
         mcp_server,
         "SessionLocal",
-        lambda: Session(bind=_txn, join_transaction_mode="create_savepoint"),
+        lambda: Session(bind=_txn, autoflush=False, join_transaction_mode="create_savepoint"),
     )
 
     visible = mcp_server.get_day_plan("2026-09-05")
@@ -323,7 +323,7 @@ def test_token_verifier_rejects_user_removed_from_allowlist(
     monkeypatch.setattr(
         mcp_server,
         "SessionLocal",
-        lambda: Session(bind=_txn, join_transaction_mode="create_savepoint"),
+        lambda: Session(bind=_txn, autoflush=False, join_transaction_mode="create_savepoint"),
     )
     verified = asyncio.run(mcp_server.DayPlanTokenVerifier().verify_token(access_secret))
     assert verified is not None
@@ -370,7 +370,7 @@ def test_streamable_http_requires_and_accepts_oauth_token(
     monkeypatch.setattr(
         mcp_server,
         "SessionLocal",
-        lambda: Session(bind=_txn, join_transaction_mode="create_savepoint"),
+        lambda: Session(bind=_txn, autoflush=False, join_transaction_mode="create_savepoint"),
     )
 
     message = {

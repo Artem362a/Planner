@@ -15,8 +15,8 @@ from db import (
     WeekTask,
 )
 from dependencies import get_current_user, get_db
-from schedule_sync import lock_day_plan
-from task_progress import sync_task_progress, sync_task_reminder
+from schedule_sync import lock_day_plan, lock_user_plan
+from task_progress import planned_remind_at, sync_task_progress, sync_task_reminder
 from volume_progress import day_tasks_to_out, set_day_volume
 from schemas import *
 from serializers import *
@@ -49,6 +49,7 @@ def _day_start_for_limit(db: Session, user: Any, d: date) -> _time:
     settings = (
         db.query(DaySettings)
         .filter(DaySettings.user_id == user.id, DaySettings.day == d)
+        .order_by(DaySettings.id.asc())
         .first()
     )
     if settings is not None:
@@ -101,6 +102,7 @@ def _sync_computed_day_reminders(db: Session, user: Any, d: date) -> None:
 
     for raw in rows:
         task = cast(Any, raw)
+        planned_before = planned_remind_at(task)
         if task.start_time is not None:
             cursor = (
                 int(getattr(task, "start_day_offset", 0) or 0) * 1440
@@ -113,7 +115,7 @@ def _sync_computed_day_reminders(db: Session, user: Any, d: date) -> None:
             )
             task.remind_anchor_day_offset = cursor // 1440
 
-        sync_task_reminder(db, user.id, task)
+        sync_task_reminder(db, user.id, task, planned_before)
         cursor += int(task.duration_min or 0)
 
 
@@ -162,6 +164,7 @@ def get_day_settings(
             DaySettings.user_id == current_user_row.id,
             DaySettings.day == d,
         )
+        .order_by(DaySettings.id.asc())
         .first()
     )
 
@@ -202,12 +205,14 @@ def save_day_settings(
     except Exception:
         raise HTTPException(400, "Bad time format, use HH:MM")
 
+    lock_user_plan(db, current_user_row.id)
     settings = (
         db.query(DaySettings)
         .filter(
             DaySettings.user_id == current_user_row.id,
             DaySettings.day == d,
         )
+        .order_by(DaySettings.id.asc())
         .first()
     )
 
@@ -352,6 +357,7 @@ def update_task(
     except ValueError:
         raise HTTPException(400, "Bad date format, use YYYY-MM-DD")
 
+    lock_user_plan(db, current_user_row.id)
     db_task = (
         db.query(DayTask)
         .filter(
@@ -380,6 +386,9 @@ def update_task(
 
     lock_day_plan(db, current_user_row.id, d)
     old_status = task.status
+    planned_before = planned_remind_at(task)
+    old_subtasks = [SubTask(**s).dict() for s in (task.subtasks or [])]
+    old_week_task_id = task.source_week_task_id
 
     if body.title is not None:
         task.title = body.title
@@ -415,13 +424,22 @@ def update_task(
     if task.start_time is None:
         task.start_day_offset = 0
 
+    # Клиенты присылают задачу целиком, поэтому сравниваем с сохранённым: иначе
+    # правка старого дня затёрла бы текущий прогресс его снимком подзадач.
     sync_task_progress(
-        db, current_user_row.id, task, old_status, subtasks_changed=body.subtasks is not None
+        db,
+        current_user_row.id,
+        task,
+        old_status,
+        subtasks_changed=(
+            list(task.subtasks or []) != old_subtasks
+            or task.source_week_task_id != old_week_task_id
+        ),
     )
 
     db.flush()
     _validate_day_timeline_limit(db, current_user_row, d)
-    sync_task_reminder(db, current_user_row.id, cast(Any, task))
+    sync_task_reminder(db, current_user_row.id, cast(Any, task), planned_before)
     db.commit()
     db.refresh(db_task)
 
@@ -447,6 +465,7 @@ def log_task_volume(
     except ValueError:
         raise HTTPException(400, "Bad date format, use YYYY-MM-DD")
 
+    lock_user_plan(db, current_user_row.id)
     db_task = (
         db.query(DayTask)
         .filter(DayTask.id == task_id, DayTask.day == d, DayTask.user_id == current_user_row.id)
@@ -456,8 +475,9 @@ def log_task_volume(
         raise HTTPException(404, "Task not found")
 
     lock_day_plan(db, current_user_row.id, d)
+    planned_before = planned_remind_at(db_task)
     set_day_volume(db, current_user_row.id, db_task, body.done)
-    sync_task_reminder(db, current_user_row.id, cast(Any, db_task))
+    sync_task_reminder(db, current_user_row.id, cast(Any, db_task), planned_before)
     db.commit()
     db.refresh(db_task)
     return day_tasks_to_out(db, current_user_row.id, [db_task])[0]
@@ -477,6 +497,7 @@ def reorder_day_tasks(
     except ValueError:
         raise HTTPException(400, "Bad date format, use YYYY-MM-DD")
 
+    lock_user_plan(db, current_user_row.id)
     db_rows = (
         db.query(DayTask)
         .filter(
@@ -490,13 +511,13 @@ def reorder_day_tasks(
     if len(db_rows) != len(body.ordered_ids):
         raise HTTPException(404, "Some tasks not found")
 
+    lock_day_plan(db, current_user_row.id, d)
     rows = [cast(DayTaskRow, row) for row in db_rows]
     task_map: dict[int, DayTaskRow] = {task.id: task for task in rows}
 
     for index, task_id in enumerate(body.ordered_ids):
         task_map[task_id].order_index = index
 
-    lock_day_plan(db, current_user_row.id, d)
     db.flush()
     _validate_day_timeline_limit(db, current_user_row, d)
     _sync_computed_day_reminders(db, current_user_row, d)
@@ -518,6 +539,7 @@ def delete_task(
     except ValueError:
         raise HTTPException(400, "Bad date format, use YYYY-MM-DD")
 
+    lock_user_plan(db, current_user_row.id)
     task = (
         db.query(DayTask)
         .filter(
@@ -564,24 +586,39 @@ def get_overdue_tasks(
         .all()
     )
 
+    origin_days = {cast(Any, row).day for row in pending_past}
+    # Все дни прошедшие, поэтому без своих настроек день начинается в 06:00.
+    cursors = dict.fromkeys(origin_days, _clock_to_minutes(_time(6, 0)))
+    for day, start_time in (
+        db.query(DaySettings.day, DaySettings.start_time)
+        .filter(DaySettings.user_id == current_user_row.id, DaySettings.day.in_(origin_days))
+        .order_by(DaySettings.id.desc())
+    ):
+        cursors[day] = _clock_to_minutes(start_time)
+
     actual_task_days: dict[int, date] = {}
-    for origin_day in {cast(Any, row).day for row in pending_past}:
-        cursor = _clock_to_minutes(_day_start_for_limit(db, current_user_row, origin_day))
-        day_rows = (
-            db.query(DayTask)
-            .filter(DayTask.user_id == current_user_row.id, DayTask.day == origin_day)
-            .order_by(DayTask.order_index.asc(), DayTask.id.asc())
-            .all()
+    for raw_day_task in (
+        db.query(DayTask)
+        .filter(DayTask.user_id == current_user_row.id, DayTask.day.in_(origin_days))
+        .order_by(DayTask.day.asc(), DayTask.order_index.asc(), DayTask.id.asc())
+    ):
+        day_task = cast(Any, raw_day_task)
+        cursor = cursors[day_task.day]
+        if day_task.start_time is not None:
+            cursor = (
+                int(getattr(day_task, "start_day_offset", 0) or 0) * 1440
+                + _clock_to_minutes(day_task.start_time)
+            )
+        actual_task_days[day_task.id] = day_task.day + timedelta(days=cursor // 1440)
+        cursors[day_task.day] = cursor + int(day_task.duration_min or 0)
+
+    week_tasks = {
+        cast(Any, row).id: row
+        for row in db.query(WeekTask).filter(
+            WeekTask.user_id == current_user_row.id,
+            WeekTask.id.in_({cast(Any, t).source_week_task_id for t in pending_past} - {None}),
         )
-        for raw_day_task in day_rows:
-            day_task = cast(Any, raw_day_task)
-            if day_task.start_time is not None:
-                cursor = (
-                    int(getattr(day_task, "start_day_offset", 0) or 0) * 1440
-                    + _clock_to_minutes(day_task.start_time)
-                )
-            actual_task_days[day_task.id] = origin_day + timedelta(days=cursor // 1440)
-            cursor += int(day_task.duration_min or 0)
+    }
 
     result = []
     seen_week_task_ids: set[int] = set()
@@ -599,19 +636,14 @@ def get_overdue_tasks(
             if t.source_week_task_id in seen_week_task_ids:
                 continue
 
-            week_task = (
-                db.query(WeekTask)
-                .filter(
-                    WeekTask.id == t.source_week_task_id,
-                    WeekTask.user_id == current_user_row.id,
-                )
-                .first()
-            )
+            week_task = week_tasks.get(t.source_week_task_id)
             if week_task is None:
                 continue
 
             wt = cast(Any, week_task)
             if wt.end_date >= today:
+                continue
+            if wt.status == 1 and wt.task_type != "recurring":
                 continue
 
             seen_week_task_ids.add(t.source_week_task_id)
@@ -650,6 +682,7 @@ def dismiss_overdue_task(
     today = date.today()
     current_user_row = cast(Any, current_user)
 
+    lock_user_plan(db, current_user_row.id)
     task = (
         db.query(DayTask)
         .filter(
@@ -700,7 +733,7 @@ def _pending_week_instance(
     )
     if exclude_id is not None:
         q = q.filter(DayTask.id != exclude_id)
-    return q.first()
+    return q.order_by(DayTask.id.asc()).first()
 
 
 def _moved_task_row(user_id: int, t: Any, new_date: date, order_index: int) -> DayTask:
@@ -870,6 +903,7 @@ def reschedule_task(
     if body.new_date < today:
         raise HTTPException(400, "Новая дата не может быть в прошлом")
 
+    lock_user_plan(db, current_user_row.id)
     task = (
         db.query(DayTask)
         .filter(
@@ -1118,6 +1152,7 @@ def import_week_tasks_to_days(
     created_tasks: list[DayTask] = []
     target_day = body.target_day
 
+    lock_user_plan(db, current_user_row.id)
     max_order_row = (
         db.query(DayTask.order_index)
         .filter(
@@ -1176,6 +1211,8 @@ def import_week_tasks_to_days(
         )
 
         db.add(new_task)
+        # Чтобы следующий элемент той же задачи нашёл её в проверке на дубль.
+        db.flush()
         created_tasks.append(new_task)
         next_order += 1
 

@@ -5,7 +5,9 @@ DayTasks and the parent WeekTask. This file locks that contract.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
+
+import pytest
 
 
 MONDAY = date(2025, 6, 2)
@@ -111,6 +113,36 @@ class TestMarkDoneCascade:
         assert week_row.status == 1
 
 
+    @pytest.mark.parametrize("sibling, completed", [(0, 2), (3, 1)], ids=["earlier", "later_with_volume"])
+    def test_closed_siblings_lose_their_reminders(
+        self, client, db, user, auth_headers, sibling, completed
+    ):
+        from db import DayTask, Reminder
+
+        start = date.today() + timedelta(days=1)
+        wt = _create_week_task(
+            client, auth_headers, task_type="volume", volume_value=100,
+            start_date=start.isoformat(), end_date=(start + timedelta(days=5)).isoformat(),
+        )
+
+        def url(offset):
+            day = start + timedelta(days=offset)
+            return f"/day/{day}/tasks/{_day_task_id(db, user.id, wt['id'], day)}"
+
+        sibling_id = _day_task_id(db, user.id, wt["id"], start + timedelta(days=sibling))
+        client.patch(url(sibling), headers=auth_headers, json={
+            "title": "t", "start_time": "12:00", "duration_min": 30, "remind_lead_min": 10,
+        })
+        client.put(f"{url(sibling)}/volume", headers=auth_headers, json={"done": 5})
+        reminders = db.query(Reminder).filter(Reminder.source_task_id == sibling_id)
+        assert reminders.count() == 1
+
+        client.patch(url(completed), headers=auth_headers, json={"title": "t", "status": 1})
+        db.expire_all()
+        assert db.get(DayTask, sibling_id).status == 1
+        assert reminders.count() == 0
+
+
 class TestAllSubtasksDoneAutoCompletes:
     def test_all_subtasks_done_marks_task_done(self, client, db, user, auth_headers):
         """When the route receives a payload where every subtask is done, it
@@ -163,6 +195,25 @@ class TestAllSubtasksDoneAutoCompletes:
 
         row = db.query(DayTask).filter(DayTask.id == wed_id).first()
         assert row.status == 0
+
+
+class TestReopenWithAllSubtasksDone:
+    @pytest.mark.parametrize("task_type", ["normal", "recurring"])
+    def test_untick_reopens_the_task(self, client, auth_headers, task_type):
+        _create_week_task(
+            client, auth_headers, task_type=task_type, end_date=MONDAY.isoformat(),
+            subtasks=[{"id": 1, "title": "a"}, {"id": 2, "title": "b"}],
+        )
+        task = client.get(f"/day/{MONDAY}", headers=auth_headers).json()[0]
+        url = f"/day/{MONDAY}/tasks/{task['id']}"
+
+        ticked = [{**s, "done": True} for s in task["subtasks"]]
+        done = client.patch(url, headers=auth_headers, json={**task, "subtasks": ticked}).json()
+        assert done["status"] == 1
+
+        reopened = client.patch(url, headers=auth_headers, json={**done, "status": 0}).json()
+        assert reopened["status"] == 0
+        assert all(s["done"] for s in reopened["subtasks"])
 
 
 class TestSubtasksSyncToWeek:
@@ -279,6 +330,42 @@ class TestSubtasksSyncToWeek:
         # Completed Monday keeps its historical "both done" snapshot.
         done_map = {s["title"]: s["done"] for s in mon_row.subtasks}
         assert done_map == {"s1": True, "s2": True}
+
+
+class TestEditCompletedPastDay:
+    def _reopened_with_progress(self, client, db, user, headers):
+        """Monday is closed with an old snapshot; Tuesday is open with "a" ticked."""
+        week_id = _create_week_task(client, headers, subtasks=self._subtasks(False))["id"]
+        for status, done in [(1, False), (0, False), (0, True)]:
+            self._patch(client, db, user, headers, week_id, TUESDAY, status=status, subtasks=self._subtasks(done))
+        return week_id
+
+    def _subtasks(self, a_done):
+        return [{"id": 1, "title": "a", "done": a_done}, {"id": 2, "title": "b", "done": False}]
+
+    def _patch(self, client, db, user, headers, week_id, day, **body):
+        task_id = _day_task_id(db, user.id, week_id, day)
+        r = client.patch(f"/day/{day}/tasks/{task_id}", headers=headers, json={"title": "wt", **body})
+        assert r.status_code == 200, r.text
+
+    def test_duration_edit_keeps_current_progress(self, client, db, user, auth_headers):
+        """The web editor sends the unchanged status and subtasks along."""
+        from db import DayTask, WeekTask
+
+        week_id = self._reopened_with_progress(client, db, user, auth_headers)
+        self._patch(
+            client, db, user, auth_headers, week_id, MONDAY,
+            status=1, subtasks=self._subtasks(False), duration_min=45,
+        )
+
+        db.expire_all()
+        week_row = db.get(WeekTask, week_id)
+        tuesday = db.get(DayTask, _day_task_id(db, user.id, week_id, TUESDAY))
+        monday = db.get(DayTask, _day_task_id(db, user.id, week_id, MONDAY))
+        assert monday.duration_min == 45
+        assert (week_row.status, tuesday.status) == (0, 0)
+        assert [s["done"] for s in week_row.subtasks] == [True, False]
+        assert [s["done"] for s in tuesday.subtasks] == [True, False]
 
 
 class TestUncompleteRestoresFutureDays:

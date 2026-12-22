@@ -22,15 +22,19 @@ from sqlalchemy.orm import Session
 from db import DayTask, WeekTask
 from schemas import TaskOut, VolumeProgressOut
 from serializers import _task_to_out
-from task_progress import set_task_status, sync_task_reminder
+from task_progress import complete_week_task_days, set_task_status, sync_task_reminder
 
 MAX_VOLUME = 1_000_000
 MAX_UNIT_LENGTH = 24
 
 
+def week_last_day(week_start: date) -> date:
+    return week_start + min(timedelta(days=6), date.max - week_start)
+
+
 def week_bounds(day: date) -> tuple[date, date]:
     monday = day - timedelta(days=day.weekday())
-    return monday, monday + timedelta(days=6)
+    return monday, week_last_day(monday)
 
 
 def is_volume_task(row: Any) -> bool:
@@ -90,11 +94,11 @@ def week_volume_summary(
     volume_rows = [row for row in rows if is_volume_task(row)]
     if not volume_rows:
         return {}, {}
-    week_end = week_start + timedelta(days=6)
+    last_day = week_last_day(week_start)
     weekly_ids = [row.id for row in volume_rows if is_weekly_volume(row)]
     overall_ids = [row.id for row in volume_rows if not is_weekly_volume(row)]
     totals = volume_totals(db, user_id, overall_ids)
-    totals.update(volume_totals(db, user_id, weekly_ids, week_start, week_end))
+    totals.update(volume_totals(db, user_id, weekly_ids, week_start, last_day))
 
     per_day: dict[int, dict[str, int]] = {}
     day_rows = (
@@ -103,7 +107,7 @@ def week_volume_summary(
             DayTask.user_id == user_id,
             DayTask.source_week_task_id.in_([row.id for row in volume_rows]),
             DayTask.day >= week_start,
-            DayTask.day <= week_end,
+            DayTask.day <= last_day,
             DayTask.volume_done.isnot(None),
         )
         .group_by(DayTask.source_week_task_id, DayTask.day)
@@ -133,20 +137,29 @@ def _total_for(db: Session, user_id: int, week_row: Any, day: date) -> int:
 def day_tasks_to_out(db: Session, user_id: int, tasks: list[Any]) -> list[TaskOut]:
     """Сериализовать дневные задачи, добавив прогресс объёмных."""
     week_rows = _volume_week_tasks(db, user_id, (t.source_week_task_id for t in tasks))
-    cache: dict[tuple[int, date | None], int] = {}
+    # Повторяющиеся считаем по неделям (ключ — понедельник), обычные — за весь период.
+    ids_by_week: dict[date | None, set[int]] = {}
+    for task in tasks:
+        week_row = week_rows.get(task.source_week_task_id)
+        if week_row is not None:
+            monday = week_bounds(task.day)[0] if is_weekly_volume(week_row) else None
+            ids_by_week.setdefault(monday, set()).add(week_row.id)
+    totals = {
+        monday: volume_totals(db, user_id, ids, monday, week_last_day(monday) if monday else None)
+        for monday, ids in ids_by_week.items()
+    }
+
     result: list[TaskOut] = []
     for task in tasks:
         out = _task_to_out(task)
         week_row = week_rows.get(task.source_week_task_id)
         if week_row is not None:
-            key = (week_row.id, week_bounds(task.day)[0] if is_weekly_volume(week_row) else None)
-            if key not in cache:
-                cache[key] = _total_for(db, user_id, week_row, task.day)
+            monday = week_bounds(task.day)[0] if is_weekly_volume(week_row) else None
             out.volume = VolumeProgressOut(
                 week_task_id=week_row.id,
                 target=week_row.volume_value,
                 unit=week_row.volume_unit,
-                done_total=cache[key],
+                done_total=totals[monday].get(week_row.id, 0),
                 done_today=int(task.volume_done or 0),
                 period="week" if is_weekly_volume(week_row) else "task",
             )
@@ -154,14 +167,37 @@ def day_tasks_to_out(db: Session, user_id: int, tasks: list[Any]) -> list[TaskOu
     return result
 
 
+def _set_week_days_status(db: Session, user_id: int, week_row: Any, day: date, status: int) -> None:
+    """Закрыть или открыть все дни повтора той недели, в которую входит day."""
+    start, end = week_bounds(day)
+    rows = (
+        db.query(DayTask)
+        .filter(
+            DayTask.user_id == user_id,
+            DayTask.source_week_task_id == week_row.id,
+            DayTask.day >= start,
+            DayTask.day <= end,
+            DayTask.status != status,
+        )
+        .all()
+    )
+    for row in rows:
+        cast(Any, row).status = status
+        sync_task_reminder(db, user_id, row)
+
+
 def set_day_volume(db: Session, user_id: int, task: Any, done: int) -> None:
-    """Записать, сколько сделано в этот день, и закрыть задачу при достижении цели."""
+    """Записать, сколько сделано в этот день, и закрыть задачу при достижении цели.
+
+    Если исправленное значение вернуло прогресс ниже цели, задача открывается снова.
+    """
     week_row = _volume_week_tasks(db, user_id, [task.source_week_task_id]).get(task.source_week_task_id)
     if week_row is None:
         raise HTTPException(400, "Прогресс можно отмечать только у объёмной задачи недели")
     if not (0 <= int(done) <= MAX_VOLUME):
         raise HTTPException(422, f"Значение должно быть от 0 до {MAX_VOLUME}")
 
+    total_before = _total_for(db, user_id, week_row, task.day)
     task.volume_done = int(done) or None
     db.flush()
 
@@ -170,24 +206,19 @@ def set_day_volume(db: Session, user_id: int, task: Any, done: int) -> None:
         return
     total = _total_for(db, user_id, week_row, task.day)
     if total < target:
+        if total_before >= target:
+            if is_weekly_volume(week_row):
+                _set_week_days_status(db, user_id, week_row, task.day, 0)
+            elif task.status == 1:
+                set_task_status(db, user_id, task, 0)
         return
 
     if is_weekly_volume(week_row):
         # Цель недели набрана — закрываем все дни повтора этой недели.
-        start, end = week_bounds(task.day)
-        pending = (
-            db.query(DayTask)
-            .filter(
-                DayTask.user_id == user_id,
-                DayTask.source_week_task_id == week_row.id,
-                DayTask.day >= start,
-                DayTask.day <= end,
-                DayTask.status == 0,
-            )
-            .all()
-        )
-        for row in pending:
-            cast(Any, row).status = 1
-            sync_task_reminder(db, user_id, row)
+        _set_week_days_status(db, user_id, week_row, task.day, 1)
     elif task.status == 0:
         set_task_status(db, user_id, task, 1)
+    elif week_row.status != 1:
+        # Цель набрана записью в уже закрытый день заново открытой задачи.
+        week_row.status = 1
+        complete_week_task_days(db, user_id, week_row.id)
