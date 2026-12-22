@@ -343,6 +343,11 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   // переключении, поэтому ответ, начатый до него, узнаётся по старому объекту.
   const viewRef = useRef({ day: null });
   const tasksRequestRef = useRef(0);
+  // Пока открыт редактор или идёт перетаскивание, день не перезагружаем, но
+  // запоминаем, что пропустили обновление, и догоняем его после.
+  const holdRefresh =
+    isModalOpen || conflictState !== null || isSaving || dragIndex !== null;
+  const missedRefreshRef = useRef(false);
 
   useLayoutEffect(() => {
     viewRef.current = { day: isTemplateMode ? null : dayString };
@@ -357,6 +362,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
   const loadTasks = useCallback(async () => {
     const view = viewRef.current;
     if (view.day !== dayString) return;
+    missedRefreshRef.current = false;
     tasksRequestRef.current += 1;
     const request = tasksRequestRef.current;
     try {
@@ -399,6 +405,15 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const refreshTasks = useCallback(() => {
+    if (holdRefresh || bulkDeleteInFlightRef.current) missedRefreshRef.current = true;
+    else loadTasks();
+  }, [holdRefresh, loadTasks]);
+
+  useEffect(() => {
+    if (!holdRefresh && missedRefreshRef.current) loadTasks();
+  }, [holdRefresh, loadTasks]);
+
   // Вернулись на вкладку — подтягиваем свежие задачи (могли добавиться,
   // например, через Telegram-бота). Не дёргаем во время редактирования.
   useEffect(() => {
@@ -406,28 +421,22 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
 
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
-      if (isModalOpen || dragIndex !== null) return;
-      loadTasks();
+      refreshTasks();
       setCurrentTime(new Date());
     };
 
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [loadTasks, isTemplateMode, isModalOpen, dragIndex]);
+  }, [refreshTasks, isTemplateMode]);
 
   // Задачи изменились в другом месте (модалка «Незакрытые»: перенос/игнор) —
   // подтягиваем свежий день, чтобы таймлайн не остался со старыми задачами.
   useEffect(() => {
     if (isTemplateMode) return;
 
-    const onChange = () => {
-      if (isModalOpen || dragIndex !== null || bulkDeleteInFlightRef.current) return;
-      loadTasks();
-    };
-
-    window.addEventListener("day-tasks-changed", onChange);
-    return () => window.removeEventListener("day-tasks-changed", onChange);
-  }, [loadTasks, isTemplateMode, isModalOpen, dragIndex]);
+    window.addEventListener("day-tasks-changed", refreshTasks);
+    return () => window.removeEventListener("day-tasks-changed", refreshTasks);
+  }, [refreshTasks, isTemplateMode]);
 
   useLayoutEffect(() => {
     const currentOrder = tasks.map((t) => t.id);
@@ -1362,6 +1371,7 @@ const overdueImportCandidates = useMemo(
       }
     } finally {
       bulkDeleteInFlightRef.current = false;
+      if (missedRefreshRef.current && isSameView()) loadTasks();
     }
   };
 
@@ -1955,6 +1965,10 @@ const overdueImportCandidates = useMemo(
     }
   };
 
+  // Ошибку показывает сам VolumeLogControl.
+  const saveVolume = (taskId, done) =>
+    enqueue(taskId, () => logDayTaskVolume(dayString, taskId, done));
+
   const toggleTaskReminder = async (task) => {
     if (task.status === 1) return;
     // Вкл — с дефолтным N из настроек, выкл — «-1» снимает напоминание.
@@ -2090,7 +2104,7 @@ const overdueImportCandidates = useMemo(
         {!isTemplateMode && task.volume && (
           <VolumeLogControl
             volume={task.volume}
-            onSave={(done) => logDayTaskVolume(dayString, task.id, done)}
+            onSave={(done) => saveVolume(task.id, done)}
           />
         )}
         <em>
@@ -2460,7 +2474,7 @@ const overdueImportCandidates = useMemo(
                       {!isTemplateMode && t.volume && (
                         <VolumeLogControl
                           volume={t.volume}
-                          onSave={(done) => logDayTaskVolume(dayString, t.id, done)}
+                          onSave={(done) => saveVolume(t.id, done)}
                         />
                       )}
 
@@ -2821,7 +2835,7 @@ const overdueImportCandidates = useMemo(
                           {!isTemplateMode && task.volume && (
                             <VolumeLogControl
                               volume={task.volume}
-                              onSave={(done) => logDayTaskVolume(dayString, task.id, done)}
+                              onSave={(done) => saveVolume(task.id, done)}
                             />
                           )}
                           {task.subtasks?.length > 0 && (

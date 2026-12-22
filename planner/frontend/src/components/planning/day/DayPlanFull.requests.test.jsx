@@ -265,3 +265,43 @@ it("ticks subtasks of a template locally", async () => {
   expect(subtaskBoxes().map((box) => box.checked)).toEqual([true, true, false]);
   expect(api.updateDayTask).not.toHaveBeenCalled();
 });
+
+const volumeTask = (done) =>
+  task(1, "Читать", { volume: { unit: "стр.", target: 100, done_today: done, done_total: done } });
+const setVolume = async (value) => {
+  const input = () => container.querySelector(".volume-log input");
+  await act(async () => input().focus());
+  await type(input(), value);
+  await act(async () => input().blur());
+};
+
+it("shows a volume saved while the editor was open and saves the old value again", async () => {
+  let row = volumeTask(20);
+  const saving = deferred();
+  api.fetchDayTasks.mockImplementation(async () => [row]);
+  api.logDayTaskVolume.mockImplementation(async (_day, _id, done) => {
+    await saving.promise;
+    row = volumeTask(done);
+    return row;
+  });
+  await openList();
+  await setVolume("35");
+  await click(container.querySelector(".day-task-edit"));
+  await act(async () => saving.resolve());
+  expect(container.querySelector(".volume-badge-text").textContent).toBe("35 / 100 стр.");
+  await click(button("Отмена"));
+  await setVolume("20");
+  expect(api.logDayTaskVolume).toHaveBeenCalledTimes(2);
+});
+
+it("catches up on a change announced while the editor was open", async () => {
+  api.fetchDayTasks.mockResolvedValue([task(1, "Работа")]);
+  await openList();
+  await click(container.querySelector(".day-task-edit"));
+  api.fetchDayTasks.mockClear().mockResolvedValue([task(1, "Работа"), task(2, "Из бота")]);
+  await tasksChanged();
+  expect(api.fetchDayTasks).not.toHaveBeenCalled();
+  await click(button("Отмена"));
+  expect(api.fetchDayTasks).toHaveBeenCalledTimes(1);
+  expect(container.textContent).toContain("Из бота");
+});
