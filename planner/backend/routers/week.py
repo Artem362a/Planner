@@ -474,6 +474,7 @@ def api_update_week_task(
     row = cast(Any, db_row)
     was_scheduled = _schedule_check(row)
     old_status = row.status
+    was_volume = is_volume_task(row)
 
     row.name = body.name
     row.start_date = body.start_date
@@ -554,8 +555,10 @@ def api_update_week_task(
     # (например, подзадачи добавили в недельную задачу уже после её создания —
     # тогда авто-созданная дневная задача осталась без них). Не трогаем те, где
     # подзадачи уже есть, чтобы не сбросить отмеченный прогресс.
-    week_subtasks = [s.dict() for s in body.subtasks]
-    if week_subtasks:
+    # При переводе задачи в объёмную, наоборот, убираем их: её прогресс — сам объём.
+    week_subtasks = row.subtasks
+    clear_subtasks = is_volume and not was_volume
+    if week_subtasks or clear_subtasks:
         existing_day_tasks = (
             db.query(DayTask)
             .filter(
@@ -566,7 +569,7 @@ def api_update_week_task(
             .all()
         )
         for dt in existing_day_tasks:
-            if not cast(Any, dt).subtasks:
+            if clear_subtasks or not cast(Any, dt).subtasks:
                 cast(Any, dt).subtasks = list(week_subtasks)
 
     db.commit()

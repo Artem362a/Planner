@@ -276,6 +276,50 @@ def test_volume_task_drops_subtasks(client, auth_headers):
     assert body["subtasks"] == []
 
 
+CHECKLIST = [{"id": 1, "title": "глава 1", "done": False}, {"id": 2, "title": "глава 2", "done": False}]
+
+
+def _patch_volume(client, headers, week_id, **overrides):
+    r = client.patch(f"/week-tasks/{week_id}", headers=headers, json={
+        "name": "Прочитать книгу", "start_date": MONDAY.isoformat(), "end_date": WEDNESDAY.isoformat(),
+        "task_type": "volume", "volume_value": 100, **overrides,
+    })
+    assert r.status_code == 200, r.text
+
+
+def test_converting_to_volume_clears_subtasks_of_open_days(client, db, user, auth_headers):
+    week_id = _create(client, auth_headers, task_type="normal", subtasks=CHECKLIST).json()["id"]
+    monday = _instances(db, user, week_id)[MONDAY]
+    monday.status = 1
+    db.commit()
+
+    _patch_volume(client, auth_headers, week_id)
+    db.expire_all()
+    subtasks = {day: t.subtasks for day, t in _instances(db, user, week_id).items()}
+    # A completed day is history and keeps its checklist.
+    assert subtasks == {MONDAY: CHECKLIST, date(2025, 6, 3): [], WEDNESDAY: []}
+
+
+def test_volume_update_does_not_copy_subtasks_to_days(client, db, user, auth_headers):
+    week_id = _create(client, auth_headers).json()["id"]
+    _patch_volume(client, auth_headers, week_id, subtasks=CHECKLIST)
+    db.expire_all()
+    assert all(t.subtasks == [] for t in _instances(db, user, week_id).values())
+
+
+def test_day_checklist_does_not_close_a_volume_task(client, db, user, auth_headers):
+    week_id = _create(client, auth_headers).json()["id"]
+    monday = _instances(db, user, week_id)[MONDAY]
+    ticked = [{**s, "done": True} for s in CHECKLIST]
+    r = client.patch(
+        f"/day/{MONDAY}/tasks/{monday.id}", headers=auth_headers, json={"title": "t", "subtasks": ticked}
+    )
+    assert (r.json()["status"], r.json()["subtasks"]) == (0, ticked)
+    db.expire_all()
+    week_row = db.get(WeekTask, week_id)
+    assert (week_row.status, week_row.subtasks) == (0, [])
+
+
 def _recurring(client, headers, **overrides):
     payload = {
         "name": "Утренняя прогулка", "task_type": "recurring", "repeat_days": [0, 2, 4],

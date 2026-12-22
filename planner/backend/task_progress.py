@@ -152,7 +152,8 @@ def sync_task_progress(
             week_task_row = cast(Any, week_task)
             is_recurring = week_task_row.task_type == "recurring"
 
-            if subtasks_changed:
+            # У объёмной задачи прогресс — сам объём: список дня остаётся его личным.
+            if subtasks_changed and week_task_row.task_type != "volume":
                 synced_subtasks = list(task.subtasks or [])
 
                 if not is_recurring:
