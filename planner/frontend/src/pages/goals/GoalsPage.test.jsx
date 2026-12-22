@@ -31,6 +31,7 @@ const makeGoal = (overrides = {}) => ({
   goal_type: "one_time", target_date: "2099-01-01", repeat_unit: null, has_stages: false,
   schedule_mode: null, stages: [], ...overrides,
 });
+const makeStage = (id) => ({ id, title: `Этап ${id}`, done: false, planned_date: null, order_index: id });
 const stored = (id) => goals.find((goal) => goal.id === id);
 const copy = (value) => structuredClone(value);
 
@@ -77,6 +78,27 @@ afterEach(async () => {
 const q = (selector) => container.querySelector(selector);
 const render = () => act(async () => root.render(<MemoryRouter><GoalsPage /></MemoryRouter>));
 const click = (selector) => act(async () => q(selector).click());
+const alertText = (scope = "") => q(`${scope} [role="alert"]`)?.textContent;
+const setValue = (element, value) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(element, value);
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const addStage = async (title) => {
+  const input = q('.goal-timeline-add input[type="text"]');
+  await setValue(input, title);
+  await click(".goal-timeline-add-btn");
+};
+const failOnce = (mock, matches) => {
+  const original = mock.getMockImplementation();
+  let failed = false;
+  mock.mockImplementation(async (...args) => {
+    if (!failed && matches(...args)) {
+      failed = true;
+      throw new Error("Нет связи");
+    }
+    return original(...args);
+  });
+};
 const submit = () => act(async () => q(".goal-create-modal form").requestSubmit());
 
 it("keeps the category when a goal is edited or marked done", async () => {
@@ -88,4 +110,37 @@ it("keeps the category when a goal is edited or marked done", async () => {
 
   await click('[title="Отметить завершённой"]');
   expect(api.updateGoal).toHaveBeenLastCalledWith(1, expect.objectContaining({ status: "done", category_key: "study" }));
+});
+
+it("keeps the form open after a stage failure and finishes only the rest on retry", async () => {
+  goals = [makeGoal({ has_stages: true, schedule_mode: "manual", stages: [makeStage(1), makeStage(2), makeStage(3)] })];
+  await render();
+  await click('[title="Редактировать цель"]');
+  await click('[title="Удалить этап"]');
+  await setValue(q(".goal-timeline-title"), "Второй");
+  await addStage("Новый");
+  failOnce(api.updateGoalStage, (_goalId, stageId) => stageId === 2);
+  await submit();
+  expect(alertText(".goal-create-modal")).toBe("Сохранились не все этапы. Нет связи");
+  expect(stored(1).stages.map((stage) => stage.title)).toEqual(["Этап 2", "Этап 3", "Новый"]);
+  expect(q(".goal-timeline-title").value).toBe("Второй");
+
+  await submit();
+  expect(q(".goal-create-modal")).toBeNull();
+  expect(stored(1).stages.map((stage) => stage.title)).toEqual(["Второй", "Этап 3", "Новый"]);
+  expect(api.deleteGoalStage).toHaveBeenCalledTimes(1);
+  expect(api.createGoalStage).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["focus", "toggleGoalFocus", '[title="В фокус"]', "Не удалось изменить фокус цели"],
+  ["done", "updateGoal", '[title="Отметить завершённой"]', "Не удалось изменить статус цели"],
+  ["delete", "deleteGoal", '[title="Удалить цель"]', "Не удалось удалить цель"],
+])("shows a failed %s action", async (_name, method, selector, message) => {
+  goals = [makeGoal()];
+  api[method].mockRejectedValue(new TypeError("Failed to fetch"));
+  await render();
+  await click(selector);
+  expect(alertText()).toBe(message);
+  expect(container.textContent).toContain("В процессе");
 });
