@@ -54,8 +54,8 @@ git commit
 
 ```bash
 # на ноуте, в ~/Planner
+docker compose stop backend bot schedule-sync   # сначала писателей: бэкап должен быть полным
 bash ~/backup.sh
-docker compose stop backend bot schedule-sync
 docker compose run --rm backend alembic history   # сколько миграций в релизе
 docker compose run --rm backend alembic downgrade -1   # по одному разу на каждую
 docker compose run --rm backend alembic current   # ревизия до релиза
