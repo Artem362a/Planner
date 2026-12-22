@@ -25,6 +25,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
+import requests
 import telebot
 from telebot import apihelper, types
 from dotenv import load_dotenv
@@ -1556,7 +1557,8 @@ def _redeliver_unacked() -> None:
     Интервал и максимум повторов — настройки пользователя
     (reminder_repeat_min = 0 отключает повторы). Повторы шлём только в TG:
     в колокольчике уведомление и так висит непрочитанным. Повтор засчитываем
-    после отправки, чтобы сбой сети не расходовал лимит.
+    после отправки, чтобы сбой сети не расходовал лимит. Исключение — таймаут
+    ответа: сообщение могло дойти, и без учёта повторы шли бы без конца.
     """
     now = datetime.now()
     waiting = {item.reminder_id for item in _retry_queue.copy()}
@@ -1608,6 +1610,7 @@ def _redeliver_unacked() -> None:
         db.commit()
 
     for chat_id, text, reminder_id, remind_at, n, total in tg_targets:
+        no_response = False
         try:
             bot.send_message(
                 chat_id,
@@ -1616,7 +1619,8 @@ def _redeliver_unacked() -> None:
             )
         except Exception as e:  # noqa: BLE001
             print(f"reminder repeat failed for {chat_id}: {_describe_error(e)}", flush=True)
-            if not _is_permanent(e):
+            no_response = isinstance(e, requests.exceptions.ReadTimeout)
+            if not no_response and not _is_permanent(e):
                 return  # остальные тоже подождут следующего тика
 
         with SessionLocal() as db:
@@ -1625,6 +1629,8 @@ def _redeliver_unacked() -> None:
                 r.repeat_count = n
                 r.sent_at = datetime.now()
                 db.commit()
+        if no_response:
+            return
 
 
 def _reminders_loop() -> None:

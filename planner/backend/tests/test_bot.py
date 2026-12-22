@@ -574,7 +574,7 @@ class TestFailedSends:
         assert "повтор" not in telegram.sent[0][1]
         assert row.repeat_count == 0
 
-    @TEMPORARY_ERRORS
+    @pytest.mark.parametrize("error", [NETWORK_DOWN, _api_error(429), _api_error(502)])
     def test_failed_repeat_does_not_use_the_limit(self, planner_bot, db, user, telegram, error):
         telegram.error = error
         row = self._fired(db, user)
@@ -586,6 +586,17 @@ class TestFailedSends:
         db.expire_all()
         assert row.repeat_count == 1
         assert ["(повтор 1/3)" in text for _, text in telegram.sent] == [True]
+
+    def test_repeats_without_a_response_use_the_limit(self, planner_bot, db, user, telegram):
+        # Запрос мог дойти, а потеряться — только ответ.
+        telegram.error = requests.exceptions.ReadTimeout("slow")
+        row = self._fired(db, user)
+        for _ in range(user.reminder_repeat_max + 2):
+            _tick(planner_bot, 2)
+            db.expire_all()
+            row.sent_at = datetime.now() - timedelta(minutes=31)
+            db.commit()
+        assert telegram.attempts == row.repeat_count == user.reminder_repeat_max
 
     def test_repeat_to_a_blocked_chat_uses_the_limit(self, planner_bot, db, user, telegram):
         telegram.error = _api_error(403)
