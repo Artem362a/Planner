@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from db import DayTask, InboxTask, WeekTask
 from dependencies import get_current_user, get_db
-from schedule_sync import lock_day_plan
+from schedule_sync import lock_day_plan, lock_user_plan
 from schemas import (
     InboxAssignDayIn,
     InboxAssignWeekIn,
@@ -128,6 +128,7 @@ def delete_inbox_task(
     current_user=Depends(get_current_user),
 ):
     user = cast(Any, current_user)
+    lock_user_plan(db, user.id)
     row = (
         db.query(InboxTask)
         .filter(InboxTask.id == task_id, InboxTask.user_id == user.id)
@@ -153,6 +154,7 @@ def assign_inbox_to_day(
     current_user=Depends(get_current_user),
 ):
     user = cast(Any, current_user)
+    lock_user_plan(db, user.id)
     inbox_row = (
         db.query(InboxTask)
         .filter(InboxTask.id == task_id, InboxTask.user_id == user.id)
@@ -193,6 +195,7 @@ def assign_inbox_to_week(
     current_user=Depends(get_current_user),
 ):
     user = cast(Any, current_user)
+    lock_user_plan(db, user.id)
     inbox_row = (
         db.query(InboxTask)
         .filter(InboxTask.id == task_id, InboxTask.user_id == user.id)

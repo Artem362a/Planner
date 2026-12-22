@@ -15,8 +15,8 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 import mcp_server
 from auth import create_access_token
 from db import (
-    Base, SCHEMAS, DayNote, DaySettings, DayTask, Goal, GoalCheckin, GoalStage, McpAllowlistEntry, Reminder,
-    TaskCategory, User, UserSession, WeekTask, engine,
+    Base, SCHEMAS, DayNote, DaySettings, DayTask, Goal, GoalCheckin, GoalStage, InboxTask, McpAllowlistEntry,
+    Reminder, TaskCategory, User, UserSession, WeekTask, engine,
 )
 from dependencies import get_db
 from main import app
@@ -430,3 +430,69 @@ def test_deleting_a_category_while_its_week_task_is_being_saved(parallel):
     assert (deleted.status_code, saves[0].result().status_code) == (200, 200)
     with sessions() as db:
         assert (db.query(WeekTask.name).scalar(), db.query(DayTask.title).scalar()) == ("бег", "бег")
+
+
+def _add_inbox_item(client):
+    response = client.post("/inbox", json={"title": "t"})
+    assert response.status_code == 200
+    return response.json()["id"]
+
+
+@pytest.mark.parametrize("status, method, url, body, moment", [
+    (1, "PATCH", "/week-tasks/{week_id}", {"status": 0}, "UPDATE inbox_tasks"),
+    (0, "PATCH", "/week-tasks/{week_id}", {"end_date": "2025-06-15"}, "INSERT day_tasks"),
+    (0, "PATCH", "/day/2025-06-08/tasks/7", {"title": "t", "status": 1}, "UPDATE day_tasks"),
+    (0, "POST", "/day-tasks/1/reschedule", {"new_date": "2999-01-01"}, "INSERT day_tasks"),
+    (0, "POST", "/inbox/{inbox_id}/assign-day", {"day": MONDAY.isoformat()}, "SELECT inbox_tasks"),
+    (0, "POST", "/inbox/{inbox_id}/assign-week", {"week_start": MONDAY.isoformat()}, "SELECT inbox_tasks"),
+], ids=["reopen", "extend", "complete_day", "reschedule", "assign_day", "assign_week"])
+def test_deleting_an_inbox_item_while_its_plan_is_being_changed(parallel, status, method, url, body, moment):
+    client, sessions, _ = parallel
+    inbox_id = _add_inbox_item(client)
+    assigned = client.post(f"/inbox/{inbox_id}/assign-week", json={"week_start": MONDAY.isoformat()}).json()
+    week_body = {"name": "t", "start_date": MONDAY.isoformat(), "end_date": assigned["end_date"], "status": status}
+    week_url = f"/week-tasks/{assigned['id']}"
+    assert client.patch(week_url, json=week_body).status_code == 200
+    if url.startswith("/week-tasks"):
+        body = {**week_body, **body}
+    verb, table = moment.split()
+    pending, deletes = [f"/inbox/{inbox_id}"], []
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        def delete_meanwhile(conn, cursor, statement, *_):
+            if statement.startswith(verb) and table in statement and pending:
+                deletes.append(pool.submit(client.delete, pending.pop()))
+                # Удаление, которое ждёт своей очереди, за это время не закончится.
+                wait(deletes, timeout=1)
+
+        event.listen(engine, "after_cursor_execute", delete_meanwhile)
+        try:
+            changed = client.request(
+                method, url.format(week_id=assigned["id"], inbox_id=inbox_id), json=body
+            )
+        finally:
+            event.remove(engine, "after_cursor_execute", delete_meanwhile)
+    assert (changed.status_code, deletes[0].result().status_code) == (200, 200)
+    with sessions() as db:
+        assert db.query(InboxTask).count() == 0
+        assert db.query(DayTask).filter(DayTask.source_inbox_task_id.isnot(None)).count() == 0
+
+
+@pytest.mark.parametrize("method, url, body", [
+    ("DELETE", "/inbox/{id}", None),
+    ("POST", "/inbox/{id}/assign-day", {"day": MONDAY.isoformat()}),
+    ("POST", "/inbox/{id}/assign-week", {"week_start": MONDAY.isoformat()}),
+], ids=["delete", "assign_day", "assign_week"])
+def test_planning_an_inbox_item_removed_meanwhile_is_not_found(parallel, method, url, body):
+    client, sessions, _ = parallel
+    inbox_id = _add_inbox_item(client)
+
+    def remove():
+        with sessions() as db:
+            db.query(InboxTask).delete()
+            db.commit()
+
+    with _just_before_lock(remove):
+        response = client.request(method, url.format(id=inbox_id), json=body)
+    assert response.status_code == 404
+    assert _days(sessions) == []
