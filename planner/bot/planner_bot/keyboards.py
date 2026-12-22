@@ -57,15 +57,6 @@ def capture_keyboard() -> types.InlineKeyboardMarkup:
     return kb
 
 
-def _menu_keyboard() -> types.InlineKeyboardMarkup:
-    kb = types.InlineKeyboardMarkup()
-    kb.add(types.InlineKeyboardButton("🗓 План на сегодня", callback_data="menu:today"))
-    kb.add(types.InlineKeyboardButton("➕ Задача в план дня", callback_data="menu:add"))
-    kb.add(types.InlineKeyboardButton("📥 Во «Входящие»", callback_data="menu:inbox"))
-    kb.add(types.InlineKeyboardButton("❓ Помощь", callback_data="menu:help"))
-    return kb
-
-
 def day_picker_kb() -> types.InlineKeyboardMarkup:
     """Инлайн-выбор дня: ближайшие 7 дней."""
     kb = types.InlineKeyboardMarkup()

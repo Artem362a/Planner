@@ -733,10 +733,8 @@ class TestMenuButtonsDuringInput:
         assert "На сегодня задач нет" in chat.sent[-1].text
 
     def test_inline_add_prompt(self, chat, db):
-        menu = SimpleNamespace(
-            chat=SimpleNamespace(id=CHAT), message_id=1, reply_markup=chat.bot.keyboards._menu_keyboard()
-        )
-        chat.press(menu, "➕ Задача в план дня")
+        old_menu = SimpleNamespace(chat=SimpleNamespace(id=CHAT), message_id=1)
+        chat.press_data(old_menu, "menu:add")
         chat.say(chat.bot.keyboards.BTN_TODAY)
         assert db.query(DayTask).count() == 0
         assert "На сегодня задач нет" in chat.sent[-1].text

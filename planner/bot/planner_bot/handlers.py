@@ -521,6 +521,7 @@ def _step_add_inbox(message, user_id):
     bot.reply_to(message, f"📥 Во «Входящие»: {saved_inbox_text(text)}")
 
 
+# Бот больше не шлёт кнопки menu:*, но они могли остаться в старых сообщениях.
 @bot.callback_query_handler(func=lambda c: c.data and c.data.startswith("menu:"))
 def cb_menu(call):
     user_id = user_id_for_chat(call.message.chat.id)
