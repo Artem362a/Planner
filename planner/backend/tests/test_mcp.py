@@ -579,3 +579,20 @@ def test_broken_stored_data_stays_an_internal_error(mcp_user, db):
         mcp_server.edit_day_task("2027-01-04", task.id, title="New")
     audit = db.query(McpAuditLog).filter(McpAuditLog.user_id == mcp_user.id).one()
     assert audit.error == "Internal error"
+
+
+@pytest.mark.parametrize("task_type, extra", [("normal", {}), ("volume", {"volume_value": 100})])
+def test_week_task_that_stops_recurring_covers_its_whole_range(mcp_user, db, task_type, extra):
+    monday = date.today() + timedelta(days=14 - date.today().weekday())
+    created = mcp_server.create_week_task(
+        "Read", monday, monday + timedelta(days=6), task_type="recurring", repeat_days=[0, 2],
+    )
+    assert mcp_server.edit_week_task(created["id"], important=True)["repeat_days"] == [0, 2]
+
+    edited = mcp_server.edit_week_task(created["id"], task_type=task_type, **extra)
+    assert edited["repeat_days"] == []
+    db.expire_all()
+    days = db.query(DayTask.day).filter(
+        DayTask.source_week_task_id == created["id"]
+    ).order_by(DayTask.day)
+    assert [day.weekday() for (day,) in days] == list(range(7))

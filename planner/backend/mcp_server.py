@@ -821,6 +821,10 @@ def edit_week_task(
         ).first()
         if row is None:
             raise HTTPException(404, "Week task not found")
+        new_type = task_type if task_type is not None else row.task_type
+        # Day instances follow repeat_days whatever the type is, so a task that
+        # is no longer recurring must not keep its old weekdays.
+        kept_days = (row.repeat_days or []) if new_type == "recurring" else []
         body = WeekTaskIn(
             name=name if name is not None else row.name,
             start_date=start_date if start_date is not None else row.start_date,
@@ -828,8 +832,8 @@ def edit_week_task(
             category=category if category is not None else row.category,
             important=important if important is not None else row.important,
             status=status if status is not None else row.status,
-            task_type=task_type if task_type is not None else row.task_type,
-            repeat_days=repeat_days if repeat_days is not None else (row.repeat_days or []),
+            task_type=new_type,
+            repeat_days=repeat_days if repeat_days is not None else kept_days,
             volume_value=volume_value if volume_value is not None else row.volume_value,
             volume_unit=volume_unit if volume_unit is not None else row.volume_unit,
             subtasks=(
