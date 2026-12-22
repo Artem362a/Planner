@@ -84,3 +84,22 @@ it("does not offer to create the category again when only the list refresh fails
   expect(titleInput()).toBeNull();
   expect(q('[role="alert"]').textContent).toBe("Изменения сохранены, но список категорий не обновился");
 });
+
+it("sends one request on a double click", async () => {
+  createCategory.mockImplementation(() => new Promise(() => {}));
+  await render();
+  await click(button("+ Новая категория"));
+  await setTitle("Дом");
+  await click(button("Сохранить"));
+  await click(button("Сохранить"));
+  expect(createCategory).toHaveBeenCalledTimes(1);
+});
+
+it("updates a category once on a double click", async () => {
+  updateCategory.mockImplementation(() => new Promise(() => {}));
+  await render();
+  await click(q(".category-manager-edit-btn"));
+  await click(button("Сохранить"));
+  await click(button("Сохранить"));
+  expect(updateCategory).toHaveBeenCalledTimes(1);
+});

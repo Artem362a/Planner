@@ -128,3 +128,13 @@ it("reports a failed mark only on the day it belongs to", async () => {
   await render("2026-10-10");
   expect(q('[role="alert"]')).toBeNull();
 });
+
+it("creates one quick goal on a double submit", async () => {
+  createGoal.mockImplementation(() => new Promise(() => {}));
+  await render("2026-10-09");
+  await typeQuickGoal("Разовая");
+  await submitQuickGoal();
+  await submitQuickGoal();
+  expect(createGoal).toHaveBeenCalledTimes(1);
+  expect(q(".day-goals-quick-form button").disabled).toBe(true);
+});

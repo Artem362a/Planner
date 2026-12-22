@@ -178,6 +178,7 @@ export default function DayGoalsPanel({ selectedDay }) {
   const [loadError, setLoadError] = React.useState(false);
   const [actionError, setActionError] = React.useState("");
   const [quickTitle, setQuickTitle] = React.useState("");
+  const [quickSaving, setQuickSaving] = React.useState(false);
   const [isQuickOpen, setIsQuickOpen] = React.useState(false);
   // Свёрнутость блока переживает перезагрузку — на мобилках блок съедает
   // много места, и раскрывать его каждый раз заново раздражает.
@@ -281,10 +282,11 @@ export default function DayGoalsPanel({ selectedDay }) {
     e.preventDefault();
 
     const title = quickTitle.trim();
-    if (!title) return;
+    if (!title || quickSaving) return;
 
     const request = requestRef.current;
     setActionError("");
+    setQuickSaving(true);
     try {
       const created = await createGoal({
         title,
@@ -303,6 +305,8 @@ export default function DayGoalsPanel({ selectedDay }) {
       setIsQuickOpen(false);
     } catch (error) {
       reportFailure(error, "Не удалось добавить цель", request);
+    } finally {
+      setQuickSaving(false);
     }
   }
 
@@ -354,7 +358,7 @@ export default function DayGoalsPanel({ selectedDay }) {
             onChange={(e) => setQuickTitle(e.target.value)}
             placeholder="Цель на этот день"
           />
-          <button type="submit">Добавить</button>
+          <button type="submit" disabled={quickSaving}>Добавить</button>
         </form>
       )}
 

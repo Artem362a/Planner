@@ -323,3 +323,40 @@ describe("a failed action", () => {
     expect(q(".template-edit-banner")).not.toBeNull();
   });
 });
+
+describe("a double click on save", () => {
+  const pending = () => new Promise(() => {});
+
+  it("creates one template", async () => {
+    api.createWeekTemplate.mockImplementation(pending);
+    await render();
+    await click(button("Сохранить как шаблон"));
+    await setValue(q(".template-name-input"), "Шаблон");
+    await click(q(".modal .week-add-btn"));
+    await click(q(".modal .week-add-btn"));
+    expect(api.createWeekTemplate).toHaveBeenCalledTimes(1);
+    expect(q(".modal .week-add-btn").disabled).toBe(true);
+  });
+
+  it("updates an edited template once", async () => {
+    api.fetchWeekTemplates.mockResolvedValue([{ id: 5, name: "Шаблон", color: "#9B7BE8", tasks: [] }]);
+    api.updateWeekTemplate.mockImplementation(pending);
+    await render();
+    await click(button("Применить шаблон"));
+    await click(q(".template-edit-btn"));
+    await click(button("Сохранить шаблон"));
+    await click(button("Сохранить шаблон"));
+    expect(api.updateWeekTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not report a saved template as failed when the list refresh fails", async () => {
+    api.createWeekTemplate.mockResolvedValue({ id: 6 });
+    api.fetchWeekTemplates.mockRejectedValue(new TypeError("Failed to fetch"));
+    await render();
+    await click(button("Сохранить как шаблон"));
+    await setValue(q(".template-name-input"), "Шаблон");
+    await click(q(".modal .week-add-btn"));
+    expect(q(".modal")).toBeNull();
+    expect(q('[role="alert"]')).toBeNull();
+  });
+});

@@ -522,16 +522,19 @@ function WeekPlannerPage() {
   }
 
   async function saveWeekTemplateHandler() {
-    if (!templateName.trim()) return;
+    if (isSaving || !templateName.trim()) return;
 
     setActionError("");
     try {
+      setIsSaving(true);
       await createWeekTemplate(buildWeeklyTemplatePayload());
       setIsSaveTemplateOpen(false);
       setTemplateName("");
       await loadWeekTemplates();
     } catch (e) {
       reportFailure(e, "Не удалось сохранить шаблон");
+    } finally {
+      setIsSaving(false);
     }
   }
 
@@ -596,7 +599,7 @@ function WeekPlannerPage() {
   }
 
   async function saveTemplateEdit() {
-    if (!editingTpl) return;
+    if (!editingTpl || isSaving) return;
     const cleaned = tasks.map((task) => {
       const start = parseLocalDate(task.start_date);
       const end = parseLocalDate(task.end_date);
@@ -624,6 +627,7 @@ function WeekPlannerPage() {
 
     setActionError("");
     try {
+      setIsSaving(true);
       const updated = await updateWeekTemplate(editingTpl.id, {
         name: editTplName.trim() || editingTpl.name,
         color: editTplColor,
@@ -635,6 +639,8 @@ function WeekPlannerPage() {
       if (viewKeyRef.current === viewKey) exitTemplateEdit();
     } catch (e) {
       reportFailure(e, "Не удалось сохранить шаблон");
+    } finally {
+      setIsSaving(false);
     }
   }
 
@@ -1300,6 +1306,7 @@ async function handleDragEnd() {
                         type="button"
                         className="primary-btn"
                         onClick={saveTemplateEdit}
+                        disabled={isSaving}
                       >
                         Сохранить шаблон
                       </button>
@@ -2040,6 +2047,7 @@ async function handleDragEnd() {
                       type="button"
                       className="week-add-btn"
                       onClick={saveWeekTemplateHandler}
+                      disabled={isSaving}
                     >
                       Сохранить
                     </button>
