@@ -1583,7 +1583,13 @@ def _reminders_loop() -> None:
 # ---------------------------------------------------------------- schedule change alerts
 
 
+# Одно вечно падающее сообщение не должно держать очередь остальных.
+SCHEDULE_ALERT_MAX_AGE = timedelta(days=2)
+
+
 def _deliver_schedule_alerts() -> None:
+    """Отправить очередь уведомлений. Попытки расходует только отказ самого
+    Telegram; при временной ошибке очередь ждёт следующего прохода."""
     targets: list[tuple[int, int, str]] = []
     with SessionLocal() as db:
         rows = (
@@ -1591,6 +1597,7 @@ def _deliver_schedule_alerts() -> None:
             .filter(
                 ScheduleSyncAlert.telegram_sent_at.is_(None),
                 ScheduleSyncAlert.attempts < 10,
+                ScheduleSyncAlert.created_at >= datetime.utcnow() - SCHEDULE_ALERT_MAX_AGE,
             )
             .order_by(ScheduleSyncAlert.created_at.asc(), ScheduleSyncAlert.id.asc())
             .limit(20)
@@ -1618,12 +1625,14 @@ def _deliver_schedule_alerts() -> None:
                 "📚 <b>Расписание изменилось</b>\n\n" + html.escape(message),
             )
         except Exception as exc:  # noqa: BLE001
+            print(f"schedule alert send failed for {chat_id}: {_describe_error(exc)}", flush=True)
+            if not _is_permanent(exc):
+                return
             with SessionLocal() as db:
                 row = db.query(ScheduleSyncAlert).filter(ScheduleSyncAlert.id == alert_id).first()
                 if row is not None:
                     row.attempts += 1
                     db.commit()
-            print(f"schedule alert send failed for {chat_id}: {_describe_error(exc)}", flush=True)
             continue
 
         with SessionLocal() as db:

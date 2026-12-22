@@ -557,3 +557,46 @@ class TestFailedSends:
         _tick(planner_bot, 2)
         assert len(telegram.sent) == 1
         assert "дедлайн" in telegram.sent[0][1]
+
+
+class TestScheduleAlerts:
+    @pytest.fixture
+    def telegram(self, planner_bot, monkeypatch):
+        fake = _Telegram()
+        monkeypatch.setattr(planner_bot.bot, "send_message", fake)
+        return fake
+
+    def _alert(self, db, user, **kw):
+        row = ScheduleSyncAlert(user_id=user.id, message="m", **kw)
+        db.add(row)
+        db.commit()
+        return row
+
+    @TEMPORARY_ERRORS
+    def test_alert_survives_an_outage(self, planner_bot, db, user, telegram, error):
+        _link(db, user)
+        rows = [self._alert(db, user), self._alert(db, user)]
+        telegram.error = error
+        for _ in range(12):
+            planner_bot._deliver_schedule_alerts()
+        assert telegram.attempts == 12  # один запрос за проход, пока Telegram недоступен
+        telegram.error = None
+        planner_bot._deliver_schedule_alerts()
+        db.expire_all()
+        assert all(row.telegram_sent_at is not None for row in rows)
+        assert len(telegram.sent) == 2
+
+    def test_blocked_chat_gives_up(self, planner_bot, db, user, telegram):
+        _link(db, user)
+        self._alert(db, user)
+        telegram.error = _api_error(403)
+        for _ in range(15):
+            planner_bot._deliver_schedule_alerts()
+        assert telegram.attempts == 10
+
+    def test_stale_alert_does_not_hold_the_queue(self, planner_bot, db, user, telegram):
+        _link(db, user)
+        expired = datetime.utcnow() - planner_bot.SCHEDULE_ALERT_MAX_AGE - timedelta(minutes=1)
+        self._alert(db, user, created_at=expired)
+        planner_bot._deliver_schedule_alerts()
+        assert telegram.attempts == 0
