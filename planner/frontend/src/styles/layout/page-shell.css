@@ -1,0 +1,134 @@
+/* Page frame shared by the day, week, goals and inbox pages: header navigation and the white card */
+
+.day-page-main {
+  padding: 24px;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: linear-gradient(180deg, #ece7f6 0%, #ddd5ec 100%);
+  flex: 1;
+}
+
+.day-header-nav {
+  display: inline-grid;
+  grid-template-columns: 34px minmax(0, auto) 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  max-width: 100%;
+}
+
+.day-header-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.day-header-nav-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.88);
+  line-height: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.day-header-nav-btn--prev .ui-icon-chevron {
+  margin-left: -1px;
+}
+
+.day-header-nav-btn--next .ui-icon-chevron {
+  margin-left: 1px;
+}
+
+.day-header-nav-btn:hover,
+.day-header-nav-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.32);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.day-header-nav-btn:active {
+  transform: translateY(0);
+}
+
+.day-big-card {
+  padding: 18px 28px 24px;
+  overflow-x: hidden;
+  position: relative;
+  width: 100%;
+  max-width: 1400px;
+  background: #fff;
+  border-radius: 24px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.05);
+  box-sizing: border-box;
+}
+
+/* --- Плавающая кнопка добавления: справа снизу --- */
+.day-tasks-page {
+  width: 100%;
+  overflow-x: hidden;
+  position: relative;
+}
+
+.page-tasks-wrapper {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.day-page-layout {
+  position: relative;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+@media (max-width: 768px) {
+  .day-header-title-prefix {
+    display: none;
+  }
+
+  .day-page-main {
+    padding: 6px 4px;
+  }
+
+  .day-big-card {
+    padding: 12px 10px 16px;
+    overflow-x: clip;
+  }
+
+  .day-big-card:has(.day-tasks-list--dragging) {
+    overflow: visible;
+  }
+
+  .day-tasks-page {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+}
+
+@media (max-width: 640px) {
+  .day-header-nav {
+    grid-template-columns: 32px minmax(0, 1fr) 32px;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .day-header-nav-btn {
+    width: 30px;
+    height: 30px;
+  }
+}

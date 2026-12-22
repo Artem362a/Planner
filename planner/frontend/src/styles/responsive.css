@@ -192,36 +192,6 @@
     margin-bottom: 8px;
   }
 
-  .day-page-main {
-    padding: 12px;
-  }
-
-  .day-big-card {
-    padding: 16px;
-    border-radius: 18px;
-  }
-
-  .day-task-item {
-    padding: 10px 10px;
-    gap: 6px;
-  }
-
-  .day-task-title {
-    font-size: 14px;
-  }
-
-  .day-task-meta {
-    gap: 4px 8px;
-  }
-
-  .day-task-meta span {
-    font-size: 11px;
-  }
-
-  .subtasks-inline-block {
-    padding: 8px;
-  }
-
   .template-name-row {
     flex-direction: column;
     align-items: stretch;
@@ -255,8 +225,7 @@
     font-size: 0.85rem;
   }
 
-  .card,
-  .day-big-card {
+  .card {
     padding: 14px;
   }
 
@@ -284,10 +253,4 @@
   .auth-card {
     padding: 20px;
   }
-}
-/* --- Плавающая кнопка добавления: справа снизу --- */
-.day-page-layout,
-.day-big-card,
-.day-tasks-page {
-  position: relative;
 }

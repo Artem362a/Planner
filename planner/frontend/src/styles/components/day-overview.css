@@ -453,3 +453,15 @@
   color: #9a91b4;
   font-style: normal;
 }
+
+.day-overview-timeline-time-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.day-overview-timeline-meta-time {
+  font-size: 11px;
+  color: #9a92b6;
+}

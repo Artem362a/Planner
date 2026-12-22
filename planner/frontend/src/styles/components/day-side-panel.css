@@ -1,0 +1,377 @@
+/* Day page side panel: notes and goals of the day */
+
+.day-side-panel {
+  width: 100%;
+  min-width: 0;
+  min-height: 720px;
+  padding: 20px;
+  border: 1px solid #eee7fa;
+  border-radius: 10px;
+  background: #fdfcff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  overflow: hidden;
+}
+
+.day-side-section + .day-side-section {
+  margin-top: 20px;
+}
+
+.day-side-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.day-side-title-row h3 {
+  margin: 0;
+  color: #4a4272;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.day-side-title-row span {
+  color: #8d69eb;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.day-side-section textarea {
+  width: 100%;
+  min-height: 158px;
+  resize: none;
+  border: 1px solid #e3dcf2;
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #ffffff;
+  color: #332c56;
+  outline: none;
+  line-height: 1.45;
+}
+
+.day-side-section textarea:focus {
+  border-color: #9d84eb;
+  box-shadow: 0 0 0 3px rgba(127, 93, 255, 0.1);
+}
+
+.day-goals-collapse-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.day-side-title-row .day-goals-collapse-title {
+  color: #4a4272;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.day-side-title-row .day-goals-chevron {
+  font-size: 12px;
+  color: #8d69eb;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.day-goals-chevron--open {
+  transform: rotate(90deg);
+}
+
+.day-side-title-row .day-goals-count {
+  min-width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: #eee7ff;
+  color: #6f58e8;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.day-goals-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.day-goals-placeholder {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed #ded6f1;
+  border-radius: 12px;
+  background: #faf8ff;
+  color: #9189ad;
+  font-size: 14px;
+  text-align: center;
+}
+
+.day-goals-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.day-goals-add-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: #eee7ff;
+  color: #6f58e8;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.day-goals-quick-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.day-goals-quick-form input {
+  min-width: 0;
+  border: 1px solid #ded6f1;
+  border-radius: 10px;
+  padding: 9px 10px;
+  color: #332c56;
+  outline: none;
+}
+
+.day-goals-quick-form input:focus {
+  border-color: #9d84eb;
+  box-shadow: 0 0 0 3px rgba(127, 93, 255, 0.1);
+}
+
+.day-goals-quick-form button,
+.day-goals-open-link {
+  border: none;
+  border-radius: 10px;
+  background: #eee7ff;
+  color: #5f3fc1;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.day-goals-quick-form button {
+  padding: 0 12px;
+}
+
+.day-goals-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.day-goals-card {
+  position: relative;
+  border: 1px solid #ebe4fb;
+  border-left: 4px solid transparent;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 6px 14px rgba(87, 68, 146, 0.06);
+}
+
+.day-goals-card--done {
+  opacity: 0.72;
+}
+
+.day-goals-card-main {
+  min-width: 0;
+  padding: 10px 12px;
+}
+
+.day-goals-card-top,
+.day-goals-stage {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  color: #332c56;
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.day-goals-card-top {
+  font-weight: 650;
+}
+
+.day-goals-card-top input,
+.day-goals-stage input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.day-goals-card-top span,
+.day-goals-stage span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.day-goals-card-top input:disabled + span {
+  opacity: 0.7;
+}
+
+.day-goals-item-meta {
+  margin-top: 4px;
+  color: #827aa7;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.day-goals-stage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid #eee8fb;
+}
+
+/* «Скоро» — ближайшие цели, когда на сегодня по целям делать нечего */
+.day-goals-upcoming {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.day-goals-upcoming-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #9a92bb;
+}
+
+.day-goals-upcoming-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #faf9fe;
+  border: 1px solid #eee8fb;
+  text-decoration: none;
+  transition: background 0.14s, border-color 0.14s;
+}
+
+.day-goals-upcoming-accent {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+}
+
+.day-goals-upcoming-content {
+  min-width: 0;
+}
+
+.day-goals-upcoming-title {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  color: #332c56;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.day-goals-upcoming-title > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.day-goals-upcoming-progress {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: #6f59d9;
+}
+
+.day-goals-upcoming-meta {
+  margin-top: 3px;
+  color: #827aa7;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.day-goals-upcoming-label--overdue {
+  color: #c15467;
+}
+
+.day-goals-upcoming-item--overdue {
+  background: #fdf1f3;
+  border-color: #f3d0d8;
+}
+
+.day-goals-upcoming-meta--overdue {
+  color: #c15467;
+  font-weight: 600;
+}
+
+.day-goals-stage {
+  font-weight: 550;
+}
+
+.day-goals-open-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+@media (hover: hover) {
+  .day-goals-upcoming-item:hover {
+    background: #f4f0fe;
+    border-color: #e0d6f7;
+  }
+
+  .day-goals-upcoming-item--overdue:hover {
+    background: #fce7eb;
+    border-color: #ecbcc7;
+  }
+}
+
+@media (min-width: 1241px) {
+  .day-side-panel {
+    align-self: stretch;
+  }
+}
+
+@media (max-width: 1240px) {
+  .day-side-panel {
+    min-height: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .day-side-section + .day-side-section {
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .day-side-panel {
+    display: block;
+    min-height: auto;
+    padding: 16px;
+  }
+
+  .day-side-section + .day-side-section {
+    margin-top: 18px;
+  }
+}

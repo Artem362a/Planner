@@ -63,6 +63,9 @@
 }
 
 .subtasks-form-remove {
+  border: none;
+  background: transparent;
+  cursor: pointer;
   color: #e74c3c;
   font-size: 14px;
   padding: 0 4px;

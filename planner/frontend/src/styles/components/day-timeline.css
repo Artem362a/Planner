@@ -1,0 +1,664 @@
+/* Day page timeline */
+
+/* Линия текущего времени на таймлайне плана дня (как на дашборде) */
+.day-timeline-now-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: var(--now-marker-top);
+  pointer-events: none;
+  z-index: 7;
+}
+
+.day-timeline-now-line {
+  position: absolute;
+  top: 0;
+  left: -3px;
+  width: 2px;
+  height: var(--now-marker-top);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ef4444 0%, #f87171 100%);
+  box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.08);
+}
+
+.day-timeline-now-dot {
+  position: absolute;
+  top: calc(var(--now-marker-top) - 6px);
+  left: -8px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #ffffff;
+  border-radius: 999px;
+  background: #ef4444;
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.35);
+}
+
+/* На тонких строчках мелких задач (внутри групп) обводка смотрится грубо —
+   там выделение рисуем мягкой «пилюлей» с заливкой. */
+.day-timeline-attached-task.remind-pickable {
+  padding: 3px 8px;
+  margin: 1px 0;
+  border-radius: 8px;
+  transition: background 0.15s ease;
+}
+
+.day-timeline-attached-task.remind-pickable:hover {
+  background: rgba(111, 88, 232, 0.08);
+}
+
+.day-timeline-attached-task.remind-picked {
+  outline: none;
+  box-shadow: none;
+  background: rgba(111, 88, 232, 0.14);
+}
+
+.day-timeline-small-title .day-task-remind-ind {
+  margin-left: 5px;
+}
+
+.day-timeline-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 320px);
+  gap: 28px;
+  align-items: stretch;
+  padding: 4px 0 42px;
+  width: 100%;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.day-timeline-board {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  min-height: var(--timeline-height, 720px);
+  transition: min-height 0.24s ease;
+}
+
+.day-timeline-hours {
+  position: relative;
+  color: #5f587d;
+  font-size: 13px;
+}
+
+.day-timeline-hour-label {
+  position: absolute;
+  left: 0;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  transition: top 0.24s ease;
+}
+
+.day-timeline-track {
+  position: relative;
+  min-height: var(--timeline-height, 720px);
+  border-left: 1px solid #ebe5f7;
+  overflow: visible;
+  transition: min-height 0.24s ease;
+}
+
+.day-timeline-grid-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  border-top: 1px solid #eeeaf7;
+  transition: top 0.24s ease;
+}
+
+.day-timeline-grid-line:first-child {
+  border-top-color: #e3dcf2;
+}
+
+.day-timeline-midnight {
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 2px dashed #a98be8;
+  pointer-events: none;
+}
+
+.day-timeline-midnight span {
+  position: absolute;
+  left: 12px;
+  top: 0;
+  transform: translateY(-50%);
+  padding: 3px 9px;
+  border: 1px solid #d8c9f4;
+  border-radius: 999px;
+  background: #faf7ff;
+  color: #694eb6;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.day-timeline-task {
+  position: absolute;
+  left: 1px;
+  right: 0;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 28px;
+  align-items: start;
+  gap: 12px;
+  min-height: 30px;
+  padding: 7px 12px 7px 14px;
+  border: 1px solid rgba(225, 218, 242, 0.78);
+  border-left: 5px solid #bbbbbb;
+  border-radius: 6px;
+  box-shadow: 0 6px 14px rgba(87, 68, 146, 0.06);
+  overflow: visible;
+  transition: top 0.24s ease,
+    height 0.24s ease,
+    box-shadow 0.18s ease;
+}
+
+.day-timeline-task--done {
+  opacity: 0.68;
+}
+
+/* Наложение по времени: задача стартует раньше, чем закончилась предыдущая. */
+.day-timeline-task--conflict {
+  border-color: #f0b9c0;
+  border-left-color: #d96b7c !important;
+  box-shadow: 0 0 0 1px rgba(217, 107, 124, 0.28) inset, 0 6px 14px rgba(87, 68, 146, 0.06);
+}
+
+.day-timeline-conflict-mark {
+  margin-right: 5px;
+  color: #d05a6c;
+  font-size: 0.9em;
+}
+
+.day-timeline-task--done .day-timeline-title {
+  text-decoration: line-through;
+}
+
+.day-timeline-task--with-attached {
+  align-items: center;
+}
+
+.day-timeline-task--compact {
+  /* Последняя колонка (карандаш) и правый паддинг остаются как в обычной
+     карточке — иначе кнопка (жёстко 28px) съезжает по X относительно
+     некомпактных задач. Варьируется только левая часть (иконка/отступ). */
+  grid-template-columns: 34px minmax(0, 1fr) 28px;
+  gap: 9px;
+  padding: 6px 12px 6px 12px;
+}
+
+.day-timeline-task--compact .day-timeline-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.day-timeline-task--compact .day-timeline-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.day-timeline-task--compact .day-timeline-title {
+  font-size: 14px;
+  line-height: 1.12;
+}
+
+.day-timeline-task--compact .day-timeline-time {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.1;
+}
+
+.day-timeline-attached-task {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin: 3px 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #5d5680;
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.day-timeline-attached-task::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.45;
+  flex-shrink: 0;
+}
+
+.day-timeline-attached-task span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+
+.day-timeline-attached-task em {
+  flex-shrink: 0;
+  color: #7b739c;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.day-timeline-attached-task strong {
+  margin-left: auto;
+  color: #6b52d6;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.day-timeline-attached-task--button {
+  cursor: pointer;
+}
+
+/* Чекбокс для отметки небольших задач прямо в таймлайне */
+.day-timeline-attached-task--checkable::before {
+  display: none;
+}
+
+/* Когда название переносится на 2 строки — ровняем чекбокс/время по верху. */
+.day-timeline-attached-task--checkable {
+  align-items: flex-start;
+}
+
+.day-timeline-attached-task--checkable em {
+  white-space: nowrap;
+  padding-top: 1px;
+}
+
+.day-timeline-attached-task--checkable .day-timeline-small-check {
+  margin-top: -1px;
+}
+
+.day-timeline-small-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+/* Скрытый кастомный span — рисуем сам нативный input. */
+.day-timeline-small-check span {
+  display: none;
+}
+
+.day-timeline-small-check input {
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex-shrink: 0;
+  border: 1.5px solid #cabfe8;
+  border-radius: 5px;
+  background: #ffffff;
+  position: relative;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.day-timeline-small-check input:checked {
+  background: var(--accent-2);
+  border-color: var(--accent-2);
+}
+
+.day-timeline-small-check input:checked::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 3px;
+  height: 6px;
+  border: solid #ffffff;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.day-timeline-small-title {
+  flex: 1;
+  min-width: 0;
+  /* Не режем в одну строку (как делает общее правило для span выше) —
+     даём названию перенестись максимум на 2 строки. */
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.18;
+}
+
+.day-timeline-attached-task.is-done .day-timeline-small-title {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+
+.day-timeline-attached-wrap {
+  min-width: 0;
+}
+
+.day-timeline-attached-list {
+  margin: 5px 0 5px 14px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.58);
+}
+
+.day-timeline-task--with-attached .day-timeline-task-content {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.day-timeline-task--with-attached .day-timeline-title {
+  font-size: 14px;
+  line-height: 1.12;
+}
+
+.day-timeline-task--with-attached .day-timeline-time {
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 1.1;
+}
+
+.day-timeline-task--with-attached .day-timeline-attached-task {
+  margin: 1px 0;
+  font-size: 11px;
+}
+
+.day-timeline-task--small-group {
+  z-index: 6;
+  align-items: center;
+  grid-template-columns: 42px 28px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  min-height: 56px;
+}
+
+.day-timeline-task--small-group.day-timeline-task--expanded {
+  align-items: start;
+  box-shadow: 0 10px 24px rgba(87, 68, 146, 0.1);
+}
+
+.day-timeline-task--small-group .day-timeline-title {
+  font-size: 14px;
+}
+
+.day-timeline-group-toggle {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.62);
+  color: #6b52d6;
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.day-timeline-group-list {
+  grid-column: 2 / 4;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: auto;
+  margin-right: 6px;
+  box-sizing: border-box;
+  max-height: 0;
+  margin-top: 0;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.74);
+  opacity: 0;
+  overflow: hidden;
+  transform: translateY(-4px);
+  transition: max-height 0.24s ease,
+    margin-top 0.24s ease,
+    padding 0.24s ease,
+    opacity 0.18s ease,
+    transform 0.24s ease,
+    border-color 0.18s ease;
+}
+
+.day-timeline-task--expanded .day-timeline-group-list {
+  max-height: 260px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-color: #e3dcf2;
+  opacity: 1;
+  overflow-y: auto;
+  transform: translateY(0);
+}
+
+.day-timeline-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  align-self: start;
+  margin-top: 2px;
+}
+
+.day-timeline-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.day-timeline-task-content {
+  min-width: 0;
+}
+
+.day-timeline-title {
+  color: #4a4272;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.2;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.day-lesson-type {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(126, 104, 201, 0.11);
+  color: #705bb8;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+
+.day-lesson-type--practice {
+  background: rgba(71, 139, 214, 0.12);
+  color: #3979bd;
+}
+
+.day-lesson-type--lab {
+  background: rgba(218, 137, 55, 0.13);
+  color: #b66d25;
+}
+
+.day-lesson-type--other {
+  background: rgba(105, 101, 121, 0.11);
+  color: #696579;
+}
+
+.day-timeline-time {
+  color: #5f587d;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.day-timeline-time-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.day-timeline-time-row .day-timeline-time {
+  flex-shrink: 0;
+}
+
+.day-timeline-subtask-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(127, 93, 255, 0.1);
+  color: #7d68c9;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  line-height: 1.4;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+
+.day-timeline-subtask-badge:hover {
+  background: rgba(127, 93, 255, 0.18);
+}
+
+.day-timeline-menu {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #8f89aa;
+  font-size: 18px;
+  line-height: 1;
+  text-align: center;
+  cursor: pointer;
+  align-self: start;
+  margin-top: 2px;
+}
+
+.day-timeline-menu:hover,
+.day-timeline-menu:focus-visible {
+  background: rgba(255, 255, 255, 0.68);
+  color: #5f3fc1;
+  outline: none;
+}
+
+.day-timeline-empty {
+  position: absolute;
+  inset: 72px 18px auto;
+  padding: 18px;
+  border: 1px dashed #dcd4ef;
+  border-radius: 12px;
+  color: #857da8;
+  text-align: center;
+  background: #fbf9ff;
+}
+
+@media (min-width: 1241px) {
+  .day-timeline-board {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 1240px) {
+  .day-timeline-layout {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+}
+
+@media (max-width: 768px) {
+  .day-timeline-layout {
+    grid-template-columns: 1fr;
+    gap: 18px;
+    padding-bottom: 88px;
+  }
+
+  .day-timeline-board {
+    grid-template-columns: 42px minmax(0, 1fr);
+  }
+
+  .day-timeline-track {
+    min-height: var(--timeline-height, 640px);
+  }
+
+  .day-timeline-task {
+    left: 8px;
+    grid-template-columns: 30px minmax(0, 1fr) 22px;
+    gap: 7px;
+    min-height: 34px;
+    padding: 8px 6px 8px 8px;
+  }
+
+  /* Строка времени держится в одну строку: компактный счётчик «0/8» влезает
+     рядом со временем и не уходит на 2-ю строку (иначе на коротких карточках
+     он наезжал на соседнюю). */
+  .day-timeline-time-row {
+    gap: 6px;
+  }
+
+  /* Группа «Небольшие задачи» использует свою сетку (иконка, кнопка, контент);
+     без этого мобильный override .day-timeline-task ломает её и заголовок
+     переносится по буквам. */
+  .day-timeline-task--small-group {
+    grid-template-columns: 34px 28px minmax(0, 1fr);
+  }
+
+  .day-timeline-attached-task--checkable .day-timeline-small-title {
+    white-space: normal;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.25;
+    word-break: break-word;
+  }
+
+  .day-timeline-attached-task--checkable em {
+    align-self: flex-start;
+    margin-top: 1px;
+  }
+
+  .day-timeline-icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .day-timeline-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .day-timeline-title {
+    font-size: 14px;
+  }
+
+  .day-timeline-time,
+  .day-timeline-hours {
+    font-size: 12px;
+  }
+}

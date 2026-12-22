@@ -28,8 +28,6 @@
 .ui-segmented { display:flex; flex-wrap:wrap; gap:4px; padding:4px; width:fit-content; border:1px solid var(--line-strong); border-radius:12px; background:var(--surface-input, var(--card-bg)); }
 .ui-segmented button { border:0; padding:8px 14px; border-radius:8px; color:var(--text-soft); background:transparent; cursor:pointer; }
 .ui-segmented button[aria-pressed="true"] { color:var(--text-main); background:var(--accent-soft); }
-.day-list-selection-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:12px; }
-.day-task-item[aria-selected="true"] { outline:2px solid var(--accent); outline-offset:-2px; }
 .template-info { flex:1; min-width:0; }
 .template-title-row { display:flex; align-items:center; gap:8px; min-height:36px; }
 .template-title-row .template-name { display:block; line-height:1.5; }

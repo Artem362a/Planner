@@ -1,6 +1,4 @@
-/* =========================
-   INSERT / HOVER BUTTONS
-   ========================= */
+/* Insert button between tasks and the inline subtasks list */
 
 .day-hover-insert {
   position: absolute;
@@ -35,10 +33,6 @@
 .day-hover-insert--bottom {
   bottom: -12px;
 }
-
-/* =========================
-   SUBTASKS
-   ========================= */
 
 .subtasks-count-btn {
   border: none;
@@ -85,6 +79,9 @@
   color: #e74c3c;
   font-size: 14px;
   padding: 0 4px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
 }
 
 .subtask-inline-add-row {
@@ -110,6 +107,53 @@
   cursor: pointer;
 }
 
-/* =========================
-   FLOATING BUTTONS
-   ========================= */
+@media (max-width: 768px) {
+  .subtasks-inline-block {
+    grid-area: subtasks;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    margin-top: 2px;
+    padding: 10px;
+    border-radius: 14px;
+  }
+
+  .subtasks-list {
+    overflow-x: hidden;
+  }
+
+  .subtask-item {
+    align-items: flex-start;
+  }
+
+  .subtask-item label {
+    min-width: 0;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .subtask-item label span {
+    word-break: break-word;
+  }
+
+  .subtask-inline-add-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 40px;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .subtask-inline-add-row input {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .subtask-inline-add-row button {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+}

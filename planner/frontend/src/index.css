@@ -9,9 +9,16 @@
 @import "./styles/components/month-calendar.css";
 @import "./styles/components/week-mini.css";
 @import "./styles/components/targets.css";
+@import "./styles/layout/page-shell.css";
 @import "./styles/pages/day-planner.css";
+@import "./styles/components/template-edit-banner.css";
+@import "./styles/components/day-task-list.css";
+@import "./styles/components/day-timeline.css";
+@import "./styles/components/day-side-panel.css";
+@import "./styles/components/overdue-modal.css";
 @import "./styles/components/task-controls.css";
 @import "./styles/components/modals.css";
+@import "./styles/components/task-editor.css";
 @import "./styles/components/subtasks-form.css";
 @import "./styles/components/task-time-fields.css";
 @import "./styles/components/priority-select.css";
@@ -27,7 +34,6 @@
 @import "./styles/pages/about.css";
 @import "./styles/pages/account.css";
 @import "./styles/responsive.css";
-@import "./styles/pages/day-mobile-fixes.css";
 @import "./styles/pages/feedback.css";
 @import "./styles/pages/legal-auth-forms.css";
 @import "./styles/components/notifications.css";

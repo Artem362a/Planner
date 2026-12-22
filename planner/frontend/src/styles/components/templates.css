@@ -50,6 +50,9 @@
 }
 
 .template-delete-btn {
+  border: none;
+  background: transparent;
+  cursor: pointer;
   color: #d36b6b;
   font-size: 18px;
   line-height: 1;

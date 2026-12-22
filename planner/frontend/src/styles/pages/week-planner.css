@@ -37,13 +37,6 @@
   cursor: default;
 }
 
-.day-templates-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
 .week-loading {
   margin-top: 8px;
   font-size: 13px;
