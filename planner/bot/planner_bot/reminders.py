@@ -4,24 +4,24 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from db import DayTask, Reminder, SessionLocal
-from reminder_rules import reschedule_recurring
-from schedule_sync import lock_user_plan
-from task_progress import set_task_status
+from db import Reminder, SessionLocal
+from fastapi import HTTPException
+from services import reminders
 
 from planner_bot.message_text import REMINDER_LIMIT
+from planner_bot.user_session import user_session
 
 
-def add_reminder(user_id: int, text: str, remind_at: datetime) -> None:
-    with SessionLocal() as db:
-        db.add(
-            Reminder(
-                user_id=user_id,
-                text=text.strip()[:REMINDER_LIMIT],
-                remind_at=remind_at.replace(second=0, microsecond=0),
-            )
-        )
-        db.commit()
+def add_reminder(user_id: int, text: str, remind_at: datetime) -> bool:
+    """False — время remind_at уже прошло."""
+    try:
+        with user_session(user_id) as (db, user):
+            reminders.add_reminder(db, user, text.strip()[:REMINDER_LIMIT], remind_at)
+    except HTTPException as e:
+        if e.status_code != 400:
+            raise
+        return False
+    return True
 
 
 def active_reminders(user_id: int) -> list:
@@ -39,38 +39,26 @@ def active_reminders(user_id: int) -> list:
 
 
 def delete_reminder(user_id: int, reminder_id: int) -> bool:
-    with SessionLocal() as db:
-        r = (
-            db.query(Reminder)
-            .filter(Reminder.id == reminder_id, Reminder.user_id == user_id)
-            .first()
-        )
-        if not r:
-            return False
-        db.delete(r)
-        db.commit()
-        return True
+    try:
+        with user_session(user_id) as (db, user):
+            reminders.delete_reminder(db, user, reminder_id)
+    except HTTPException as e:
+        if e.status_code != 404:
+            raise
+        return False
+    return True
 
 
 def snooze_reminder(user_id: int, reminder_id: int, remind_at: datetime) -> datetime | None:
     """Переносит напоминание на remind_at и возвращает его в очередь доставки.
     None — напоминание не найдено (удалено или чужое)."""
-    with SessionLocal() as db:
-        r = (
-            db.query(Reminder)
-            .filter(Reminder.id == reminder_id, Reminder.user_id == user_id)
-            .first()
-        )
-        if r is None:
-            return None
-        r.remind_at = remind_at.replace(second=0, microsecond=0)
-        r.sent = False
-        r.sent_at = None
-        r.ack = None
-        r.ack_at = None
-        r.repeat_count = 0
-        db.commit()
-        return r.remind_at
+    try:
+        with user_session(user_id) as (db, user):
+            return reminders.snooze_until(db, user, reminder_id, remind_at).remind_at
+    except HTTPException as e:
+        if e.status_code != 404:
+            raise
+        return None
 
 
 def ack_reminder(user_id: int, reminder_id: int, status: str) -> tuple[str, datetime | None] | None:
@@ -80,39 +68,16 @@ def ack_reminder(user_id: int, reminder_id: int, status: str) -> tuple[str, date
     повторяющегося | ("pending", None), если напоминание ещё не сработало
     (например, уже отложено с другой кнопки); None — не найдено.
     """
-    with SessionLocal() as db:
-        lock_user_plan(db, user_id)
-        r = (
-            db.query(Reminder)
-            .filter(Reminder.id == reminder_id, Reminder.user_id == user_id)
-            .first()
-        )
-        if r is None:
-            return None
-        if not r.sent:
+    try:
+        with user_session(user_id) as (db, user):
+            row = reminders.ack(db, user, reminder_id, status)
+            return ("next", row.remind_at) if row.recur_every else ("ok", None)
+    except HTTPException as e:
+        if e.status_code == 400:
             return ("pending", None)
-
-        now = datetime.now()
-
-        if status == "done" and r.source_task_id is not None:
-            task = (
-                db.query(DayTask)
-                .filter(DayTask.id == r.source_task_id, DayTask.user_id == user_id)
-                .first()
-            )
-            if task is not None:
-                set_task_status(db, user_id, task, 1)
-
-        result: tuple[str, datetime | None]
-        if r.recur_every:
-            reschedule_recurring(r, now)
-            result = ("next", r.remind_at)
-        else:
-            r.ack = status
-            r.ack_at = now
-            result = ("ok", None)
-        db.commit()
-        return result
+        if e.status_code == 404:
+            return None
+        raise
 
 
 def unanswered_reminder(db, reminder_id: int, remind_at: datetime) -> Reminder | None:

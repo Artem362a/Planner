@@ -291,7 +291,7 @@ def _step_remind_time(message, user_id, text, day: date):
 
     hh, mm = parsed
     remind_at = datetime(day.year, day.month, day.day, hh, mm)
-    if remind_at <= datetime.now():
+    if not add_reminder(user_id, text, remind_at):
         msg = bot.reply_to(
             message,
             "Это время уже прошло 😅 Пришли другое (ЧЧ:ММ):",
@@ -299,7 +299,6 @@ def _step_remind_time(message, user_id, text, day: date):
         bot.register_next_step_handler(msg, _step_remind_time, user_id, text, day)
         return
 
-    add_reminder(user_id, text, remind_at)
     label = f"{RU_WD[day.weekday()]} {day.day:02d}.{day.month:02d}"
     bot.reply_to(
         message,
