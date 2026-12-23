@@ -6,9 +6,10 @@ import {
   updateDayTask,
 } from "../../../api/tasks";
 import { CategoryIcon, DisclosureIcon } from "../../icons";
-import ModalDialog from "../../ModalDialog";
 import { errorText } from "../errorText";
+import { calendarDayDiff } from "./dayDates";
 import ErrorNotice from "./ErrorNotice";
+import SubtasksModal from "./SubtasksModal";
 import { useTaskChanges, withSubtaskDone } from "./useTaskChanges";
 import {
   addMinutesToTime,
@@ -21,12 +22,6 @@ import {
 function parseLocalDate(value) {
   const [year, month, day] = value.split("-").map(Number);
   return new Date(year, month - 1, day);
-}
-
-function calendarDayDiff(fromDate, toDate) {
-  const fromUtc = Date.UTC(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate());
-  const toUtc = Date.UTC(toDate.getFullYear(), toDate.getMonth(), toDate.getDate());
-  return Math.round((toUtc - fromUtc) / 86_400_000);
 }
 
 function categoriesArrayToMap(items) {
@@ -703,41 +698,14 @@ function ImportantToday({ selectedDay }) {
           </div>
         )}
 
-        {subtaskModalTask && (() => {
-          const stTask = subtaskModalTask;
-          return (
-            <div className="task-modal-backdrop" onClick={() => setSubtaskTaskId(null)}>
-              <ModalDialog aria-labelledby="overview-subtasks-title" className="task-modal task-modal--subtasks" onClick={(e) => e.stopPropagation()}>
-                <h3 id="overview-subtasks-title">{stTask.title}</h3>
-                {actionNotice}
-                <ul className="subtasks-list">
-                  {stTask.subtasks.map((s) => (
-                    <li key={s.id} className="subtask-item">
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={!!s.done}
-                          onChange={() => toggleSubtask(stTask, s)}
-                        />
-                        <span style={s.done ? { textDecoration: "line-through", color: "#aaa" } : {}}>
-                          {s.title}
-                        </span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  style={{ marginTop: 12 }}
-                  onClick={() => setSubtaskTaskId(null)}
-                >
-                  Закрыть
-                </button>
-              </ModalDialog>
-            </div>
-          );
-        })()}
+        {subtaskModalTask && (
+          <SubtasksModal
+            task={subtaskModalTask}
+            notice={actionNotice}
+            onToggle={toggleSubtask}
+            onClose={() => setSubtaskTaskId(null)}
+          />
+        )}
       </div>
     );
   }
