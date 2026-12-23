@@ -406,7 +406,7 @@ class TestTaskReminderAnchor:
         assert self._task_reminder(db, created["id"]) is not None
 
         # Обновляем título без упоминания remind_lead_min/remind_anchor_time —
-        # как это делает cycleStatus/toggleSubtask на фронте (шлют весь объект
+        # как это делает toggleStatus/toggleSubtask на фронте (шлют весь объект
         # задачи, но remind_anchor_time в нём никогда не было).
         r = client.patch(
             f"/day/{day}/tasks/{created['id']}",

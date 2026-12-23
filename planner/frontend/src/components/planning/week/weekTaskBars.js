@@ -29,7 +29,7 @@ function isRepeatDayDone(task, dateStr) {
   return Number(task.status) === 1 || task.day_status?.[dateStr] === 1;
 }
 
-// Каждый день recurring-задачи выполняется независимо (см. day.py), поэтому
+// Каждый день recurring-задачи выполняется независимо (см. task_progress.py), поэтому
 // красим сегменты по факту конкретного дня (task.day_status). Соседние дни
 // объединяем в один бар, только если у них совпадает статус.
 export function getRepeatSegments(task, weekDays) {

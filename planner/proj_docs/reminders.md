@@ -71,8 +71,8 @@
 
 У задачи с фиксированным временем в форме есть чекбокс «Напомнить за N минут»
 (дефолт N — из настроек, поле `planning.day_tasks.remind_lead_min`,
-null = не напоминать). Синхронизацию делает `_sync_task_reminder`
-(`routers/day.py`) на create/update/reschedule:
+null = не напоминать). Синхронизацию делает `sync_task_reminder`
+(`backend/task_progress.py`) при создании, правке и переносе задачи:
 
 - время/дата задачи изменились → напоминание переносится (и сбрасывается
   в pending);

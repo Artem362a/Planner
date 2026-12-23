@@ -649,7 +649,7 @@ class DayTask(Base):
     # прогресс недельной задачи, см. volume_progress.py).
     volume_done = Column(Integer, nullable=True)
     # За сколько минут до начала напомнить (null = не напоминать).
-    # Связанный Reminder(kind='task') синхронизирует routers/day.py.
+    # Связанный Reminder(kind='task') синхронизирует task_progress.sync_task_reminder.
     remind_lead_min = Column(Integer, nullable=True)
     # Якорное время для задач БЕЗ start_time (режим «Длительность»): снимок
     # вычисленного на фронте computed_start_time на момент включения

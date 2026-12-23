@@ -68,7 +68,7 @@ def _link(db, user, chat="1", **kw):
 
 
 def _tick(bot, n=1):
-    """Проходы _reminders_loop."""
+    """Проходы reminders_loop."""
     for _ in range(n):
         bot.retries.retry_failed_sends()
         bot.reminder_delivery._deliver_due_reminders()
@@ -360,7 +360,7 @@ class _StopLoop(BaseException):
 class TestDigestLoop:
     @pytest.fixture
     def run_loop(self, planner_bot, monkeypatch):
-        """Запускает _digest_loop на заданное число минут часа дайджеста."""
+        """Запускает digest_loop на заданное число минут часа дайджеста."""
 
         def run(ticks):
             left = [ticks]

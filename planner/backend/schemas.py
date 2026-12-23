@@ -346,7 +346,8 @@ class WeekTaskOut(WeekTaskIn):
     volume_done: int = 0
     day_volume: dict[str, int] = {}
     # Только для recurring: статус реального DayTask на каждый день недели
-    # ("YYYY-MM-DD" -> 0|1). Даты без записи ещё не созданы (см. week.py).
+    # ("YYYY-MM-DD" -> 0|1). Даты без записи ещё не созданы
+    # (см. services/week_days.py).
     day_status: dict[str, int] = {}
 
 
