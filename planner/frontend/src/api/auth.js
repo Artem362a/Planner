@@ -1,78 +1,39 @@
-import { handleResponse } from "./client";
+import { apiRequest } from "./client";
 
-//const API_URL = "http://127.0.0.1:8000";
-const API_URL = "/api";
-
-function getAuthHeaders(extraHeaders = {}) {
-  const token = getToken();
-
-  return {
-    ...extraHeaders,
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+export function registerUser(body) {
+  return apiRequest("/auth/register", "Failed to register", { method: "POST", body, token: null });
 }
 
-export async function registerUser(body) {
-  const res = await fetch(`${API_URL}/auth/register`, {
+export function loginUser(body) {
+  return apiRequest("/auth/login", "Failed to login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body,
+    token: null,
+    skipAuthRedirect: true,
   });
-
-  return await handleResponse(res, "Failed to register");
 }
 
-export async function loginUser(body) {
-  const res = await fetch(`${API_URL}/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-
-  return await handleResponse(res, "Failed to login", { skipAuthRedirect: true });
+export function fetchMe(token) {
+  return apiRequest("/auth/me", "Failed to fetch user", { token });
 }
 
-export async function fetchMe(token) {
-  const res = await fetch(`${API_URL}/auth/me`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
-
-  return await handleResponse(res, "Failed to fetch user");
+export function updateProfile(body) {
+  return apiRequest("/auth/profile", "Failed to update profile", { method: "PATCH", body });
 }
 
-export async function updateProfile(body) {
-  const res = await fetch(`${API_URL}/auth/profile`, {
+export function updatePassword(body) {
+  return apiRequest("/auth/password", "Failed to update password", {
     method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
+    body,
+    skipAuthRedirect: true,
   });
-
-  return await handleResponse(res, "Failed to update profile");
-}
-
-export async function updatePassword(body) {
-  const res = await fetch(`${API_URL}/auth/password`, {
-    method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-
-  return await handleResponse(res, "Failed to update password", { skipAuthRedirect: true });
 }
 
 export async function uploadAvatar(file) {
   const formData = new FormData();
   formData.append("file", file);
 
-  const res = await fetch(`${API_URL}/auth/avatar`, {
-    method: "POST",
-    headers: getAuthHeaders(),
-    body: formData,
-  });
-
-  return await handleResponse(res, "Failed to upload avatar");
+  return apiRequest("/auth/avatar", "Failed to upload avatar", { method: "POST", body: formData });
 }
 
 export function saveToken(token) {
@@ -86,71 +47,49 @@ export function getToken() {
 export function removeToken() {
   localStorage.removeItem("access_token");
 }
-export async function verifyEmail(token) {
-  const res = await fetch(`${API_URL}/auth/verify-email?token=${encodeURIComponent(token)}`);
 
-  return await handleResponse(res, "Failed to verify email");
+export function verifyEmail(token) {
+  return apiRequest(`/auth/verify-email?token=${encodeURIComponent(token)}`, "Failed to verify email", {
+    token: null,
+  });
 }
 
-export async function updateTheme(theme) {
-  const res = await fetch(`${API_URL}/auth/theme`, {
+export function updateTheme(theme) {
+  return apiRequest("/auth/theme", "Failed to update theme", { method: "PATCH", body: { theme } });
+}
+
+export function updateDayStart(timeHHMM) {
+  return apiRequest("/auth/day-start", "Failed to update default day start", {
     method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ theme }),
+    body: { default_day_start_time: timeHHMM },
   });
-
-  return await handleResponse(res, "Failed to update theme");
 }
 
-export async function updateDayStart(timeHHMM) {
-  const res = await fetch(`${API_URL}/auth/day-start`, {
+export function updateReminderSettings(settings) {
+  return apiRequest("/auth/reminder-settings", "Failed to update reminder settings", {
     method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ default_day_start_time: timeHHMM }),
+    body: settings,
   });
-
-  return await handleResponse(res, "Failed to update default day start");
 }
 
-export async function updateReminderSettings(settings) {
-  const res = await fetch(`${API_URL}/auth/reminder-settings`, {
-    method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(settings),
-  });
-
-  return await handleResponse(res, "Failed to update reminder settings");
+export function fetchSessions() {
+  return apiRequest("/auth/sessions", "Failed to fetch sessions");
 }
 
-export async function fetchSessions() {
-  const res = await fetch(`${API_URL}/auth/sessions`, {
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to fetch sessions");
-}
-
-export async function revokeSession(sessionId) {
-  const res = await fetch(`${API_URL}/auth/sessions/${sessionId}`, {
+export function revokeSession(sessionId) {
+  return apiRequest(`/auth/sessions/${sessionId}`, "Failed to revoke session", {
     method: "DELETE",
-    headers: getAuthHeaders(),
   });
-
-  return await handleResponse(res, "Failed to revoke session");
 }
 
 // Best effort for logout: it must finish even offline, so every error is ignored.
-// Plain fetch because handleResponse would redirect to /login on a 401.
 export async function revokeCurrentSession() {
   try {
-    const options = {
-      headers: getAuthHeaders(),
-      signal: AbortSignal.timeout(3000),
-    };
-    const res = await fetch(`${API_URL}/auth/sessions`, options);
-    const current = (await res.json()).find((session) => session.is_current);
+    const options = { skipAuthRedirect: true, signal: AbortSignal.timeout(3000) };
+    const sessions = await apiRequest("/auth/sessions", "Failed to fetch sessions", options);
+    const current = sessions.find((session) => session.is_current);
     if (current) {
-      await fetch(`${API_URL}/auth/sessions/${current.id}`, {
+      await apiRequest(`/auth/sessions/${current.id}`, "Failed to revoke session", {
         ...options,
         method: "DELETE",
       });
@@ -160,55 +99,30 @@ export async function revokeCurrentSession() {
   }
 }
 
-export async function revokeOtherSessions() {
-  const res = await fetch(`${API_URL}/auth/sessions`, {
+export function revokeOtherSessions() {
+  return apiRequest("/auth/sessions", "Failed to revoke sessions", { method: "DELETE" });
+}
+
+export function exportAccountData() {
+  return apiRequest("/auth/export", "Failed to export account data");
+}
+
+export function deleteAccount(password) {
+  return apiRequest("/auth/account", "Failed to delete account", {
     method: "DELETE",
-    headers: getAuthHeaders(),
+    body: { password },
+    skipAuthRedirect: true,
   });
-
-  return await handleResponse(res, "Failed to revoke sessions");
 }
 
-export async function exportAccountData() {
-  const res = await fetch(`${API_URL}/auth/export`, {
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to export account data");
+export function fetchTelegramStatus() {
+  return apiRequest("/telegram/status", "Failed to fetch telegram status");
 }
 
-export async function deleteAccount(password) {
-  const res = await fetch(`${API_URL}/auth/account`, {
-    method: "DELETE",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ password }),
-  });
-
-  return await handleResponse(res, "Failed to delete account", { skipAuthRedirect: true });
+export function requestTelegramLinkCode() {
+  return apiRequest("/telegram/link-code", "Failed to get telegram link code", { method: "POST" });
 }
 
-export async function fetchTelegramStatus() {
-  const res = await fetch(`${API_URL}/telegram/status`, {
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to fetch telegram status");
-}
-
-export async function requestTelegramLinkCode() {
-  const res = await fetch(`${API_URL}/telegram/link-code`, {
-    method: "POST",
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to get telegram link code");
-}
-
-export async function unlinkTelegram() {
-  const res = await fetch(`${API_URL}/telegram/link`, {
-    method: "DELETE",
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to unlink telegram");
+export function unlinkTelegram() {
+  return apiRequest("/telegram/link", "Failed to unlink telegram", { method: "DELETE" });
 }

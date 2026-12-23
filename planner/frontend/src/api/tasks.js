@@ -1,15 +1,4 @@
-import { handleResponse } from "./client";
-
-//const API_URL = "http://127.0.0.1:8000";
-const API_URL = "/api";
-function getAuthHeaders(extraHeaders = {}) {
-  const token = localStorage.getItem("access_token");
-
-  return {
-    ...extraHeaders,
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
+import { apiRequest } from "./client";
 
 function notifyDayTasksChanged(dayString) {
   window.dispatchEvent(
@@ -17,379 +6,247 @@ function notifyDayTasksChanged(dayString) {
   );
 }
 
-export async function fetchDayTasks(dayString) {
-  const res = await fetch(`${API_URL}/day/${dayString}`, {
-    headers: getAuthHeaders(),
-  });
-  return await handleResponse(res, "Failed to fetch day tasks");
+export function fetchDayTasks(dayString) {
+  return apiRequest(`/day/${dayString}`, "Failed to fetch day tasks");
 }
 
 export async function createDayTask(dayString, task) {
-  const res = await fetch(`${API_URL}/day/${dayString}/tasks`, {
+  const data = await apiRequest(`/day/${dayString}/tasks`, "Failed to create day task", {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(task),
+    body: task,
   });
-
-  const data = await handleResponse(res, "Failed to create day task");
   notifyDayTasksChanged(dayString);
   return data;
 }
 
 export async function updateDayTask(dayString, taskId, task) {
-  const res = await fetch(`${API_URL}/day/${dayString}/tasks/${taskId}`, {
+  const data = await apiRequest(`/day/${dayString}/tasks/${taskId}`, "Failed to update day task", {
     method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(task),
+    body: task,
   });
-
-  const data = await handleResponse(res, "Failed to update day task");
   notifyDayTasksChanged(dayString);
   return data;
 }
 
 // Сколько сделано в этот день по объёмной задаче недели (абсолютное значение за день).
 export async function logDayTaskVolume(dayString, taskId, done) {
-  const res = await fetch(`${API_URL}/day/${dayString}/tasks/${taskId}/volume`, {
+  const data = await apiRequest(`/day/${dayString}/tasks/${taskId}/volume`, "Failed to save progress", {
     method: "PUT",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ done }),
+    body: { done },
   });
-
-  const data = await handleResponse(res, "Failed to save progress");
   notifyDayTasksChanged(dayString);
   return data;
 }
 
 export async function deleteDayTask(dayString, taskId) {
-  const res = await fetch(`${API_URL}/day/${dayString}/tasks/${taskId}`, {
+  const data = await apiRequest(`/day/${dayString}/tasks/${taskId}`, "Failed to delete day task", {
     method: "DELETE",
-    headers: getAuthHeaders(),
   });
-
-  const data = await handleResponse(res, "Failed to delete day task");
   notifyDayTasksChanged(dayString);
   return data;
 }
 
 export async function reorderDayTasks(dayString, orderedIds) {
-  const res = await fetch(`${API_URL}/day/${dayString}/reorder`, {
+  const data = await apiRequest(`/day/${dayString}/reorder`, "Failed to reorder day tasks", {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ ordered_ids: orderedIds }),
+    body: { ordered_ids: orderedIds },
   });
-
-  const data = await handleResponse(res, "Failed to reorder day tasks");
   notifyDayTasksChanged(dayString);
   return data;
 }
 
 // Перенести все незакрытые задачи дня на следующий день. Возвращает { moved, target }.
 export async function carryOverUnfinished(dayString) {
-  const res = await fetch(`${API_URL}/day/${dayString}/carry-over`, {
+  const data = await apiRequest(`/day/${dayString}/carry-over`, "Failed to carry over tasks", {
     method: "POST",
-    headers: getAuthHeaders(),
   });
-
-  const data = await handleResponse(res, "Failed to carry over tasks");
   notifyDayTasksChanged(dayString);
   return data;
 }
 
-export async function fetchDaySettings(dayString) {
-  const res = await fetch(`${API_URL}/day/${dayString}/settings`, {
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to fetch day settings");
+export function fetchDaySettings(dayString) {
+  return apiRequest(`/day/${dayString}/settings`, "Failed to fetch day settings");
 }
 
-export async function saveDaySettings(dayString, startTime) {
-  const res = await fetch(`${API_URL}/day/${dayString}/settings`, {
+export function saveDaySettings(dayString, startTime) {
+  return apiRequest(`/day/${dayString}/settings`, "Failed to save day settings", {
     method: "PUT",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ start_time: startTime }),
+    body: { start_time: startTime },
   });
-
-  return await handleResponse(res, "Failed to save day settings");
 }
 
-export async function fetchDayTemplates() {
-  const res = await fetch(`${API_URL}/day-templates`, {
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to fetch day templates");
+export function fetchDayTemplates() {
+  return apiRequest("/day-templates", "Failed to fetch day templates");
 }
 
-export async function createDayTemplate(body) {
-  const res = await fetch(`${API_URL}/day-templates`, {
+export function createDayTemplate(body) {
+  return apiRequest("/day-templates", "Failed to create day template", { method: "POST", body });
+}
+
+export function applyDayTemplate(templateId, dayString) {
+  return apiRequest(`/day-templates/${templateId}/apply/${dayString}`, "Failed to apply day template", {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
   });
-
-  return await handleResponse(res, "Failed to create day template");
 }
 
-export async function applyDayTemplate(templateId, dayString) {
-  const res = await fetch(
-    `${API_URL}/day-templates/${templateId}/apply/${dayString}`,
-    {
-      method: "POST",
-      headers: getAuthHeaders(),
-    }
+export function updateDayTemplate(templateId, body) {
+  return apiRequest(`/day-templates/${templateId}`, "Failed to update day template", {
+    method: "PATCH",
+    body,
+  });
+}
+
+export function deleteDayTemplate(templateId) {
+  return apiRequest(`/day-templates/${templateId}`, "Failed to delete day template", {
+    method: "DELETE",
+  });
+}
+
+export function fetchCategories() {
+  return apiRequest("/categories", "Failed to fetch categories");
+}
+
+export function createCategory(body) {
+  return apiRequest("/categories", "Failed to create category", { method: "POST", body });
+}
+
+export function updateCategory(categoryId, body) {
+  return apiRequest(`/categories/${categoryId}`, "Failed to update category", {
+    method: "PATCH",
+    body,
+  });
+}
+
+export function deleteCategory(categoryId) {
+  return apiRequest(`/categories/${categoryId}`, "Failed to delete category", { method: "DELETE" });
+}
+
+export function fetchWeekTemplates() {
+  return apiRequest("/week-templates", "Failed to fetch week templates");
+}
+
+export function createWeekTemplate(body) {
+  return apiRequest("/week-templates", "Failed to create week template", { method: "POST", body });
+}
+
+export function applyWeekTemplate(templateId, weekStart) {
+  return apiRequest(`/week-templates/${templateId}/apply`, "Failed to apply week template", {
+    method: "POST",
+    body: { week_start: weekStart },
+  });
+}
+
+export function updateWeekTemplate(templateId, body) {
+  return apiRequest(`/week-templates/${templateId}`, "Failed to update week template", {
+    method: "PATCH",
+    body,
+  });
+}
+
+export function deleteWeekTemplate(templateId) {
+  return apiRequest(`/week-templates/${templateId}`, "Failed to delete week template", {
+    method: "DELETE",
+  });
+}
+
+export function fetchWeekImportCandidates(day, daysAhead = 2, daysBack = 7) {
+  return apiRequest(
+    `/week-import-candidates/${day}?days_ahead=${daysAhead}&days_back=${daysBack}`,
+    "Failed to fetch week import candidates"
   );
-
-  return await handleResponse(res, "Failed to apply day template");
 }
 
-export async function updateDayTemplate(templateId, body) {
-  const res = await fetch(`${API_URL}/day-templates/${templateId}`, {
-    method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-
-  return await handleResponse(res, "Failed to update day template");
-}
-
-export async function deleteDayTemplate(templateId) {
-  const res = await fetch(`${API_URL}/day-templates/${templateId}`, {
-    method: "DELETE",
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to delete day template");
-}
-
-export async function fetchCategories() {
-  const res = await fetch(`${API_URL}/categories`, {
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to fetch categories");
-}
-
-export async function createCategory(body) {
-  const res = await fetch(`${API_URL}/categories`, {
+export function importWeekTasksToDay(targetDay, items) {
+  return apiRequest("/day/import-week-tasks", "Failed to import week tasks", {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-
-  return await handleResponse(res, "Failed to create category");
-}
-
-export async function updateCategory(categoryId, body) {
-  const res = await fetch(`${API_URL}/categories/${categoryId}`, {
-    method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-
-  return await handleResponse(res, "Failed to update category");
-}
-
-export async function deleteCategory(categoryId) {
-  const res = await fetch(`${API_URL}/categories/${categoryId}`, {
-    method: "DELETE",
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to delete category");
-}
-
-export async function fetchWeekTemplates() {
-  const res = await fetch(`${API_URL}/week-templates`, {
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to fetch week templates");
-}
-
-export async function createWeekTemplate(body) {
-  const res = await fetch(`${API_URL}/week-templates`, {
-    method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-
-  return await handleResponse(res, "Failed to create week template");
-}
-
-export async function applyWeekTemplate(templateId, weekStart) {
-  const res = await fetch(`${API_URL}/week-templates/${templateId}/apply`, {
-    method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ week_start: weekStart }),
-  });
-
-  return await handleResponse(res, "Failed to apply week template");
-}
-
-export async function updateWeekTemplate(templateId, body) {
-  const res = await fetch(`${API_URL}/week-templates/${templateId}`, {
-    method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-
-  return await handleResponse(res, "Failed to update week template");
-}
-
-export async function deleteWeekTemplate(templateId) {
-  const res = await fetch(`${API_URL}/week-templates/${templateId}`, {
-    method: "DELETE",
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to delete week template");
-}
-
-export async function fetchWeekImportCandidates(day, daysAhead = 2, daysBack = 7) {
-  const res = await fetch(
-    `${API_URL}/week-import-candidates/${day}?days_ahead=${daysAhead}&days_back=${daysBack}`,
-    {
-      headers: getAuthHeaders(),
-    }
-  );
-
-  return await handleResponse(res, "Failed to fetch week import candidates");
-}
-
-export async function importWeekTasksToDay(targetDay, items) {
-  const res = await fetch(`${API_URL}/day/import-week-tasks`, {
-    method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({
+    body: {
       target_day: targetDay,
       items,
-    }),
+    },
   });
-
-  return await handleResponse(res, "Failed to import week tasks");
 }
-export async function fetchWeekTasks(weekStart) {
-  const res = await fetch(`${API_URL}/week-tasks?week_start=${weekStart}`, {
-    headers: getAuthHeaders(),
-  });
 
-  return await handleResponse(res, "Failed to fetch week tasks");
+export function fetchWeekTasks(weekStart) {
+  return apiRequest(`/week-tasks?week_start=${weekStart}`, "Failed to fetch week tasks");
 }
 
 export async function fetchImportantWeekTasks(weekStart, { fallbackToPending = false } = {}) {
   const fallbackQuery = fallbackToPending ? "&fallback_to_pending=true" : "";
-  const res = await fetch(
-    `${API_URL}/week-tasks/important?week_start=${weekStart}${fallbackQuery}`,
-    {
-      headers: getAuthHeaders(),
-    }
+  return apiRequest(
+    `/week-tasks/important?week_start=${weekStart}${fallbackQuery}`,
+    "Failed to fetch important week tasks"
   );
-
-  return await handleResponse(res, "Failed to fetch important week tasks");
 }
-export async function createWeekTask(body) {
-  const res = await fetch(`${API_URL}/week-tasks`, {
+
+export function createWeekTask(body) {
+  return apiRequest("/week-tasks", "Failed to create week task", { method: "POST", body });
+}
+
+export function deleteWeekTask(taskId) {
+  return apiRequest(`/week-tasks/${taskId}`, "Failed to delete week task", { method: "DELETE" });
+}
+
+export function reorderWeekTasks(orderedIds) {
+  return apiRequest("/week-tasks/reorder", "Failed to reorder week tasks", {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
+    body: { ordered_ids: orderedIds },
   });
-
-  return await handleResponse(res, "Failed to create week task");
 }
-export async function deleteWeekTask(taskId) {
-  const res = await fetch(`${API_URL}/week-tasks/${taskId}`, {
-    method: "DELETE",
-    headers: getAuthHeaders(),
-  });
 
-  return await handleResponse(res, "Failed to delete week task");
-}
-export async function reorderWeekTasks(orderedIds) {
-  const res = await fetch(`${API_URL}/week-tasks/reorder`, {
-    method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ ordered_ids: orderedIds }),
-  });
-
-  return await handleResponse(res, "Failed to reorder week tasks");
-}
-export async function updateWeekTask(taskId, body) {
-  const res = await fetch(`${API_URL}/week-tasks/${taskId}`, {
+export function updateWeekTask(taskId, body) {
+  return apiRequest(`/week-tasks/${taskId}`, "Failed to update week task", {
     method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
+    body,
   });
-
-  return await handleResponse(res, "Failed to update week task");
 }
 
-export async function setWeekTaskWeekStatus(taskId, weekStart, status) {
-  const res = await fetch(`${API_URL}/week-tasks/${taskId}/week-status`, {
+export function setWeekTaskWeekStatus(taskId, weekStart, status) {
+  return apiRequest(`/week-tasks/${taskId}/week-status`, "Failed to set week task week status", {
     method: "PUT",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ week_start: weekStart, status }),
+    body: { week_start: weekStart, status },
   });
-
-  return await handleResponse(res, "Failed to set week task week status");
 }
 
 // Отметка объёма из плана недели: сколько сделано в день `day` (абсолютное значение).
 export async function logWeekTaskVolume(taskId, day, done) {
-  const res = await fetch(`${API_URL}/week-tasks/${taskId}/volume`, {
+  const data = await apiRequest(`/week-tasks/${taskId}/volume`, "Failed to save progress", {
     method: "PUT",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ day, done }),
+    body: { day, done },
   });
-
-  const data = await handleResponse(res, "Failed to save progress");
   notifyDayTasksChanged(day);
   return data;
 }
 
-export async function fetchOverdueTasks() {
-  const res = await fetch(`${API_URL}/day-tasks/overdue`, {
-    headers: getAuthHeaders(),
-  });
-  return await handleResponse(res, "Failed to fetch overdue tasks");
+export function fetchOverdueTasks() {
+  return apiRequest("/day-tasks/overdue", "Failed to fetch overdue tasks");
 }
 
 export async function dismissOverdueTask(taskId) {
-  const res = await fetch(`${API_URL}/day-tasks/${taskId}/dismiss`, {
+  const data = await apiRequest(`/day-tasks/${taskId}/dismiss`, "Failed to dismiss task", {
     method: "DELETE",
-    headers: getAuthHeaders(),
   });
-  const data = await handleResponse(res, "Failed to dismiss task");
   // День мог измениться (задача скрыта) — уведомляем открытые представления.
   notifyDayTasksChanged();
   return data;
 }
 
 export async function rescheduleTask(taskId, newDate) {
-  const res = await fetch(`${API_URL}/day-tasks/${taskId}/reschedule`, {
+  const data = await apiRequest(`/day-tasks/${taskId}/reschedule`, "Failed to reschedule task", {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ new_date: newDate }),
+    body: { new_date: newDate },
   });
-  const data = await handleResponse(res, "Failed to reschedule task");
   // Затрагивает и исходный, и целевой день — уведомляем открытые представления.
   notifyDayTasksChanged();
   return data;
 }
 
-export async function fetchDayNote(day) {
-  const res = await fetch(`${API_URL}/day-notes/${day}`, {
-    headers: getAuthHeaders(),
-  });
-  return await handleResponse(res, "Failed to fetch day note");
+export function fetchDayNote(day) {
+  return apiRequest(`/day-notes/${day}`, "Failed to fetch day note");
 }
 
-export async function saveDayNote(day, text) {
-  const res = await fetch(`${API_URL}/day-notes/${day}`, {
+export function saveDayNote(day, text) {
+  return apiRequest(`/day-notes/${day}`, "Failed to save day note", {
     method: "PUT",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ text }),
+    body: { text },
   });
-  return await handleResponse(res, "Failed to save day note");
 }

@@ -1,85 +1,54 @@
-import { handleResponse } from "./client";
+import { apiRequest } from "./client";
 
-const API_URL = "/api";
-
-function authHeaders(extra = {}) {
-  const token = localStorage.getItem("access_token");
-  return {
-    ...extra,
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
-
-export async function fetchMcpStatus() {
-  const res = await fetch(`${API_URL}/experimental/mcp/status`, {
-    headers: authHeaders(),
-  });
-  return handleResponse(res, "Не удалось получить статус MCP");
+export function fetchMcpStatus() {
+  return apiRequest("/experimental/mcp/status", "Не удалось получить статус MCP");
 }
 
 export async function fetchMcpAllowlist(query = "") {
   const search = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
-  const res = await fetch(`${API_URL}/experimental/mcp/allowlist${search}`, {
-    headers: authHeaders(),
-  });
-  return handleResponse(res, "Не удалось загрузить allowlist");
+  return apiRequest(`/experimental/mcp/allowlist${search}`, "Не удалось загрузить allowlist");
 }
 
-export async function setMcpAllowlistAccess(userId, enabled) {
-  const res = await fetch(`${API_URL}/experimental/mcp/allowlist/${userId}`, {
+export function setMcpAllowlistAccess(userId, enabled) {
+  return apiRequest(`/experimental/mcp/allowlist/${userId}`, "Не удалось изменить доступ к MCP", {
     method: "PUT",
-    headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ enabled }),
+    body: { enabled },
   });
-  return handleResponse(res, "Не удалось изменить доступ к MCP");
 }
 
-export async function fetchMcpConnections() {
-  const res = await fetch(`${API_URL}/experimental/mcp/connections`, {
-    headers: authHeaders(),
-  });
-  return handleResponse(res, "Не удалось загрузить подключения ИИ");
+export function fetchMcpConnections() {
+  return apiRequest("/experimental/mcp/connections", "Не удалось загрузить подключения ИИ");
 }
 
-export async function revokeMcpConnection(grantId) {
-  const res = await fetch(`${API_URL}/experimental/mcp/connections/${grantId}`, {
+export function revokeMcpConnection(grantId) {
+  return apiRequest(`/experimental/mcp/connections/${grantId}`, "Не удалось отозвать подключение", {
     method: "DELETE",
-    headers: authHeaders(),
   });
-  return handleResponse(res, "Не удалось отозвать подключение");
 }
 
-export async function fetchMcpAudit(limit = 50) {
-  const res = await fetch(`${API_URL}/experimental/mcp/audit?limit=${limit}`, {
-    headers: authHeaders(),
-  });
-  return handleResponse(res, "Не удалось загрузить историю MCP");
+export function fetchMcpAudit(limit = 50) {
+  return apiRequest(`/experimental/mcp/audit?limit=${limit}`, "Не удалось загрузить историю MCP");
 }
 
-export async function fetchOAuthRequest(requestId) {
-  const res = await fetch(
-    `${API_URL}/experimental/mcp/oauth-requests/${encodeURIComponent(requestId)}`,
-    { headers: authHeaders() }
+export function fetchOAuthRequest(requestId) {
+  return apiRequest(
+    `/experimental/mcp/oauth-requests/${encodeURIComponent(requestId)}`,
+    "Запрос подключения истёк или недействителен"
   );
-  return handleResponse(res, "Запрос подключения истёк или недействителен");
 }
 
-export async function approveOAuthRequest(requestId, scopes) {
-  const res = await fetch(
-    `${API_URL}/experimental/mcp/oauth-requests/${encodeURIComponent(requestId)}/approve`,
-    {
-      method: "POST",
-      headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ scopes }),
-    }
+export function approveOAuthRequest(requestId, scopes) {
+  return apiRequest(
+    `/experimental/mcp/oauth-requests/${encodeURIComponent(requestId)}/approve`,
+    "Не удалось разрешить подключение",
+    { method: "POST", body: { scopes } }
   );
-  return handleResponse(res, "Не удалось разрешить подключение");
 }
 
-export async function denyOAuthRequest(requestId) {
-  const res = await fetch(
-    `${API_URL}/experimental/mcp/oauth-requests/${encodeURIComponent(requestId)}/deny`,
-    { method: "POST", headers: authHeaders() }
+export function denyOAuthRequest(requestId) {
+  return apiRequest(
+    `/experimental/mcp/oauth-requests/${encodeURIComponent(requestId)}/deny`,
+    "Не удалось отклонить подключение",
+    { method: "POST" }
   );
-  return handleResponse(res, "Не удалось отклонить подключение");
 }

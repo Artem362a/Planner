@@ -1,19 +1,10 @@
-import { handleResponse } from "./client";
+import { apiRequest } from "./client";
 
-async function request(path, options = {}) {
-  const token = localStorage.getItem("access_token");
-  const response = await fetch(`/api${path}`, {
-    ...options,
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-    },
-  });
-  return handleResponse(response, "Не удалось сохранить или загрузить успехи");
-}
+const request = (path, options) =>
+  apiRequest(path, "Не удалось сохранить или загрузить успехи", options);
 
 export function setDailySuccessesEnabled(enabled) {
-  return request("/experimental/daily-successes", { method: "PUT", body: JSON.stringify({ enabled }) });
+  return request("/experimental/daily-successes", { method: "PUT", body: { enabled } });
 }
 
 export function fetchDailySuccesses({ startDate, endDate, categoryIds = [], offset = 0, limit = 50 } = {}) {
@@ -36,7 +27,7 @@ export function fetchDailySuccessesSummary({ startDate, endDate } = {}) {
 
 export function saveDailySuccess(body, id) {
   return request(`/daily-successes${id ? `/${id}` : ""}`, {
-    method: id ? "PUT" : "POST", body: JSON.stringify(body),
+    method: id ? "PUT" : "POST", body,
   });
 }
 

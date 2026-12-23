@@ -1,62 +1,31 @@
-import { handleResponse } from "./client";
+import { apiRequest } from "./client";
 
-const API_URL = "/api";
-
-function getAuthHeaders(extra = {}) {
-  const token = localStorage.getItem("access_token");
-  return {
-    ...extra,
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+export function fetchInboxTasks() {
+  return apiRequest("/inbox", "Failed to fetch inbox tasks");
 }
 
-export async function fetchInboxTasks() {
-  const res = await fetch(`${API_URL}/inbox`, {
-    headers: getAuthHeaders(),
-  });
-  return handleResponse(res, "Failed to fetch inbox tasks");
+export function createInboxTask(body) {
+  return apiRequest("/inbox", "Failed to create inbox task", { method: "POST", body });
 }
 
-export async function createInboxTask(body) {
-  const res = await fetch(`${API_URL}/inbox`, {
+export function updateInboxTask(taskId, body) {
+  return apiRequest(`/inbox/${taskId}`, "Failed to update inbox task", { method: "PATCH", body });
+}
+
+export function deleteInboxTask(taskId) {
+  return apiRequest(`/inbox/${taskId}`, "Failed to delete inbox task", { method: "DELETE" });
+}
+
+export function assignInboxToDay(taskId, day) {
+  return apiRequest(`/inbox/${taskId}/assign-day`, "Failed to assign inbox task to day", {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
+    body: { day },
   });
-  return handleResponse(res, "Failed to create inbox task");
 }
 
-export async function updateInboxTask(taskId, body) {
-  const res = await fetch(`${API_URL}/inbox/${taskId}`, {
-    method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-  return handleResponse(res, "Failed to update inbox task");
-}
-
-export async function deleteInboxTask(taskId) {
-  const res = await fetch(`${API_URL}/inbox/${taskId}`, {
-    method: "DELETE",
-    headers: getAuthHeaders(),
-  });
-  return handleResponse(res, "Failed to delete inbox task");
-}
-
-export async function assignInboxToDay(taskId, day) {
-  const res = await fetch(`${API_URL}/inbox/${taskId}/assign-day`, {
+export function assignInboxToWeek(taskId, weekStart) {
+  return apiRequest(`/inbox/${taskId}/assign-week`, "Failed to assign inbox task to week", {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ day }),
+    body: { week_start: weekStart },
   });
-  return handleResponse(res, "Failed to assign inbox task to day");
-}
-
-export async function assignInboxToWeek(taskId, weekStart) {
-  const res = await fetch(`${API_URL}/inbox/${taskId}/assign-week`, {
-    method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ week_start: weekStart }),
-  });
-  return handleResponse(res, "Failed to assign inbox task to week");
 }

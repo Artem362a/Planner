@@ -1,49 +1,27 @@
-import { getToken } from "./auth";
-import { handleResponse } from "./client";
+import { apiRequest } from "./client";
 
-const API_URL = "/api";
-
-function authHeaders(extra = {}) {
-  const token = getToken();
-  return {
-    ...extra,
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+export function fetchScheduleSubscription() {
+  return apiRequest("/schedule/subscription", "Не удалось загрузить настройки расписания");
 }
 
-export async function fetchScheduleSubscription() {
-  const res = await fetch(`${API_URL}/schedule/subscription`, {
-    headers: authHeaders(),
-  });
-  return handleResponse(res, "Не удалось загрузить настройки расписания");
-}
-
-export async function saveScheduleSubscription(body) {
-  const res = await fetch(`${API_URL}/schedule/subscription`, {
+export function saveScheduleSubscription(body) {
+  return apiRequest("/schedule/subscription", "Не удалось подключить расписание", {
     method: "POST",
-    headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
+    body,
   });
-  return handleResponse(res, "Не удалось подключить расписание");
 }
 
-export async function syncScheduleNow() {
-  const res = await fetch(`${API_URL}/schedule/sync`, {
-    method: "POST",
-    headers: authHeaders(),
-  });
-  return handleResponse(res, "Не удалось обновить расписание");
+export function syncScheduleNow() {
+  return apiRequest("/schedule/sync", "Не удалось обновить расписание", { method: "POST" });
 }
 
 export async function disconnectSchedule(removeFutureTasks = false) {
   const params = new URLSearchParams({
     remove_future_tasks: String(removeFutureTasks),
   });
-  const res = await fetch(`${API_URL}/schedule/subscription?${params}`, {
+  return apiRequest(`/schedule/subscription?${params}`, "Не удалось отключить расписание", {
     method: "DELETE",
-    headers: authHeaders(),
   });
-  return handleResponse(res, "Не удалось отключить расписание");
 }
 
 export async function fetchScheduleWeek(weekStart, lessonType = "all") {
@@ -51,8 +29,5 @@ export async function fetchScheduleWeek(weekStart, lessonType = "all") {
     week_start: weekStart,
     lesson_type: lessonType,
   });
-  const res = await fetch(`${API_URL}/schedule/week?${params}`, {
-    headers: authHeaders(),
-  });
-  return handleResponse(res, "Не удалось загрузить расписание на неделю");
+  return apiRequest(`/schedule/week?${params}`, "Не удалось загрузить расписание на неделю");
 }

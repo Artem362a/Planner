@@ -1,15 +1,4 @@
-import { handleResponse } from "./client";
-
-const API_URL = "/api";
-
-function getAuthHeaders(extraHeaders = {}) {
-  const token = localStorage.getItem("access_token");
-
-  return {
-    ...extraHeaders,
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
+import { apiRequest } from "./client";
 
 export async function submitFeedback({ category, type, name, contact, message, screenshots = [] }) {
   const formData = new FormData();
@@ -22,46 +11,27 @@ export async function submitFeedback({ category, type, name, contact, message, s
     formData.append("screenshots", file);
   }
 
-  const res = await fetch(`${API_URL}/feedback`, {
-    method: "POST",
-    headers: getAuthHeaders(),
-    body: formData,
-  });
-
-  return await handleResponse(res, "Failed to submit feedback");
+  return apiRequest("/feedback", "Failed to submit feedback", { method: "POST", body: formData });
 }
 
-export async function fetchFeedbackList() {
-  const res = await fetch(`${API_URL}/feedback`, {
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to fetch feedback");
+export function fetchFeedbackList() {
+  return apiRequest("/feedback", "Failed to fetch feedback");
 }
 
-
-export async function updateFeedbackStatus(feedbackId, status) {
-  const res = await fetch(`${API_URL}/feedback/${feedbackId}`, {
+export function updateFeedbackStatus(feedbackId, status) {
+  return apiRequest(`/feedback/${feedbackId}`, "Failed to update feedback status", {
     method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ status }),
+    body: { status },
   });
-
-  return await handleResponse(res, "Failed to update feedback status");
 }
-export async function fetchMyFeedbackList() {
-  const res = await fetch(`${API_URL}/feedback/my`, {
-    headers: getAuthHeaders(),
-  });
 
-  return await handleResponse(res, "Failed to fetch my feedback");
+export function fetchMyFeedbackList() {
+  return apiRequest("/feedback/my", "Failed to fetch my feedback");
 }
-export async function replyToFeedback(feedbackId, reply) {
-  const res = await fetch(`${API_URL}/feedback/${feedbackId}/reply`, {
+
+export function replyToFeedback(feedbackId, reply) {
+  return apiRequest(`/feedback/${feedbackId}/reply`, "Failed to reply to feedback", {
     method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ reply }),
+    body: { reply },
   });
-
-  return await handleResponse(res, "Failed to reply to feedback");
 }

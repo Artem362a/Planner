@@ -21,3 +21,23 @@ export async function handleResponse(res, errorText, options = {}) {
   }
   return res.json();
 }
+
+// token: null sends the request without authorization. A FormData body goes as is,
+// anything else as JSON.
+export async function apiRequest(
+  path,
+  errorText,
+  { method, body, token = localStorage.getItem("access_token"), signal, skipAuthRedirect } = {}
+) {
+  const isJson = body !== undefined && !(body instanceof FormData);
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: {
+      ...(isJson ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: isJson ? JSON.stringify(body) : body,
+    signal,
+  });
+  return handleResponse(res, errorText, { skipAuthRedirect });
+}

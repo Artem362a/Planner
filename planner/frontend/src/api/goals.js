@@ -1,15 +1,4 @@
-import { handleResponse } from "./client";
-
-const API_URL = "/api";
-
-function getAuthHeaders(extraHeaders = {}) {
-  const token = localStorage.getItem("access_token");
-
-  return {
-    ...extraHeaders,
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
+import { apiRequest } from "./client";
 
 function normalizeGoalPayload(body = {}) {
   return {
@@ -46,133 +35,96 @@ function normalizeGoal(goal) {
 }
 
 export async function fetchGoals() {
-  const res = await fetch(`${API_URL}/goals`, {
-    headers: getAuthHeaders(),
-  });
-
-  const data = await handleResponse(res, "Failed to fetch goals");
+  const data = await apiRequest("/goals", "Failed to fetch goals");
   return Array.isArray(data) ? data.map(normalizeGoal) : [];
 }
 
 export async function createGoal(body) {
-  const res = await fetch(`${API_URL}/goals`, {
+  const data = await apiRequest("/goals", "Failed to create goal", {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(normalizeGoalPayload(body)),
+    body: normalizeGoalPayload(body),
   });
-
-  const data = await handleResponse(res, "Failed to create goal");
   return normalizeGoal(data);
 }
 
 export async function updateGoal(goalId, body) {
-  const res = await fetch(`${API_URL}/goals/${goalId}`, {
+  const data = await apiRequest(`/goals/${goalId}`, "Failed to update goal", {
     method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(normalizeGoalPayload(body)),
+    body: normalizeGoalPayload(body),
   });
-
-  const data = await handleResponse(res, "Failed to update goal");
   return normalizeGoal(data);
 }
 
-export async function deleteGoal(goalId) {
-  const res = await fetch(`${API_URL}/goals/${goalId}`, {
-    method: "DELETE",
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to delete goal");
+export function deleteGoal(goalId) {
+  return apiRequest(`/goals/${goalId}`, "Failed to delete goal", { method: "DELETE" });
 }
 
 export async function toggleGoalFocus(goalId) {
-  const res = await fetch(`${API_URL}/goals/${goalId}/focus`, {
+  const data = await apiRequest(`/goals/${goalId}/focus`, "Failed to toggle goal focus", {
     method: "PATCH",
-    headers: getAuthHeaders(),
   });
-
-  const data = await handleResponse(res, "Failed to toggle goal focus");
   return normalizeGoal(data);
 }
 
 export async function createGoalStage(goalId, body) {
-  const res = await fetch(`${API_URL}/goals/${goalId}/stages`, {
+  const data = await apiRequest(`/goals/${goalId}/stages`, "Failed to create goal stage", {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({
+    body: {
       title: (body.title || "").trim(),
       done: Boolean(body.done),
       planned_date: body.planned_date || null,
       ...(body.order_index != null ? { order_index: body.order_index } : {}),
-    }),
+    },
   });
-
-  const data = await handleResponse(res, "Failed to create goal stage");
   return normalizeGoal(data);
 }
 
 export async function updateGoalStage(goalId, stageId, body) {
-  const res = await fetch(`${API_URL}/goals/${goalId}/stages/${stageId}`, {
+  const data = await apiRequest(`/goals/${goalId}/stages/${stageId}`, "Failed to update goal stage", {
     method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({
+    body: {
       title: (body.title || "").trim(),
       done: Boolean(body.done),
       planned_date: body.planned_date || null,
       ...(body.order_index != null ? { order_index: body.order_index } : {}),
-    }),
+    },
   });
-
-  const data = await handleResponse(res, "Failed to update goal stage");
   return normalizeGoal(data);
 }
 
 export async function deleteGoalStage(goalId, stageId) {
-  const res = await fetch(`${API_URL}/goals/${goalId}/stages/${stageId}`, {
+  const data = await apiRequest(`/goals/${goalId}/stages/${stageId}`, "Failed to delete goal stage", {
     method: "DELETE",
-    headers: getAuthHeaders(),
   });
-
-  const data = await handleResponse(res, "Failed to delete goal stage");
   return normalizeGoal(data);
 }
-export async function fetchGoalsForDay(day) {
-  const res = await fetch(`${API_URL}/goals/day/${day}`, {
-    headers: getAuthHeaders(),
-  });
 
-  const data = await handleResponse(res, "Failed to fetch goals for day");
+export async function fetchGoalsForDay(day) {
+  const data = await apiRequest(`/goals/day/${day}`, "Failed to fetch goals for day");
   return Array.isArray(data) ? data.map(normalizeGoal) : [];
 }
 
 export async function toggleGoalDayItem(body) {
-  const res = await fetch(`${API_URL}/goals/day-item/toggle`, {
+  const data = await apiRequest("/goals/day-item/toggle", "Failed to toggle day goal item", {
     method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
+    body,
   });
-
-  const data = await handleResponse(res, "Failed to toggle day goal item");
   return normalizeGoal(data);
 }
 
-export async function toggleGoalWeekItem(body) {
-  const res = await fetch(`${API_URL}/goals/week-item/toggle`, {
+export function toggleGoalWeekItem(body) {
+  return apiRequest("/goals/week-item/toggle", "Failed to toggle week goal item", {
     method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
+    body,
   });
-
-  return await handleResponse(res, "Failed to toggle week goal item");
 }
 
 // Цели строками недельной сетки: [{ goal_id, title, color, markers: [{ date,
 // kind, stage_id, title, done }] }].
 export async function fetchGoalsWeekGrid(weekStart) {
-  const res = await fetch(`${API_URL}/goals/week-grid?week_start=${weekStart}`, {
-    headers: getAuthHeaders(),
-  });
-
-  const data = await handleResponse(res, "Failed to fetch goals week grid");
+  const data = await apiRequest(
+    `/goals/week-grid?week_start=${weekStart}`,
+    "Failed to fetch goals week grid"
+  );
   return Array.isArray(data) ? data : [];
 }

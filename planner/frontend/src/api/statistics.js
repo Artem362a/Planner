@@ -1,11 +1,4 @@
-import { handleResponse } from "./client";
-
-const API_URL = "/api";
-
-function getAuthHeaders(extraHeaders = {}) {
-  const token = localStorage.getItem("access_token");
-  return { ...extraHeaders, ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-}
+import { apiRequest } from "./client";
 
 export async function fetchStatistics(
   periodDays = 30,
@@ -16,8 +9,5 @@ export async function fetchStatistics(
   if (endDate && !allTime) params.set("end_date", endDate);
   if (allTime) params.set("all_time", "true");
 
-  const res = await fetch(`${API_URL}/statistics?${params.toString()}`, {
-    headers: getAuthHeaders(),
-  });
-  return handleResponse(res, "Ошибка загрузки статистики");
+  return apiRequest(`/statistics?${params.toString()}`, "Ошибка загрузки статистики");
 }
