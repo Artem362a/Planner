@@ -1,28 +1,19 @@
 """Every completion entry point must apply the same day/week/inbox rules."""
-import importlib.util
 from datetime import date, datetime, timedelta
-from pathlib import Path
 
 import pytest
-from sqlalchemy.orm import Session
 
 from db import DaySettings, DayTask, InboxTask, Reminder, WeekTask
+from tests.bot_loader import load_planner_bot
 
 
 @pytest.fixture
 def planner_bot(_txn, monkeypatch):
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:unit-test-token")
-    monkeypatch.setenv("TELEGRAM_PROXY", "")
-    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
-    path = Path(__file__).resolve().parents[2] / "bot" / "bot.py"
-    spec = importlib.util.spec_from_file_location("planner_bot_test", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    monkeypatch.setattr(module, "SessionLocal", lambda: Session(bind=_txn, join_transaction_mode="create_savepoint", autoflush=False))
+    package = load_planner_bot(_txn, monkeypatch)
     try:
-        yield module
+        yield package
     finally:
-        module.bot.stop_bot()
+        package.client.bot.stop_bot()
 
 
 @pytest.mark.parametrize("entry_point", ["api_ack", "bot_ack", "bot_toggle"])
@@ -55,9 +46,9 @@ def test_completion_syncs_week_and_inbox(
     else:
         bot = request.getfixturevalue("planner_bot")
         if entry_point == "bot_ack":
-            assert bot._ack_reminder(uid, reminder_id, "done") == ("ok", None)
+            assert bot.reminders.ack_reminder(uid, reminder_id, "done") == ("ok", None)
         else:
-            assert bot._toggle_day_task(uid, task_ids[1]) is True
+            assert bot.plan.toggle_day_task(uid, task_ids[1]) is True
 
     db.expire_all()
     assert db.get(DayTask, task_ids[1]).status == 1
@@ -73,7 +64,7 @@ def test_completion_syncs_week_and_inbox(
         assert db.get(DayTask, task_ids[2]).status == 0
     if entry_point == "bot_toggle":
         assert db.get(Reminder, reminder_id) is None
-        assert bot._toggle_day_task(uid, task_ids[1]) is True
+        assert bot.plan.toggle_day_task(uid, task_ids[1]) is True
         db.expire_all()
         assert db.get(WeekTask, week_id).status == 0
         assert db.query(DayTask).filter(DayTask.source_week_task_id == week_id, DayTask.day > start + timedelta(days=1)).count() == 1

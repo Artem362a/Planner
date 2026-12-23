@@ -3,19 +3,18 @@
 from __future__ import annotations
 
 import html
-import importlib.util
 import logging
 import re
+import subprocess
+import sys
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import requests
 from sqlalchemy import delete, event
-from sqlalchemy.orm import Session
-from telebot import types
+from telebot import apihelper, types
 from telebot.apihelper import ApiTelegramException
 
 from db import (
@@ -29,30 +28,18 @@ from db import (
     WeekTask,
     engine,
 )
-
-TOKEN = "123456:unit-test-token"
+from tests.bot_loader import BOT_DIR, TOKEN, load_planner_bot
 
 
 @pytest.fixture
 def planner_bot(_txn, monkeypatch):
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", TOKEN)
-    monkeypatch.setenv("TELEGRAM_PROXY", "")
-    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
-    path = Path(__file__).resolve().parents[2] / "bot" / "bot.py"
-    spec = importlib.util.spec_from_file_location("planner_bot_test", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    monkeypatch.setattr(
-        module,
-        "SessionLocal",
-        lambda: Session(bind=_txn, join_transaction_mode="create_savepoint", autoflush=False),
-    )
+    package = load_planner_bot(_txn, monkeypatch)
     closed_port = "http://127.0.0.1:9"
-    monkeypatch.setattr(module.apihelper, "proxy", {"https": closed_port, "http": closed_port})
+    monkeypatch.setattr(apihelper, "proxy", {"https": closed_port, "http": closed_port})
     try:
-        yield module
+        yield package
     finally:
-        module.bot.stop_bot()
+        package.client.bot.stop_bot()
 
 
 @contextmanager
@@ -82,9 +69,9 @@ def _link(db, user, chat="1", **kw):
 def _tick(bot, n=1):
     """Проходы _reminders_loop."""
     for _ in range(n):
-        bot._retry_failed_sends()
-        bot._deliver_due_reminders()
-        bot._redeliver_unacked()
+        bot.retries.retry_failed_sends()
+        bot.reminder_delivery._deliver_due_reminders()
+        bot.reminder_delivery._redeliver_unacked()
 
 
 def _bell_count(db, user):
@@ -103,7 +90,7 @@ class TestRecurringDelivery:
         self, planner_bot, db, user, monkeypatch, with_telegram, unit, step
     ):
         messages = []
-        monkeypatch.setattr(planner_bot.bot, "send_message", lambda *a, **k: messages.append(a))
+        monkeypatch.setattr(planner_bot.client.bot, "send_message", lambda *a, **k: messages.append(a))
         if with_telegram:
             _link(db, user)
         planned = self._planned()
@@ -126,7 +113,7 @@ class TestRecurringDelivery:
     def test_downtime_delivers_only_the_latest_occurrence(
         self, planner_bot, db, user, monkeypatch, sent
     ):
-        monkeypatch.setattr(planner_bot.bot, "send_message", lambda *a, **k: None)
+        monkeypatch.setattr(planner_bot.client.bot, "send_message", lambda *a, **k: None)
         planned = self._planned()
         fired = planned - timedelta(days=5)
         row = Reminder(
@@ -154,28 +141,28 @@ class TestLogsHideSecrets:
         db.commit()
 
     def _digest(self, bot, db, user):
-        bot._send_daily_digest()
+        bot.digest._send_daily_digest()
 
     def _goal(self, bot, db, user):
         db.add(Goal(user_id=user.id, title=SECRET_TEXT, status="active", target_date=date.today()))
         db.commit()
-        bot._send_goal_deadline_alerts()
+        bot.digest._send_goal_deadline_alerts()
 
     def _due(self, bot, db, user):
         self._reminder(db, user)
-        bot._deliver_due_reminders()
+        bot.reminder_delivery._deliver_due_reminders()
 
     def _repeat(self, bot, db, user):
         self._reminder(db, user, sent=True, sent_at=datetime.now() - timedelta(minutes=40))
-        bot._redeliver_unacked()
+        bot.reminder_delivery._redeliver_unacked()
 
     def _schedule(self, bot, db, user):
         db.add(ScheduleSyncAlert(user_id=user.id, message=SECRET_TEXT))
         db.commit()
-        bot._deliver_schedule_alerts()
+        bot.schedule_alerts._deliver_schedule_alerts()
 
     def _commands(self, bot, db, user):
-        bot._set_commands()
+        bot.startup._set_commands()
 
     # Прокси закрыт, поэтому requests поднимает настоящий ProxyError с URL запроса.
     @pytest.mark.parametrize(
@@ -191,24 +178,24 @@ class TestLogsHideSecrets:
         assert SECRET_TEXT not in out
 
     def test_telegram_error_keeps_code_and_description(self, planner_bot):
-        error = planner_bot.apihelper.ApiTelegramException(
+        error = apihelper.ApiTelegramException(
             "sendMessage", None, {"error_code": 403, "description": "Forbidden: bot was blocked"}
         )
-        described = planner_bot._describe_error(error)
+        described = planner_bot.client.describe_error(error)
         assert "403" in described
         assert "Forbidden: bot was blocked" in described
 
     def test_polling_crash_ends_without_traceback(self, planner_bot, monkeypatch, capsys):
-        for name in ("_set_commands", "_digest_loop", "_reminders_loop", "_schedule_alerts_loop"):
-            monkeypatch.setattr(planner_bot, name, lambda: None)
-        monkeypatch.setattr(planner_bot.bot, "get_updates", lambda *a, **k: [])
+        for name in ("_set_commands", "digest_loop", "reminders_loop", "schedule_alerts_loop"):
+            monkeypatch.setattr(planner_bot.startup, name, lambda: None)
+        monkeypatch.setattr(planner_bot.client.bot, "get_updates", lambda *a, **k: [])
 
         def crash(*args, **kwargs):
             raise requests.exceptions.ProxyError(SECRET_URL)
 
-        monkeypatch.setattr(planner_bot.bot, "infinity_polling", crash)
+        monkeypatch.setattr(planner_bot.client.bot, "infinity_polling", crash)
         with pytest.raises(SystemExit) as stopped:
-            planner_bot.main()
+            planner_bot.startup.main()
         assert stopped.value.code == 1
         assert stopped.value.__suppress_context__
         out = "".join(capsys.readouterr())
@@ -246,12 +233,12 @@ class TestLinkCodes:
     @pytest.fixture(autouse=True)
     def replies(self, planner_bot, monkeypatch):
         sent = []
-        monkeypatch.setattr(planner_bot.bot, "send_message", lambda chat, text, **k: sent.append(text))
-        monkeypatch.setattr(planner_bot.bot, "reply_to", lambda msg, text, **k: sent.append(text))
+        monkeypatch.setattr(planner_bot.client.bot, "send_message", lambda chat, text, **k: sent.append(text))
+        monkeypatch.setattr(planner_bot.client.bot, "reply_to", lambda msg, text, **k: sent.append(text))
         return sent
 
     def _start(self, bot, code, *, sender=5, chat=None):
-        bot.handle_start(
+        bot.handlers.handle_start(
             SimpleNamespace(
                 text=f"/start {code}",
                 chat=SimpleNamespace(id=chat or sender),
@@ -287,7 +274,7 @@ class TestLinkCodes:
         row = _link(db, user, chat=None, link_code="000200", link_code_expires=self._expires())
         for _ in range(6):
             self._start(planner_bot, "999999")
-        monkeypatch.setattr(planner_bot, "LINK_ATTEMPTS_WINDOW", timedelta(0))
+        monkeypatch.setattr(planner_bot.linking, "LINK_ATTEMPTS_WINDOW", timedelta(0))
         self._start(planner_bot, "000200")
         db.expire_all()
         assert row.chat_id == "5"
@@ -382,10 +369,10 @@ class TestDigestLoop:
                 if left[0] <= 0:
                     raise _StopLoop
 
-            monkeypatch.setattr(planner_bot, "_time", SimpleNamespace(sleep=sleep))
-            monkeypatch.setattr(planner_bot, "DIGEST_HOUR", datetime.now().hour)
+            monkeypatch.setattr(planner_bot.digest, "time", SimpleNamespace(sleep=sleep))
+            monkeypatch.setattr(planner_bot.digest, "DIGEST_HOUR", datetime.now().hour)
             with pytest.raises(_StopLoop):
-                planner_bot._digest_loop()
+                planner_bot.digest.digest_loop()
 
         return run
 
@@ -393,7 +380,7 @@ class TestDigestLoop:
     def sent(self, planner_bot, monkeypatch):
         messages = []
         monkeypatch.setattr(
-            planner_bot.bot, "send_message", lambda chat, text, **k: messages.append(text)
+            planner_bot.client.bot, "send_message", lambda chat, text, **k: messages.append(text)
         )
         return messages
 
@@ -420,7 +407,7 @@ class TestDigestLoop:
             return run
 
         for name in calls:
-            monkeypatch.setattr(planner_bot, name, step(name))
+            monkeypatch.setattr(planner_bot.digest, name, step(name))
         run_loop(5)
         assert calls.pop(failing) == 3
         assert list(calls.values()) == [1]
@@ -450,7 +437,7 @@ class TestDigestLoop:
             )
         )
         db.commit()
-        planner_bot._send_goal_deadline_alerts()
+        planner_bot.digest._send_goal_deadline_alerts()
         assert self._goal_bells(db, user) == 2
 
 
@@ -483,7 +470,7 @@ class TestFailedSends:
     @pytest.fixture
     def telegram(self, planner_bot, monkeypatch):
         fake = _Telegram(NETWORK_DOWN)
-        monkeypatch.setattr(planner_bot.bot, "send_message", fake)
+        monkeypatch.setattr(planner_bot.client.bot, "send_message", fake)
         return fake
 
     def _due(self, db, user, repeat_min=0):
@@ -526,11 +513,11 @@ class TestFailedSends:
         row = self._due(db, user)
         _tick(planner_bot)
         if change == "ack":
-            planner_bot._ack_reminder(user.id, row.id, "read")
+            planner_bot.reminders.ack_reminder(user.id, row.id, "read")
         elif change == "snooze":
-            planner_bot._snooze_reminder(user.id, row.id, datetime.now() + timedelta(hours=1))
+            planner_bot.reminders.snooze_reminder(user.id, row.id, datetime.now() + timedelta(hours=1))
         elif change == "delete":
-            planner_bot._delete_reminder(user.id, row.id)
+            planner_bot.reminders.delete_reminder(user.id, row.id)
         else:
             db.query(TelegramLink).delete()
             db.commit()
@@ -550,15 +537,15 @@ class TestFailedSends:
     def test_retry_gives_up_with_age(self, planner_bot, db, user, telegram, monkeypatch):
         self._due(db, user)
         _tick(planner_bot)
-        monkeypatch.setattr(planner_bot, "RETRY_MAX_AGE", timedelta(0))
+        monkeypatch.setattr(planner_bot.retries, "RETRY_MAX_AGE", timedelta(0))
         telegram.error = None
         _tick(planner_bot, 2)
         assert telegram.sent == []
 
     def test_queue_is_bounded(self, planner_bot, user):
-        for n in range(planner_bot.RETRY_QUEUE_SIZE + 5):
-            planner_bot._queue_retry(user.id, str(n))
-        assert len(planner_bot._retry_queue) == planner_bot.RETRY_QUEUE_SIZE
+        for n in range(planner_bot.retries.RETRY_QUEUE_SIZE + 5):
+            planner_bot.retries.queue_retry(user.id, str(n))
+        assert len(planner_bot.retries.retry_queue) == planner_bot.retries.RETRY_QUEUE_SIZE
 
     def test_repeats_wait_for_the_first_message(self, planner_bot, db, user, telegram):
         row = self._due(db, user, repeat_min=30)
@@ -609,7 +596,7 @@ class TestFailedSends:
         _link(db, user)
         db.add(Goal(user_id=user.id, title="G", status="active", target_date=date.today()))
         db.commit()
-        planner_bot._send_goal_deadline_alerts()
+        planner_bot.digest._send_goal_deadline_alerts()
         telegram.error = None
         _tick(planner_bot, 2)
         assert len(telegram.sent) == 1
@@ -620,7 +607,7 @@ class TestScheduleAlerts:
     @pytest.fixture
     def telegram(self, planner_bot, monkeypatch):
         fake = _Telegram()
-        monkeypatch.setattr(planner_bot.bot, "send_message", fake)
+        monkeypatch.setattr(planner_bot.client.bot, "send_message", fake)
         return fake
 
     def _alert(self, db, user, **kw):
@@ -635,10 +622,10 @@ class TestScheduleAlerts:
         rows = [self._alert(db, user), self._alert(db, user)]
         telegram.error = error
         for _ in range(12):
-            planner_bot._deliver_schedule_alerts()
+            planner_bot.schedule_alerts._deliver_schedule_alerts()
         assert telegram.attempts == 12  # один запрос за проход, пока Telegram недоступен
         telegram.error = None
-        planner_bot._deliver_schedule_alerts()
+        planner_bot.schedule_alerts._deliver_schedule_alerts()
         db.expire_all()
         assert all(row.telegram_sent_at is not None for row in rows)
         assert len(telegram.sent) == 2
@@ -648,14 +635,14 @@ class TestScheduleAlerts:
         self._alert(db, user)
         telegram.error = _api_error(403)
         for _ in range(15):
-            planner_bot._deliver_schedule_alerts()
+            planner_bot.schedule_alerts._deliver_schedule_alerts()
         assert telegram.attempts == 10
 
     def test_stale_alert_does_not_hold_the_queue(self, planner_bot, db, user, telegram):
         _link(db, user)
-        expired = datetime.utcnow() - planner_bot.SCHEDULE_ALERT_MAX_AGE - timedelta(minutes=1)
+        expired = datetime.utcnow() - planner_bot.schedule_alerts.SCHEDULE_ALERT_MAX_AGE - timedelta(minutes=1)
         self._alert(db, user, created_at=expired)
-        planner_bot._deliver_schedule_alerts()
+        planner_bot.schedule_alerts._deliver_schedule_alerts()
         assert telegram.attempts == 0
 
 
@@ -670,10 +657,10 @@ class _Chat:
         self.bot = module
         self.sent, self.edits, self.answers = [], [], []
         self._id = 1000
-        module.bot.threaded = False
-        monkeypatch.setattr(module.bot, "send_message", self._send)
-        monkeypatch.setattr(module.bot, "edit_message_text", self._edit)
-        monkeypatch.setattr(module.bot, "answer_callback_query", self._answer)
+        module.client.bot.threaded = False
+        monkeypatch.setattr(module.client.bot, "send_message", self._send)
+        monkeypatch.setattr(module.client.bot, "edit_message_text", self._edit)
+        monkeypatch.setattr(module.client.bot, "answer_callback_query", self._answer)
 
     @staticmethod
     def _check(text, markup):
@@ -708,7 +695,7 @@ class _Chat:
         chat = types.Chat(id=CHAT, type="private")
         message = types.Message(self._next(), user, 0, chat, "text", {}, "")
         message.text = text
-        self.bot.bot.process_new_messages([message])
+        self.bot.client.bot.process_new_messages([message])
 
     def press(self, message, label=None, index=0):
         buttons = [b for row in message.reply_markup.keyboard for b in row]
@@ -716,7 +703,7 @@ class _Chat:
         self.press_data(message, button.callback_data)
 
     def press_data(self, message, data):
-        self.bot.bot.process_new_callback_query(
+        self.bot.client.bot.process_new_callback_query(
             [SimpleNamespace(id="1", data=data, message=message)]
         )
 
@@ -731,8 +718,8 @@ class TestMenuButtonsDuringInput:
     """Кнопка нижнего меню во время ожидания текста — навигация, а не ввод."""
 
     def test_inbox_prompt(self, chat, db):
-        chat.say(chat.bot.BTN_INBOX)
-        chat.say(chat.bot.BTN_TODAY)
+        chat.say(chat.bot.keyboards.BTN_INBOX)
+        chat.say(chat.bot.keyboards.BTN_TODAY)
         assert db.query(InboxTask).count() == 0
         assert "На сегодня задач нет" in chat.sent[-1].text
         chat.say("обычный текст")
@@ -741,16 +728,14 @@ class TestMenuButtonsDuringInput:
 
     @pytest.mark.parametrize("button", ["BTN_DAY", "BTN_WEEK"])
     def test_name_prompt(self, chat, button):
-        chat.say(getattr(chat.bot, button))
-        chat.say(chat.bot.BTN_TODAY)
+        chat.say(getattr(chat.bot.keyboards, button))
+        chat.say(chat.bot.keyboards.BTN_TODAY)
         assert "На сегодня задач нет" in chat.sent[-1].text
 
     def test_inline_add_prompt(self, chat, db):
-        menu = SimpleNamespace(
-            chat=SimpleNamespace(id=CHAT), message_id=1, reply_markup=chat.bot._menu_keyboard()
-        )
-        chat.press(menu, "➕ Задача в план дня")
-        chat.say(chat.bot.BTN_TODAY)
+        old_menu = SimpleNamespace(chat=SimpleNamespace(id=CHAT), message_id=1)
+        chat.press_data(old_menu, "menu:add")
+        chat.say(chat.bot.keyboards.BTN_TODAY)
         assert db.query(DayTask).count() == 0
         assert "На сегодня задач нет" in chat.sent[-1].text
 
@@ -758,12 +743,12 @@ class TestMenuButtonsDuringInput:
         chat.say("/remind")
         chat.say("позвонить")
         chat.press(chat.sent[-1], "Завтра")
-        chat.say(chat.bot.BTN_TODAY)
+        chat.say(chat.bot.keyboards.BTN_TODAY)
         assert "На сегодня задач нет" in chat.sent[-1].text
 
     def test_same_button_twice_saves_the_text_once(self, chat, db):
-        chat.say(chat.bot.BTN_INBOX)
-        chat.say(chat.bot.BTN_INBOX)
+        chat.say(chat.bot.keyboards.BTN_INBOX)
+        chat.say(chat.bot.keyboards.BTN_INBOX)
         chat.say("молоко")
         assert [task.title for task in db.query(InboxTask)] == ["молоко"]
 
@@ -780,11 +765,11 @@ class TestDayPicker:
             def today(cls):
                 return date.today() + timedelta(days=1)
 
-        monkeypatch.setattr(chat.bot, "date", Tomorrow)
+        monkeypatch.setattr(chat.bot.handlers, "date", Tomorrow)
 
     def test_open_pickers_keep_their_own_text(self, chat, db):
-        first = self._open(chat, chat.bot.BTN_DAY, "A")
-        second = self._open(chat, chat.bot.BTN_WEEK, "B")
+        first = self._open(chat, chat.bot.keyboards.BTN_DAY, "A")
+        second = self._open(chat, chat.bot.keyboards.BTN_WEEK, "B")
         chat.press(first, "Завтра")
         assert [task.title for task in db.query(DayTask)] == ["A"]
         assert db.query(WeekTask).count() == 0
@@ -792,21 +777,21 @@ class TestDayPicker:
         assert [week.name for week in db.query(WeekTask)] == ["B"]
 
     def test_cancel_drops_only_its_own_picker(self, chat, db):
-        first = self._open(chat, chat.bot.BTN_DAY, "A")
-        second = self._open(chat, chat.bot.BTN_WEEK, "B")
+        first = self._open(chat, chat.bot.keyboards.BTN_DAY, "A")
+        second = self._open(chat, chat.bot.keyboards.BTN_WEEK, "B")
         chat.press(first, "✖ Отмена")
         chat.press(second, "Завтра")
         assert [week.name for week in db.query(WeekTask)] == ["B"]
 
     def test_picker_works_once(self, chat, db):
-        picker = self._open(chat, chat.bot.BTN_DAY, "A")
+        picker = self._open(chat, chat.bot.keyboards.BTN_DAY, "A")
         chat.press(picker, "Завтра")
         chat.press(picker, "Завтра")
         assert db.query(DayTask).count() == 1
         assert "Сессия истекла" in chat.answers[-1]
 
     def test_button_keeps_its_date_after_midnight(self, chat, db, monkeypatch):
-        picker = self._open(chat, chat.bot.BTN_DAY, "A")
+        picker = self._open(chat, chat.bot.keyboards.BTN_DAY, "A")
         shown = date.today() + timedelta(days=2)
         self._pass_midnight(chat, monkeypatch)
         chat.press(picker, index=2)
@@ -823,11 +808,11 @@ class TestDayPicker:
         assert "Во сколько напомнить" in chat.sent[-1].text
 
     def test_abandoned_pickers_are_bounded(self, chat):
-        limit = chat.bot.PENDING_ADD_PER_CHAT
+        limit = chat.bot.handlers.PENDING_ADD_PER_CHAT
         for n in range(limit + 3):
-            self._open(chat, chat.bot.BTN_DAY, str(n))
-        assert len(chat.bot._pending_add) == limit
-        assert [p["text"] for p in chat.bot._pending_add.values()][-1] == str(limit + 2)
+            self._open(chat, chat.bot.keyboards.BTN_DAY, str(n))
+        assert len(chat.bot.handlers._pending_add) == limit
+        assert [p["text"] for p in chat.bot.handlers._pending_add.values()][-1] == str(limit + 2)
 
 
 class TestPlanButtons:
@@ -902,7 +887,7 @@ class TestPlanButtons:
         db.add(reminder)
         db.commit()
         with _removed_before_lock(task.id):
-            assert chat.bot._ack_reminder(user.id, reminder.id, "done") is None
+            assert chat.bot.reminders.ack_reminder(user.id, reminder.id, "done") is None
 
     def test_buttons_sent_before_the_update_still_toggle(self, chat, db, user):
         task = self._task(db, user)
@@ -938,7 +923,7 @@ class TestOverdueCount:
         )
         db.commit()
         assert len(client.get("/day-tasks/overdue", headers=auth_headers).json()) == expected
-        assert planner_bot._overdue_count(user.id, today) == expected
+        assert planner_bot.plan._overdue_count(user.id, today) == expected
 
     def test_reads_all_week_tasks_at_once(self, planner_bot, db, user):
         today = date.today()
@@ -958,7 +943,7 @@ class TestOverdueCount:
 
         event.listen(engine, "before_cursor_execute", record)
         try:
-            assert planner_bot._overdue_count(user_id, today) == 3
+            assert planner_bot.plan._overdue_count(user_id, today) == 3
         finally:
             event.remove(engine, "before_cursor_execute", record)
         # Сами задачи, начало дней, все строки этих дней и недельные задачи.
@@ -970,7 +955,7 @@ class TestOverdueCount:
 
     def _counts(self, planner_bot, client, user, headers):
         return (
-            planner_bot._overdue_count(user.id, date.today()),
+            planner_bot.plan._overdue_count(user.id, date.today()),
             len(client.get("/day-tasks/overdue", headers=headers).json()),
             client.post("/notifications/overdue-reminder", headers=headers).json()["count"],
         )
@@ -995,7 +980,7 @@ class TestOverdueCount:
 
     def test_empty_day_still_shows_overdue(self, planner_bot, db, user):
         self._task(db, user)
-        text = planner_bot._format_plan(user.id, date.today())
+        text = planner_bot.plan.format_plan(user.id, date.today())
         assert "На сегодня задач нет" in text
         assert "Просрочено задач: <b>1</b>" in text
 
@@ -1020,7 +1005,7 @@ class TestTelegramSizeLimits:
         db.add(DayTask(user_id=user.id, day=date.today() - timedelta(days=1), title="o", status=0))
         db.commit()
         chat.say("/today")
-        chat.bot._send_daily_digest()
+        chat.bot.digest._send_daily_digest()
         assert len(chat.sent) == 2
         for message in chat.sent:
             assert "Просрочено задач" in message.text
@@ -1048,14 +1033,14 @@ class TestTelegramSizeLimits:
         ])
         db.commit()
         _tick(chat.bot)
-        chat.bot._send_goal_deadline_alerts()
-        chat.bot._deliver_schedule_alerts()
+        chat.bot.digest._send_goal_deadline_alerts()
+        chat.bot.schedule_alerts._deliver_schedule_alerts()
         assert len(chat.sent) == 4
         assert _bell_count(db, user) == 2
 
     def test_long_inbox_text_is_kept_in_the_description(self, chat, db):
         text = "начало " + "д" * 4000 + " конец"
-        chat.say(chat.bot.BTN_INBOX)
+        chat.say(chat.bot.keyboards.BTN_INBOX)
         chat.say(text)
         task = db.query(InboxTask).one()
         assert task.title == text[:500]
@@ -1074,7 +1059,7 @@ class TestTelegramSizeLimits:
 
     @pytest.mark.parametrize("button, model", [("BTN_DAY", DayTask), ("BTN_WEEK", WeekTask)])
     def test_shortened_picked_task_is_reported(self, chat, db, button, model):
-        chat.say(getattr(chat.bot, button))
+        chat.say(getattr(chat.bot.keyboards, button))
         chat.say("д" * 4090)
         chat.press(chat.sent[-1], "Завтра")
         assert db.query(model).count() == 1
@@ -1103,10 +1088,10 @@ class TestTelegramSizeLimits:
 class TestStartup:
     @pytest.fixture
     def pauses(self, planner_bot, monkeypatch):
-        for name in ("_set_commands", "_digest_loop", "_reminders_loop", "_schedule_alerts_loop"):
-            monkeypatch.setattr(planner_bot, name, lambda: None)
+        for name in ("_set_commands", "digest_loop", "reminders_loop", "schedule_alerts_loop"):
+            monkeypatch.setattr(planner_bot.startup, name, lambda: None)
         slept = []
-        monkeypatch.setattr(planner_bot, "_time", SimpleNamespace(sleep=slept.append))
+        monkeypatch.setattr(planner_bot.startup, "time", SimpleNamespace(sleep=slept.append))
         return slept
 
     def _run(self, bot, monkeypatch, outage):
@@ -1119,11 +1104,11 @@ class TestStartup:
                 raise requests.exceptions.ConnectionError(SECRET_URL)
             return []
 
-        monkeypatch.setattr(bot.bot, "get_updates", get_updates)
+        monkeypatch.setattr(bot.client.bot, "get_updates", get_updates)
         monkeypatch.setattr(
-            bot.bot, "infinity_polling", lambda **kw: calls.append(("polling", kw.get("skip_pending")))
+            bot.client.bot, "infinity_polling", lambda **kw: calls.append(("polling", kw.get("skip_pending")))
         )
-        bot.main()
+        bot.startup.main()
         return calls
 
     def test_outage_is_waited_out_with_backoff(self, planner_bot, monkeypatch, pauses, capsys):
@@ -1139,3 +1124,117 @@ class TestStartup:
         calls = self._run(planner_bot, monkeypatch, outage=0)
         assert calls == [("get_updates", -1), ("polling", None)]
         assert pauses == []
+
+
+# telebot берёт первый подходящий обработчик, поэтому порядок — часть поведения.
+MESSAGE_HANDLERS = [
+    ("handle_start", ["start"]),
+    ("handle_help", ["help"]),
+    ("handle_menu", ["menu"]),
+    ("handle_main_buttons", None),
+    ("handle_remind", ["remind"]),
+    ("handle_reminders", ["reminders"]),
+    ("handle_add", ["add"]),
+    ("handle_today", ["today"]),
+    ("handle_inbox", ["inbox", "in"]),
+    ("handle_text", None),
+]
+CALLBACK_HANDLERS = [
+    ("cb_pick", "pick:2026-01-01"),
+    ("cb_reminders", "rem:new"),
+    ("cb_toggle", "tgl:1:1"),
+    ("cb_capture", "cap:in"),
+    ("cb_menu", "menu:today"),
+    ("cb_snooze", "rsnz:1:10"),
+    ("cb_ack", "rack:1:done"),
+]
+
+# Настоящий запуск файла, но вместо Telegram и фоновых потоков — печать.
+RUN_ENTRY_POINT = """
+import runpy, sys, threading, telebot
+
+start_thread = threading.Thread.start
+
+def start(self):
+    if type(self) is threading.Thread:
+        print("thread", self._target.__name__)
+    else:
+        start_thread(self)
+
+threading.Thread.start = start
+telebot.TeleBot.set_my_commands = lambda self, commands: print("commands", *[c.command for c in commands])
+telebot.TeleBot.get_updates = lambda self, offset: print("get_updates", offset)
+telebot.TeleBot.infinity_polling = lambda self, timeout: print(
+    "polling", len(self.message_handlers), len(self.callback_query_handlers)
+)
+sys.path[0] = sys.argv[1]
+runpy.run_path(sys.argv[1] + "/bot.py", run_name="__main__")
+"""
+
+
+class TestHandlers:
+    def test_message_handlers_keep_their_order(self, planner_bot):
+        handlers = planner_bot.client.bot.message_handlers
+        assert [
+            (h["function"].__name__, h["filters"].get("commands")) for h in handlers
+        ] == MESSAGE_HANDLERS
+        assert all(h["filters"]["content_types"] == ["text"] for h in handlers)
+
+    @pytest.mark.parametrize(
+        "text, expected",
+        [
+            ("/start 000001", "handle_start"),
+            ("/help", "handle_help"),
+            ("/menu", "handle_menu"),
+            ("🗓 Сегодня", "handle_main_buttons"),
+            ("📥 Входящие", "handle_main_buttons"),
+            ("➕ В день", "handle_main_buttons"),
+            ("📅 В неделю", "handle_main_buttons"),
+            ("⏰ Напоминание", "handle_main_buttons"),
+            ("❓ Помощь", "handle_main_buttons"),
+            ("/remind", "handle_remind"),
+            ("/reminders", "handle_reminders"),
+            ("/add молоко", "handle_add"),
+            ("/today", "handle_today"),
+            ("/inbox молоко", "handle_inbox"),
+            ("/in молоко", "handle_inbox"),
+            ("/unknown", "handle_text"),
+            ("молоко", "handle_text"),
+        ],
+    )
+    def test_text_reaches_its_handler(self, planner_bot, text, expected):
+        bot = planner_bot.client.bot
+        message = SimpleNamespace(text=text, content_type="text", chat=SimpleNamespace(type="private"))
+        matching = [h for h in bot.message_handlers if bot._test_message_handler(h, message)]
+        assert matching[0]["function"].__name__ == expected
+        assert matching[-1]["function"].__name__ == "handle_text"
+
+    def test_each_callback_has_exactly_one_handler(self, planner_bot):
+        handlers = planner_bot.client.bot.callback_query_handlers
+        assert [h["function"].__name__ for h in handlers] == [name for name, _ in CALLBACK_HANDLERS]
+        for name, data in CALLBACK_HANDLERS:
+            call = SimpleNamespace(data=data)
+            matching = [h for h in handlers if h["filters"]["func"](call)]
+            assert [h["function"].__name__ for h in matching] == [name]
+
+
+def test_entry_point_starts_as_a_script(monkeypatch):
+    """Как в docker-compose: рабочая папка — backend, запускается bot/bot.py."""
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv("TELEGRAM_PROXY", "")
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+    result = subprocess.run(
+        [sys.executable, "-c", RUN_ENTRY_POINT, str(BOT_DIR)],
+        cwd=BOT_DIR.parent / "backend", capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "commands menu today add remind reminders inbox help",
+        "thread digest_loop",
+        "thread reminders_loop",
+        "thread schedule_alerts_loop",
+        "get_updates -1",
+        "Telegram bot started (long polling)…",
+        f"polling {len(MESSAGE_HANDLERS)} {len(CALLBACK_HANDLERS)}",
+    ]
