@@ -793,8 +793,9 @@ def edit_week_task(
         row = week_tasks.get_own_week_task(db, user.id, task_id)
         new_type = task_type if task_type is not None else row.task_type
         # Day instances follow repeat_days whatever the type is, so a task that
-        # is no longer recurring must not keep its old weekdays.
-        kept_days = (row.repeat_days or []) if new_type == "recurring" else []
+        # stops being recurring must not keep its old weekdays.
+        stops_recurring = row.task_type == "recurring" and new_type != "recurring"
+        kept_days = [] if stops_recurring else (row.repeat_days or [])
         body = WeekTaskIn(
             name=name if name is not None else row.name,
             start_date=start_date if start_date is not None else row.start_date,

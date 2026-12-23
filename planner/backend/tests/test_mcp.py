@@ -598,6 +598,26 @@ def test_week_task_that_stops_recurring_covers_its_whole_range(mcp_user, db, tas
     assert [day.weekday() for (day,) in days] == list(range(7))
 
 
+@pytest.mark.parametrize("task_type, extra, edit", [
+    ("normal", {}, {"name": "Read more"}),
+    ("volume", {"volume_value": 100}, {"name": "Read more"}),
+    ("volume", {"volume_value": 100}, {"task_type": "normal"}),
+])
+def test_week_task_edit_keeps_the_weekdays_of_a_non_recurring_task(mcp_user, db, task_type, extra, edit):
+    monday = date.today() + timedelta(days=14 - date.today().weekday())
+    created = mcp_server.create_week_task(
+        "Read", monday, monday + timedelta(days=6), task_type=task_type, repeat_days=[0, 2], **extra,
+    )
+
+    edited = mcp_server.edit_week_task(created["id"], **edit)
+    assert edited["repeat_days"] == [0, 2]
+    db.expire_all()
+    days = db.query(DayTask.day).filter(
+        DayTask.source_week_task_id == created["id"]
+    ).order_by(DayTask.day)
+    assert [day.weekday() for (day,) in days] == [0, 2]
+
+
 def test_audit_log_hides_every_free_text_argument(client, mcp_user, auth_headers):
     # A new string argument must be redacted or, if it holds no user text, listed here.
     technical = {
