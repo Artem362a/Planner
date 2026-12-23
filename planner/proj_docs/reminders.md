@@ -32,7 +32,7 @@
 
 ## Доставка
 
-Фоновый поток бота `_reminders_loop` (`bot.py`), тик ~30 секунд, два прохода:
+Фоновый поток бота `reminders_loop` (`planner_bot/reminder_delivery.py`), тик ~30 секунд, два прохода:
 
 1. **Первая доставка** (`_deliver_due_reminders`): `sent=false AND remind_at <= now`
    → `Notification`+`NotificationRecipient` (колокольчик) + сообщение в TG

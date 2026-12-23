@@ -1,7 +1,7 @@
 """Правила повторяющихся напоминаний.
 
-Общая логика для backend (services/reminders.py) и бота (bot/bot.py):
-оба перепланируют повторяющееся напоминание на следующее срабатывание.
+Общая логика для backend (services/reminders.py) и бота
+(planner_bot/reminder_delivery.py): оба перепланируют повторяющееся напоминание на следующее срабатывание.
 """
 
 from __future__ import annotations

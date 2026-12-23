@@ -9,12 +9,13 @@ Day Plan — персональный планировщик: план на де
 |---|---|---|
 | Frontend | React 19, Vite 7, antd, Tailwind, PWA (vite-plugin-pwa) | статика на VDS (nginx, `/var/www/planner`) |
 | Backend | FastAPI, SQLAlchemy 2, Alembic, JWT-аутентификация | Docker-контейнер на домашнем ноуте |
-| Telegram-бот | pyTelegramBotAPI (telebot), long polling + 2 фоновых потока | Docker-контейнер на ноуте (network_mode: host) |
+| Telegram-бот | pyTelegramBotAPI (telebot), long polling + 3 фоновых потока | Docker-контейнер на ноуте (network_mode: host) |
 | БД | PostgreSQL 17, 5 доменных схем | Docker-контейнер на ноуте, volume `postgres_data` |
 
 Backend и бот собираются из одного образа (multi-stage `Dockerfile`),
 различаются командой запуска. Бот ходит в БД напрямую через SQLAlchemy
-(общие модели из `backend/db.py`), а не через REST API.
+(общие модели из `backend/db.py`), а не через REST API. Правила задач и
+напоминаний у REST, MCP и бота общие: все трое вызывают `backend/services/`.
 
 ## Инфраструктура
 
@@ -57,7 +58,8 @@ flowchart LR
 
 ## Запросы фронта к API
 
-Фронт делает запросы на `/api/...` (см. `frontend/src/api/*.js`).
+Фронт делает запросы на `/api/...`: функции лежат в `frontend/src/api/*.js`, а токен,
+JSON и ошибки обрабатывает общий `apiRequest` из `api/client.js`.
 Префикс `/api` срезается прокси: в dev — vite dev server, в prod — nginx на VDS.
 Роуты backend'а живут без префикса (`/auth/login`, `/reminders`, ...).
 Авторизация — `Authorization: Bearer <JWT>`, токен в `localStorage`.
@@ -84,14 +86,19 @@ flowchart TD
 
 ```
 planner/
-├── backend/          # FastAPI: main.py, db.py (модели), routers/, alembic/
+├── backend/          # FastAPI: main.py, db.py (модели), mcp_server.py
 │   ├── routers/      # эндпоинты по доменам (см. api.md)
+│   ├── services/     # логика задач, целей, напоминаний — для REST, MCP и бота
 │   ├── alembic/      # миграции (см. database.md)
 │   └── tests/        # pytest, БД поднимается миграциями в conftest.py
-├── bot/bot.py        # весь бот одним файлом
-├── frontend/         # React SPA (src/pages, src/components, src/api)
-├── proj_docs/        # эта документация
-└── todo.md           # 10-дневный DevOps-план
+├── bot/              # bot.py — точка входа, planner_bot/ — код (см. bot/README.md)
+├── frontend/src/     # React SPA
+│   ├── pages/        # страницы
+│   ├── components/   # компоненты; planning/day и planning/week — планы дня и недели
+│   ├── api/          # запросы к backend, общий помощник — client.js
+│   ├── utils/        # общие даты, время, категории, цвета
+│   └── styles/       # стили по компонентам и страницам
+└── proj_docs/        # эта документация
 docker-compose.yml    # postgres + backend + bot
 Dockerfile            # общий образ backend/bot
 ```

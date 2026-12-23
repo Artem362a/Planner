@@ -100,7 +100,7 @@ class NotificationRecipient(Base):
 class Reminder(Base):
     """Личное напоминание: в назначенное время уходит в колокольчик и в TG-бота.
 
-    Доставку выполняет цикл в planner/bot/bot.py (_reminders_loop) — он же
+    Доставку выполняет reminders_loop в planner_bot/reminder_delivery.py — он же
     создаёт Notification/NotificationRecipient и шлёт сообщение в Telegram.
     remind_at хранится наивным локальным временем сервера (как и остальные
     даты приложения).
