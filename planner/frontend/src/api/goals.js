@@ -95,16 +95,6 @@ export async function toggleGoalFocus(goalId) {
   return normalizeGoal(data);
 }
 
-export async function reorderGoals(orderedIds) {
-  const res = await fetch(`${API_URL}/goals/reorder`, {
-    method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ ordered_ids: orderedIds }),
-  });
-
-  return await handleResponse(res, "Failed to reorder goals");
-}
-
 export async function createGoalStage(goalId, body) {
   const res = await fetch(`${API_URL}/goals/${goalId}/stages`, {
     method: "POST",
@@ -164,14 +154,6 @@ export async function toggleGoalDayItem(body) {
 
   const data = await handleResponse(res, "Failed to toggle day goal item");
   return normalizeGoal(data);
-}
-
-export async function fetchGoalsForWeek(weekStart) {
-  const res = await fetch(`${API_URL}/goals/week?week_start=${weekStart}`, {
-    headers: getAuthHeaders(),
-  });
-
-  return await handleResponse(res, "Failed to fetch goals for week");
 }
 
 export async function toggleGoalWeekItem(body) {

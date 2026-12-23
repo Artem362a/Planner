@@ -19,15 +19,6 @@ export async function fetchMyNotifications() {
   return await handleResponse(res, "Failed to fetch notifications");
 }
 
-export async function markNotificationRead(notificationId) {
-  const res = await fetch(`${API_URL}/notifications/${notificationId}/read`, {
-    method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-  });
-
-  return await handleResponse(res, "Failed to mark notification as read");
-}
-
 export async function fetchUsersForNotifications() {
   const res = await fetch(`${API_URL}/notifications/users`, {
     headers: getAuthHeaders(),
@@ -60,12 +51,4 @@ export async function deleteNotification(notificationId) {
     headers: getAuthHeaders(),
   });
   return await handleResponse(res, "Failed to delete notification");
-}
-
-export async function createOverdueReminder() {
-  const res = await fetch(`${API_URL}/notifications/overdue-reminder`, {
-    method: "POST",
-    headers: getAuthHeaders(),
-  });
-  return await handleResponse(res, "Failed to create overdue reminder");
 }
