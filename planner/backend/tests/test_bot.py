@@ -18,6 +18,7 @@ from telebot import apihelper, types
 from telebot.apihelper import ApiTelegramException
 
 from db import (
+    DaySettings,
     DayTask,
     Goal,
     InboxTask,
@@ -983,6 +984,169 @@ class TestOverdueCount:
         text = planner_bot.plan.format_plan(user.id, date.today())
         assert "На сегодня задач нет" in text
         assert "Просрочено задач: <b>1</b>" in text
+
+
+class TestSavedRows:
+    """Что именно бот пишет в базу: веб показывает эти строки как свои."""
+
+    DAY_TASK_DEFAULTS = {
+        "start_time": None, "start_day_offset": 0, "duration_min": None, "priority": "medium",
+        "category": None, "status": 0, "subtasks": [], "source_inbox_task_id": None,
+        "dismissed": False, "volume_done": None, "remind_lead_min": None,
+    }
+
+    @staticmethod
+    def _fields(row, names):
+        return {name: getattr(row, name) for name in names}
+
+    def test_day_task(self, planner_bot, db, user):
+        tomorrow = date.today() + timedelta(days=1)
+        for title in (" A ", "B"):
+            planner_bot.plan.add_day_task(user.id, title, tomorrow)
+        rows = db.query(DayTask).order_by(DayTask.id).all()
+        assert [(r.title, r.day, r.order_index) for r in rows] == [("A", tomorrow, 0), ("B", tomorrow, 1)]
+        assert self._fields(rows[0], self.DAY_TASK_DEFAULTS) == self.DAY_TASK_DEFAULTS
+        assert rows[0].source_week_task_id is None
+
+    def test_day_task_does_not_fix_the_start_of_the_day(self, planner_bot, db, user):
+        planner_bot.plan.add_day_task(user.id, "A", date.today() + timedelta(days=1))
+        assert db.query(DaySettings).count() == 0
+
+    def test_day_task_is_accepted_by_a_full_day(self, planner_bot, db, user):
+        db.add(DayTask(user_id=user.id, day=date.today(), title="long", status=0, duration_min=60 * 60))
+        db.commit()
+        planner_bot.plan.add_day_task(user.id, "A", date.today())
+        assert db.query(DayTask).count() == 2
+
+    def test_week_task(self, planner_bot, db, user):
+        day = date.today() + timedelta(days=1)
+        db.add(DayTask(user_id=user.id, day=day, title="first", status=0, order_index=4))
+        db.commit()
+        for title in (" A ", "B"):
+            planner_bot.plan.add_week_task(user.id, title, day)
+        weeks = db.query(WeekTask).order_by(WeekTask.id).all()
+        assert [(w.name, w.order_index) for w in weeks] == [("A", 0), ("B", 1)]
+        expected = {
+            "start_date": day, "end_date": day, "category": None, "important": False, "status": 0,
+            "task_type": "normal", "repeat_days": [], "volume_value": None, "volume_unit": None,
+            "subtasks": [],
+        }
+        assert self._fields(weeks[0], expected) == expected
+        mirrors = db.query(DayTask).filter(DayTask.source_week_task_id.isnot(None)).order_by(DayTask.id).all()
+        assert [(m.title, m.day, m.order_index, m.source_week_task_id) for m in mirrors] == [
+            ("A", day, 5, weeks[0].id), ("B", day, 6, weeks[1].id)
+        ]
+        assert self._fields(mirrors[0], self.DAY_TASK_DEFAULTS) == self.DAY_TASK_DEFAULTS
+        assert db.query(DaySettings).count() == 0
+
+    def test_inbox_task(self, planner_bot, db, user):
+        planner_bot.plan.add_inbox(user.id, " A ")
+        row = db.query(InboxTask).one()
+        expected = {
+            "title": "A", "description": None, "priority": "medium", "category": None,
+            "subtasks": [], "assigned_at": None, "completed_at": None,
+        }
+        assert self._fields(row, expected) == expected
+        assert abs(row.created_at - datetime.utcnow()) < timedelta(minutes=1)
+
+    def test_reminder(self, chat, db):
+        chat.say("/remind")
+        chat.say("позвонить")
+        chat.press(chat.sent[-1], "Завтра")
+        chat.say("9:05")
+        day = date.today() + timedelta(days=1)
+        row = db.query(Reminder).one()
+        expected = {
+            "text": "позвонить", "remind_at": datetime.combine(day, time(9, 5)), "sent": False,
+            "recur_every": None, "recur_unit": None, "source_task_id": None, "ack": None,
+        }
+        assert self._fields(row, expected) == expected
+        assert (row.kind or "manual") == "manual"
+        assert "в 09:05: <b>позвонить</b>" in chat.sent[-1].text
+
+    def test_time_that_has_passed_is_asked_again(self, chat, db):
+        chat.say("/remind")
+        chat.say("позвонить")
+        chat.press(chat.sent[-1], "Сегодня")
+        chat.say("00:00")
+        assert chat.sent[-1].text == "Это время уже прошло 😅 Пришли другое (ЧЧ:ММ):"
+        assert db.query(Reminder).count() == 0
+        chat.say("/cancel")
+        assert chat.sent[-1].text == "Отменено."
+
+
+class TestReminderAnswers:
+    def _reminder(self, db, user, **kw):
+        fired = datetime.now().replace(second=0, microsecond=0) - timedelta(minutes=5)
+        values = {"text": "r", "remind_at": fired, "sent": True, "sent_at": fired, "repeat_count": 2, **kw}
+        row = Reminder(user_id=user.id, **values)
+        db.add(row)
+        db.commit()
+        return row
+
+    def _press(self, chat, data):
+        message = SimpleNamespace(chat=SimpleNamespace(id=CHAT), message_id=1, html_text="⏰ r")
+        chat.press_data(message, data)
+        return chat.answers[-1]
+
+    @pytest.mark.parametrize("status, answer", [("done", "✅ Сделано"), ("read", "👀 Прочитано")])
+    def test_answer_is_saved(self, chat, db, user, status, answer):
+        row = self._reminder(db, user)
+        assert self._press(chat, f"rack:{row.id}:{status}") == answer
+        assert chat.edits == [f"⏰ r\n\n<i>{answer}</i>"]
+        db.expire_all()
+        assert (row.ack, row.sent) == (status, True)
+        assert row.ack_at is not None
+
+    def test_recurring_answer_names_the_next_time(self, chat, db, user):
+        row = self._reminder(db, user, recur_every=1, recur_unit="day")
+        following = row.remind_at + timedelta(days=1)
+        assert self._press(chat, f"rack:{row.id}:done").endswith(f"следующее {self._label(chat, following)}")
+        db.expire_all()
+        assert (row.remind_at, row.sent, row.ack, row.repeat_count) == (following, False, None, 0)
+
+    def test_answer_to_a_moved_reminder(self, chat, db, user):
+        row = self._reminder(db, user, sent=False)
+        assert self._press(chat, f"rack:{row.id}:done") == "Напоминание уже перенесено"
+        db.expire_all()
+        assert row.ack is None
+
+    @staticmethod
+    def _label(chat, at):
+        return f"{chat.bot.message_text.RU_WD[at.weekday()]} {at:%d.%m %H:%M}"
+
+    def test_snooze_until_tomorrow_morning(self, chat, db, user):
+        row = self._reminder(db, user, ack="read", ack_at=datetime.now())
+        at = datetime.combine(date.today() + timedelta(days=1), time(9, 0))
+        answer = f"Отложено до {self._label(chat, at)}"
+        assert self._press(chat, f"rsnz:{row.id}:tom") == answer
+        assert chat.edits == [f"⏰ r\n\n🔁 <i>{answer}</i>"]
+        db.expire_all()
+        assert (row.remind_at, row.sent, row.sent_at, row.ack, row.ack_at, row.repeat_count) == (
+            at, False, None, None, None, 0
+        )
+
+    def test_snooze_by_minutes_counts_from_now(self, chat, db, user):
+        row = self._reminder(db, user)
+        before = datetime.now().replace(second=0, microsecond=0)
+        self._press(chat, f"rsnz:{row.id}:30")
+        db.expire_all()
+        assert timedelta(minutes=30) <= row.remind_at - before <= timedelta(minutes=31)
+        assert row.remind_at.second == 0
+
+    @pytest.mark.parametrize("action", ["rack:{}:done", "rsnz:{}:30"])
+    def test_other_users_reminder_is_reported_as_deleted(self, chat, db, other_user, action):
+        row = self._reminder(db, other_user)
+        assert self._press(chat, action.format(row.id)) == "Напоминание уже удалено"
+        db.expire_all()
+        assert (row.sent, row.ack) == (True, None)
+
+    def test_delete_button(self, chat, db, user, other_user):
+        own, foreign = self._reminder(db, user), self._reminder(db, other_user)
+        assert self._press(chat, f"rem:del:{foreign.id}") == "Уже удалено"
+        assert self._press(chat, f"rem:del:{own.id}") == "Удалено"
+        assert self._press(chat, f"rem:del:{own.id}") == "Уже удалено"
+        assert [r.id for r in db.query(Reminder)] == [foreign.id]
 
 
 class TestTelegramSizeLimits:
