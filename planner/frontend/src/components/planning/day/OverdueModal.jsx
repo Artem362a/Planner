@@ -10,6 +10,7 @@ import {
 import { errorText } from "../errorText";
 import ErrorNotice from "./ErrorNotice";
 import ModalDialog from "../../ModalDialog";
+import { shiftDateString, todayString } from "../../../utils/dates";
 
 const MONTHS_RU = [
   "января","февраля","марта","апреля","мая","июня",
@@ -19,23 +20,6 @@ const MONTHS_RU = [
 function formatDateShort(dateStr) {
   const [, m, d] = dateStr.split("-").map(Number);
   return `${d} ${MONTHS_RU[m - 1]}`;
-}
-
-function addDaysToToday(n) {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  const y = d.getFullYear();
-  const mo = String(d.getMonth() + 1).padStart(2, "0");
-  const dy = String(d.getDate()).padStart(2, "0");
-  return `${y}-${mo}-${dy}`;
-}
-
-function todayString() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
 }
 
 function OverdueCard({ task, onDismiss, onReschedule, hideDate = false, recurring = false }) {
@@ -127,7 +111,7 @@ function OverdueCard({ task, onDismiss, onReschedule, hideDate = false, recurrin
               <button
                 key={days}
                 className="od-chip"
-                onClick={() => doReschedule(addDaysToToday(days))}
+                onClick={() => doReschedule(shiftDateString(todayString(), days))}
                 disabled={busy}
               >
                 {label}

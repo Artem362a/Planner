@@ -15,23 +15,9 @@ import ModalDialog from "../../components/ModalDialog";
 import PrioritySelect from "../../components/forms/PrioritySelect";
 import { PlusIcon, ChevronIcon, DisclosureIcon } from "../../components/icons";
 import { actionErrorText } from "../../utils/actionError";
+import { formatLocalDate, getMonday, parseLocalDate } from "../../utils/dates";
 
-function formatLocalDate(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-function getMonday(dateStr) {
-  // new Date("ГГГГ-ММ-ДД") — это полночь UTC: западнее Гринвича получился бы предыдущий день.
-  const [y, m, date] = dateStr.split("-").map(Number);
-  const d = new Date(y, m - 1, date);
-  const day = d.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setDate(d.getDate() + diff);
-  return formatLocalDate(d);
-}
+const mondayOf = (dateStr) => formatLocalDate(getMonday(parseLocalDate(dateStr)));
 
 function formatWeekLabel(mondayStr) {
   const [y, m, day] = mondayStr.split("-").map(Number);
@@ -242,10 +228,10 @@ export default function InboxPage() {
 
   function handleAssignWeek() {
     if (!assignWeek || !assignWeekDate) return;
-    assignTask(assignWeek, () => assignInboxToWeek(assignWeek.id, getMonday(assignWeekDate)));
+    assignTask(assignWeek, () => assignInboxToWeek(assignWeek.id, mondayOf(assignWeekDate)));
   }
 
-  const weekLabel = assignWeekDate ? formatWeekLabel(getMonday(assignWeekDate)) : "";
+  const weekLabel = assignWeekDate ? formatWeekLabel(mondayOf(assignWeekDate)) : "";
   const filteredTasks = tasks.filter((task) =>
     (!categoryFilter || task.category === categoryFilter) &&
     (!search.trim() || `${task.title} ${task.description || ""}`.toLocaleLowerCase("ru-RU").includes(search.trim().toLocaleLowerCase("ru-RU")))

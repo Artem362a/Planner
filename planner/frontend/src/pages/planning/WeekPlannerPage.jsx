@@ -21,7 +21,6 @@ import useWeekSchedule from "../../components/planning/week/useWeekSchedule";
 import useWeekTaskEditor from "../../components/planning/week/useWeekTaskEditor";
 import useWeekTemplates from "../../components/planning/week/useWeekTemplates";
 import useWeekView, { useReloadOnReturn } from "../../components/planning/week/useWeekView";
-import { formatLocalDate, parseLocalDate } from "../../components/planning/week/weekDates";
 import {
   categoriesArrayToMap,
   hasVolumeGoal,
@@ -29,7 +28,7 @@ import {
   sortWeekTasks,
 } from "../../components/planning/week/weekTasks";
 import WeekScheduleModal from "../../components/schedule/WeekScheduleModal";
-import { formatPlanDate } from "../../utils/dates";
+import { formatLocalDate, formatPlanDate, parseLocalDate } from "../../utils/dates";
 
 function WeekPlannerPage() {
   const [searchParams] = useSearchParams();

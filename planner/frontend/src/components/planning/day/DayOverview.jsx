@@ -11,6 +11,7 @@ import { calendarDayDiff } from "./dayDates";
 import ErrorNotice from "./ErrorNotice";
 import SubtasksModal from "./SubtasksModal";
 import { useTaskChanges, withSubtaskDone } from "./useTaskChanges";
+import { parseLocalDate } from "../../../utils/dates";
 import {
   addMinutesToTime,
   clockAndDayOffsetToMinutes,
@@ -18,11 +19,6 @@ import {
   splitExtendedMinutes,
   timeStringToMinutes,
 } from "../../../utils/time";
-
-function parseLocalDate(value) {
-  const [year, month, day] = value.split("-").map(Number);
-  return new Date(year, month - 1, day);
-}
 
 function categoriesArrayToMap(items) {
   const result = {};

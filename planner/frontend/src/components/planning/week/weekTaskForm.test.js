@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseLocalDate } from "./weekDates";
+import { parseLocalDate } from "../../../utils/dates";
 import { emptyTaskForm, formToTaskBody, pickRangeDay, taskToForm, toggleRepeatDay } from "./weekTaskForm";
 
 const weekStart = parseLocalDate("2026-10-05");

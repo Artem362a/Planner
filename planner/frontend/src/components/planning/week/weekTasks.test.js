@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getWeekDays, parseLocalDate } from "./weekDates";
+import { parseLocalDate } from "../../../utils/dates";
+import { getWeekDays } from "./weekDates";
 import {
   categoriesArrayToMap, getDefaultCategoryKey, isTaskOverdue, isWeekTaskDone, mergeSavedWeekTask, orderAfterDrag,
   sortWeekTasks, volumeDayIndexes,

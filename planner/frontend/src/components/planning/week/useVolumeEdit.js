@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { formatLocalDate } from "./weekDates";
+import { formatLocalDate } from "../../../utils/dates";
 import { volumeDayIndexes } from "./weekTasks";
 
 /** Окошко отметки объёма: какая задача, какой день и где стоит его клетка. */

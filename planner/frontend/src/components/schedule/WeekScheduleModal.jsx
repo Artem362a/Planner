@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchScheduleWeek } from "../../api/schedule";
+import { shiftDateString } from "../../utils/dates";
 import { ChevronIcon } from "../icons";
 import ModalDialog from "../ModalDialog";
 
@@ -10,16 +11,6 @@ const TYPE_LABELS = {
   lab: "Лабораторная",
   other: "Занятие",
 };
-
-function addDays(dateString, count) {
-  const [year, month, day] = dateString.split("-").map(Number);
-  const value = new Date(year, month - 1, day);
-  value.setDate(value.getDate() + count);
-  const y = value.getFullYear();
-  const m = String(value.getMonth() + 1).padStart(2, "0");
-  const d = String(value.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 function dayLabel(dateString, long = false) {
   const [year, month, day] = dateString.split("-").map(Number);
@@ -99,7 +90,7 @@ export default function WeekScheduleModal({ weekStart, onClose }) {
   }, [currentWeek]);
 
   const days = useMemo(
-    () => Array.from({ length: 7 }, (_, index) => addDays(currentWeek, index)),
+    () => Array.from({ length: 7 }, (_, index) => shiftDateString(currentWeek, index)),
     [currentWeek]
   );
   const slots = useMemo(() => {
@@ -127,7 +118,7 @@ export default function WeekScheduleModal({ weekStart, onClose }) {
   function moveWeek(offset) {
     setLoading(true);
     setError("");
-    setCurrentWeek((value) => addDays(value, offset));
+    setCurrentWeek((value) => shiftDateString(value, offset));
   }
 
   return (

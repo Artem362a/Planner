@@ -13,6 +13,7 @@ import {
   deleteReminder,
   snoozeReminder,
 } from "../api/reminders";
+import { todayString } from "../utils/dates";
 
 function parseLocalDate(dateStr) {
   const [year, month, day] = String(dateStr || "")
@@ -226,13 +227,6 @@ function formatRemindAt(value) {
   const hh = String(dt.getHours()).padStart(2, "0");
   const min = String(dt.getMinutes()).padStart(2, "0");
   return `${RU_WEEKDAYS[dt.getDay()]} ${dd}.${mm} · ${hh}:${min}`;
-}
-
-function todayString() {
-  const now = new Date();
-  const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const dd = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${mm}-${dd}`;
 }
 
 function formatRecurrence(reminder) {

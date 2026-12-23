@@ -16,6 +16,7 @@ import { fetchStatistics } from "../../api/statistics";
 import "../../styles/pages/statistics.css";
 import SuccessesHistory from "./SuccessesHistory";
 import { ChevronIcon } from "../../components/icons";
+import { shiftDateString, todayString } from "../../utils/dates";
 
 const PERIOD_OPTIONS = [
   { label: "7 дней", value: 7 },
@@ -40,24 +41,6 @@ function fmtDuration(value) {
   return `${minutes} мин`;
 }
 
-function toIsoDate(value) {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, "0");
-  const day = String(value.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function todayIso() {
-  return toIsoDate(new Date());
-}
-
-function shiftIsoDate(iso, days) {
-  const [year, month, day] = iso.split("-").map(Number);
-  const value = new Date(year, month - 1, day);
-  value.setDate(value.getDate() + days);
-  return toIsoDate(value);
-}
-
 function daysBetween(startIso, endIso) {
   const [startYear, startMonth, startDay] = startIso.split("-").map(Number);
   const [endYear, endMonth, endDay] = endIso.split("-").map(Number);
@@ -67,8 +50,8 @@ function daysBetween(startIso, endIso) {
 }
 
 function defaultCustomRange() {
-  const end = todayIso();
-  return { start: shiftIsoDate(end, -29), end };
+  const end = todayString();
+  return { start: shiftDateString(end, -29), end };
 }
 
 function fmtPeriodDate(iso) {
@@ -103,7 +86,7 @@ export default function StatisticsPage({ user }) {
   const [activeView, setActiveView] = useState("overview");
   const showSuccesses = Boolean(user?.daily_successes_enabled && activeView === "successes");
   const [period, setPeriod] = useState(30);
-  const [windowEnd, setWindowEnd] = useState(todayIso);
+  const [windowEnd, setWindowEnd] = useState(todayString);
   const [customDraft, setCustomDraft] = useState(defaultCustomRange);
   const [customRange, setCustomRange] = useState(defaultCustomRange);
   const [rangeError, setRangeError] = useState(null);
@@ -130,7 +113,7 @@ export default function StatisticsPage({ user }) {
   };
 
   function changePeriod(value) {
-    const currentEnd = todayIso();
+    const currentEnd = todayString();
     if (
       value === period
       && (value === "all" || value === "custom" || windowEnd === currentEnd)
@@ -144,18 +127,18 @@ export default function StatisticsPage({ user }) {
 
   function shiftPeriod(direction) {
     if (period === "all") return;
-    const currentEnd = todayIso();
+    const currentEnd = todayString();
 
     if (period === "custom") {
       const rangeDays = daysBetween(customRange.start, customRange.end) + 1;
       let shiftDays = direction * rangeDays;
-      const candidateEnd = shiftIsoDate(customRange.end, shiftDays);
+      const candidateEnd = shiftDateString(customRange.end, shiftDays);
       if (candidateEnd > currentEnd) {
         shiftDays = daysBetween(customRange.end, currentEnd);
       }
       const nextRange = {
-        start: shiftIsoDate(customRange.start, shiftDays),
-        end: shiftIsoDate(customRange.end, shiftDays),
+        start: shiftDateString(customRange.start, shiftDays),
+        end: shiftDateString(customRange.end, shiftDays),
       };
       setLoading(true);
       setError(null);
@@ -165,7 +148,7 @@ export default function StatisticsPage({ user }) {
       return;
     }
 
-    const shiftedEnd = shiftIsoDate(windowEnd, direction * period);
+    const shiftedEnd = shiftDateString(windowEnd, direction * period);
     setLoading(true);
     setError(null);
     setWindowEnd(shiftedEnd > currentEnd ? currentEnd : shiftedEnd);
@@ -173,7 +156,7 @@ export default function StatisticsPage({ user }) {
 
   function applyCustomPeriod(event) {
     event.preventDefault();
-    const currentEnd = todayIso();
+    const currentEnd = todayString();
     if (!customDraft.start || !customDraft.end) {
       setRangeError("Выбери обе даты.");
       return;
@@ -221,14 +204,14 @@ export default function StatisticsPage({ user }) {
   const bestDay = data?.best_day
     ? `${fmtDate(data.best_day.date)} · ${data.best_day.completed} задач`
     : "—";
-  const selectedStart = period === "all" ? undefined : period === "custom" ? customRange.start : shiftIsoDate(windowEnd, -(period - 1));
+  const selectedStart = period === "all" ? undefined : period === "custom" ? customRange.start : shiftDateString(windowEnd, -(period - 1));
   const selectedEnd = period === "custom" ? customRange.end : windowEnd;
   const periodCaption = period === "all"
     ? "За всё время"
     : `${fmtPeriodDate(selectedStart)} — ${fmtPeriodDate(selectedEnd)}`;
   const isCurrentPeriod = period === "custom"
-    ? customRange.end >= todayIso()
-    : windowEnd >= todayIso();
+    ? customRange.end >= todayString()
+    : windowEnd >= todayString();
 
   const categoryTotalKey = catMetric === "time" ? "planned_min" : "total";
   const categoryCompletedKey = catMetric === "time" ? "completed_min" : "completed";
@@ -356,7 +339,7 @@ export default function StatisticsPage({ user }) {
                   <input
                     type="date"
                     value={customDraft.start}
-                    max={todayIso()}
+                    max={todayString()}
                     onChange={(event) => {
                       setCustomDraft((current) => ({
                         ...current,
@@ -372,7 +355,7 @@ export default function StatisticsPage({ user }) {
                     type="date"
                     value={customDraft.end}
                     min={customDraft.start || undefined}
-                    max={todayIso()}
+                    max={todayString()}
                     onChange={(event) => {
                       setCustomDraft((current) => ({
                         ...current,

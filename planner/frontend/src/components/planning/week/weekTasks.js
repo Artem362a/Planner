@@ -1,4 +1,4 @@
-import { parseLocalDate } from "./weekDates";
+import { parseLocalDate } from "../../../utils/dates";
 
 export function categoriesArrayToMap(items) {
   const result = {};

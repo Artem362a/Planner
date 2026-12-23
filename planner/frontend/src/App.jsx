@@ -37,23 +37,12 @@ import LandingPage from "./pages/landing/LandingPage";
 import ExperimentalFeaturesPage from "./pages/experimental/ExperimentalFeaturesPage";
 import OAuthConsentPage from "./pages/experimental/OAuthConsentPage";
 import { ArrowIcon } from "./components/icons";
+import { formatLocalDate, parseLocalDate } from "./utils/dates";
 
 function applyTheme(theme) {
   // 'system' was removed from the UI; legacy localStorage values fall back to light.
   const resolved = theme === "dark" ? "dark" : "light";
   document.documentElement.setAttribute("data-theme", resolved);
-}
-
-function formatLocalDate(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function parseLocalDate(dateStr) {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  return new Date(year, month - 1, day);
 }
 
 function getAvatarStyle(avatar) {

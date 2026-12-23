@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchGoalsWeekGrid } from "../../../api/goals";
 import { fetchWeekTasks } from "../../../api/tasks";
-import { addDays, formatLocalDate, getMonday, getWeekDays } from "./weekDates";
+import { addDays, formatLocalDate, getMonday } from "../../../utils/dates";
+import { getWeekDays } from "./weekDates";
 import { templateTaskToWeekTask } from "./weekTemplates";
 
 /**

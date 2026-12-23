@@ -3,26 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import DayPlanFull from "../../components/planning/day/DayPlanFull";
 import OverdueModal from "../../components/planning/day/OverdueModal";
 import { fetchOverdueTasks } from "../../api/tasks";
-import { formatPlanDate } from "../../utils/dates";
+import { addDays, formatLocalDate, formatPlanDate, parseLocalDate } from "../../utils/dates";
 import { PlusIcon, ChevronIcon } from "../../components/icons";
-
-function parseLocalDate(dateStr) {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  return new Date(year, month - 1, day);
-}
-
-function formatLocalDate(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function addDays(date, days) {
-  const nextDate = new Date(date);
-  nextDate.setDate(nextDate.getDate() + days);
-  return nextDate;
-}
 
 function DayPlannerPage({ user }) {
   const [searchParams, setSearchParams] = useSearchParams();

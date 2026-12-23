@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { parseLocalDate } from "./weekDates";
+import { parseLocalDate } from "../../../utils/dates";
 import { templateTaskToWeekTask, weekTaskToTemplateTask } from "./weekTemplates";
 
 const weekStart = parseLocalDate("2026-10-05");

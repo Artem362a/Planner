@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronIcon } from "../icons";
+import { formatLocalDate } from "../../utils/dates";
 
 // Единый редактор этапов цели: используется и при создании, и при
 // редактировании. Показывает этапы вертикальным таймлайном, позволяет
@@ -38,13 +39,6 @@ function moveItem(arr, from, to) {
   return next;
 }
 
-function formatDateInput(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 function addMonths(date, months) {
   const next = new Date(date);
   next.setMonth(next.getMonth() + months);
@@ -69,7 +63,7 @@ function planEven(count, targetDate) {
   return Array.from({ length: count }, (_, i) => {
     const planned = new Date(today);
     planned.setDate(today.getDate() + Math.max(1, Math.round(step * (i + 1))));
-    return planned > end ? targetDate : formatDateInput(planned);
+    return planned > end ? targetDate : formatLocalDate(planned);
   });
 }
 
@@ -81,12 +75,12 @@ function planByStep(count, kind, interval) {
 
   return Array.from({ length: count }, (_, i) => {
     if (kind === "monthly") {
-      return formatDateInput(addMonths(today, i + 1));
+      return formatLocalDate(addMonths(today, i + 1));
     }
     const days = kind === "weekly" ? 7 : Math.max(1, Number(interval) || 1);
     const planned = new Date(today);
     planned.setDate(today.getDate() + days * (i + 1));
-    return formatDateInput(planned);
+    return formatLocalDate(planned);
   });
 }
 

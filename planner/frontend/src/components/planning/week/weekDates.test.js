@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { addDays, formatLocalDate, formatWeekLabel, getMonday, getWeekDays, parseLocalDate, weekDayOffset } from "./weekDates";
+import { addDays, formatLocalDate, getMonday, parseLocalDate } from "../../../utils/dates";
+import { formatWeekLabel, getWeekDays, weekDayOffset } from "./weekDates";
 
 it.each([
   ["2026-10-05", "2026-10-05"], // понедельник

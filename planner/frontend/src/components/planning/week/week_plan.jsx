@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { fetchImportantWeekTasks, fetchCategories } from "../../../api/tasks";
 import ErrorNotice from "../day/ErrorNotice";
-import { formatLocalDate, formatWeekLabel, getMonday, getWeekDays, weekDayOffset } from "./weekDates";
+import { formatLocalDate, getMonday } from "../../../utils/dates";
+import { formatWeekLabel, getWeekDays, weekDayOffset } from "./weekDates";
 import { categoriesArrayToMap } from "./weekTasks";
 
 function formatShortDate(dateStr) {

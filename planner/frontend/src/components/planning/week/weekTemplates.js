@@ -1,4 +1,5 @@
-import { addDays, formatLocalDate, weekDayOffset } from "./weekDates";
+import { addDays, formatLocalDate } from "../../../utils/dates";
+import { weekDayOffset } from "./weekDates";
 
 // Та же палитра, что у шаблонов дня (DayPlanFull).
 export const TEMPLATE_COLORS = [
