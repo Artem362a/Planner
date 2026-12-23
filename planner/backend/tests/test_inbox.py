@@ -64,6 +64,30 @@ class TestInboxCRUD:
         assert r.json()["title"] == "new"
         assert r.json()["priority"] == "high"
 
+    def test_partial_update_keeps_the_other_fields(self, client, auth_headers):
+        subtasks = [{"id": 1, "title": "s", "done": False}]
+        created = client.post(
+            "/inbox",
+            headers=auth_headers,
+            json={"title": " t ", "description": " d ", "category": "work", "subtasks": subtasks},
+        ).json()
+        assert (created["title"], created["description"]) == ("t", "d")
+        assert created["created_at"].endswith("Z")
+        url = f"/inbox/{created['id']}"
+
+        assert client.patch(url, headers=auth_headers, json={}).json() == created
+        changed = client.patch(
+            url,
+            headers=auth_headers,
+            json={"description": "  ", "category": "", "subtasks": [{"id": 2, "title": "x", "done": True}]},
+        )
+        assert changed.json() == {
+            **created,
+            "description": None,
+            "category": None,
+            "subtasks": [{"id": 2, "title": "x", "done": True}],
+        }
+
     def test_update_404_for_wrong_user(self, client, db, other_user, auth_headers):
         from db import InboxTask
 

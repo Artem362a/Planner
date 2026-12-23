@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+import pytest
+
 
 class TestSendNotification:
     def test_developer_can_send_to_all(self, client, db, developer, developer_headers, user, other_user):
@@ -583,3 +585,84 @@ class TestReminderSnooze:
                 json={"minutes": minutes},
             )
             assert r.status_code == 400
+
+
+class TestSendValidation:
+    @pytest.mark.parametrize("change, detail", [
+        ({"title": " "}, "Title is required"),
+        ({"message": " "}, "Message is required"),
+        ({"audience_type": "group", "user_ids": []}, "Group notification requires at least one user_id"),
+        ({"audience_type": "single", "user_ids": []}, "Single notification requires exactly one user_id"),
+    ])
+    def test_bad_request_is_explained(self, client, developer_headers, user, change, detail):
+        body = {"title": "t", "message": "m", "audience_type": "single", "user_ids": [user.id], **change}
+        r = client.post("/notifications/send", headers=developer_headers, json=body)
+        assert (r.status_code, r.json()["detail"]) == (400, detail)
+
+    def test_group_reaches_each_user_once(self, client, developer_headers, auth_headers, user):
+        r = client.post("/notifications/send", headers=developer_headers, json={
+            "title": " t ", "message": " m ", "audience_type": "group", "user_ids": [user.id, user.id],
+        })
+        assert (r.status_code, r.json()) == (200, {"message": "Notification sent"})
+        listed = client.get("/notifications", headers=auth_headers).json()
+        assert [(n["title"], n["message"], n["is_read"]) for n in listed] == [("t", "m", False)]
+
+
+class TestDeleteNotification:
+    def test_removes_only_my_copy(
+        self, client, developer_headers, auth_headers, other_auth_headers, user, other_user
+    ):
+        client.post("/notifications/send", headers=developer_headers, json={
+            "title": "t", "message": "m", "audience_type": "group", "user_ids": [user.id, other_user.id],
+        })
+        (mine,) = client.get("/notifications", headers=auth_headers).json()
+
+        r = client.delete(f"/notifications/{mine['id']}", headers=auth_headers)
+        assert (r.status_code, r.json()) == (200, {"message": "Notification deleted"})
+        assert client.get("/notifications", headers=auth_headers).json() == []
+        assert len(client.get("/notifications", headers=other_auth_headers).json()) == 1
+
+        r = client.delete(f"/notifications/{mine['id']}", headers=auth_headers)
+        assert (r.status_code, r.json()["detail"]) == (404, "Notification not found")
+
+
+class TestOverdueReminderText:
+    @pytest.mark.parametrize("count, words", [
+        (1, "1 просроченная задача"), (2, "2 просроченных задачи"), (5, "5 просроченных задач"),
+        (11, "11 просроченных задач"), (21, "21 просроченная задача"),
+    ])
+    def test_word_forms(self, client, db, user, auth_headers, count, words):
+        from db import DayTask
+
+        yesterday = date.today() - timedelta(days=1)
+        db.add_all(
+            DayTask(user_id=user.id, day=yesterday, title=str(i), priority="medium", status=0, order_index=i)
+            for i in range(count)
+        )
+        db.commit()
+        r = client.post("/notifications/overdue-reminder", headers=auth_headers)
+        assert r.json() == {"created": True, "count": count}
+        (shown,) = client.get("/notifications", headers=auth_headers).json()
+        assert shown["message"] == (
+            f"У вас {words}. Откройте план на день, чтобы перенести или игнорировать их."
+        )
+
+    def test_extra_notifications_of_the_day_are_removed(self, client, db, user, auth_headers):
+        from db import DayTask, Notification, NotificationRecipient
+
+        yesterday = date.today() - timedelta(days=1)
+        db.add(DayTask(user_id=user.id, day=yesterday, title="a", priority="medium", status=0, order_index=0))
+        for _ in range(2):
+            extra = Notification(
+                title="Просроченные задачи", message="old", created_by_user_id=user.id, audience_type="single"
+            )
+            db.add(extra)
+            db.flush()
+            db.add(NotificationRecipient(notification_id=extra.id, user_id=user.id, is_read=True))
+        db.commit()
+
+        r = client.post("/notifications/overdue-reminder", headers=auth_headers)
+        assert r.json() == {"created": False, "updated": True, "count": 1}
+        (shown,) = client.get("/notifications", headers=auth_headers).json()
+        assert shown["is_read"] is False
+        assert shown["message"].startswith("У вас 1 просроченная задача.")

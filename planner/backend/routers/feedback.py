@@ -13,6 +13,7 @@ from db import FeedbackMessage, User
 from dependencies import get_current_developer, get_current_user, get_db
 from rate_limit import limiter
 from schemas import FeedbackOut, FeedbackReplyIn, FeedbackStatusUpdateIn
+from services import feedback
 
 router = APIRouter()
 
@@ -39,26 +40,6 @@ def _clean_text(value: str, *, single_line: bool = False) -> str:
     if single_line:
         cleaned = cleaned.replace("\r", " ").replace("\n", " ").replace("\t", " ")
     return cleaned.strip()
-
-
-def _serialize(row: Any) -> FeedbackOut:
-    return FeedbackOut(
-        id=row.id,
-        category=row.category,
-        type=row.feedback_type,
-        name=row.name,
-        contact=row.contact,
-        message=row.message,
-        created_at=row.created_at.strftime("%Y-%m-%dT%H:%M:%S"),
-        status=row.status,
-        developer_reply=row.developer_reply,
-        developer_replied_at=(
-            row.developer_replied_at.strftime("%Y-%m-%dT%H:%M:%S")
-            if hasattr(row.developer_replied_at, "strftime")
-            else None
-        ) if row.developer_replied_at else None,
-        screenshots=row.screenshots,
-    )
 
 
 @router.post("/feedback", response_model=FeedbackOut)
@@ -153,7 +134,7 @@ async def create_feedback(
     db.commit()
     db.refresh(row)
 
-    return _serialize(cast(Any, row))
+    return feedback.feedback_to_out(row)
 
 
 @router.get("/feedback", response_model=list[FeedbackOut])
@@ -161,12 +142,7 @@ def list_feedback(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_developer),
 ):
-    rows = (
-        db.query(FeedbackMessage)
-        .order_by(FeedbackMessage.created_at.desc(), FeedbackMessage.id.desc())
-        .all()
-    )
-    return [_serialize(cast(Any, r)) for r in rows]
+    return feedback.list_all(db)
 
 
 @router.get("/feedback/my", response_model=list[FeedbackOut])
@@ -181,7 +157,7 @@ def list_my_feedback(
         .order_by(FeedbackMessage.created_at.desc(), FeedbackMessage.id.desc())
         .all()
     )
-    return [_serialize(cast(Any, r)) for r in rows]
+    return [feedback.feedback_to_out(r) for r in rows]
 
 
 @router.patch("/feedback/{feedback_id}/reply", response_model=FeedbackOut)
@@ -207,7 +183,7 @@ def reply_to_feedback(
 
     db.commit()
     db.refresh(row)
-    return _serialize(cast(Any, row))
+    return feedback.feedback_to_out(row)
 
 
 @router.patch("/feedback/{feedback_id}", response_model=FeedbackOut)
@@ -226,4 +202,4 @@ def update_feedback_status(
 
     db.commit()
     db.refresh(row)
-    return _serialize(cast(Any, row))
+    return feedback.feedback_to_out(row)

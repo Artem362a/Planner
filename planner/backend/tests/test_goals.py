@@ -780,3 +780,126 @@ class TestGoalsWeekGrid:
             f"/goals/week-grid?week_start={monday.isoformat()}", headers=auth_headers
         )
         assert r.json() == []
+
+
+class TestGoalsInPeriods:
+    def test_week_list_describes_repeats_and_deadlines(self, client, db, user, auth_headers):
+        from db import Goal
+
+        week_start = date(2027, 2, 1)
+        for order, (title, fields) in enumerate([
+            ("daily", {"goal_type": "recurring", "repeat_unit": "day"}),
+            ("weekly", {"goal_type": "recurring", "repeat_unit": "week"}),
+            ("monthly", {"goal_type": "recurring", "repeat_unit": "month"}),
+            ("deadline", {"target_date": week_start + timedelta(days=6)}),
+            ("later", {"target_date": week_start + timedelta(days=7)}),
+        ]):
+            db.add(Goal(user_id=user.id, title=title, color="#fff", order_index=order, **fields))
+        db.commit()
+
+        def shown(start):
+            r = client.get("/goals/week", params={"week_start": start}, headers=auth_headers)
+            assert r.status_code == 200
+            return {item["title"]: (item["kind"], item["meta"]) for item in r.json()}
+
+        assert shown(week_start) == {
+            "daily": ("goal", "регулярная, каждый день"),
+            "weekly": ("goal", "регулярная, еженедельно"),
+            "monthly": ("goal", "регулярная, ежемесячно"),
+            "deadline": ("goal", "дедлайн 07.02"),
+        }
+        assert set(shown(week_start + timedelta(days=7))) == {"daily", "weekly", "later"}
+
+    @pytest.mark.parametrize("unit, days", [
+        ("day", [1, 2, 3, 4, 5]), ("week", [1]), ("month", [1]), (None, []),
+    ])
+    def test_repeats_match_in_day_grid_and_statistics(self, client, db, user, auth_headers, unit, days):
+        from db import Goal
+
+        # 1 июня 2026 — понедельник и первый день месяца; цель действует по 5 июня.
+        start, end = date(2026, 6, 1), date(2026, 6, 7)
+        db.add(Goal(
+            user_id=user.id, title="g", color="#fff", goal_type="recurring",
+            repeat_unit=unit, target_date=date(2026, 6, 5),
+        ))
+        db.commit()
+
+        def get(url, **params):
+            r = client.get(url, params=params, headers=auth_headers)
+            assert r.status_code == 200
+            return r.json()
+
+        in_day = [n for n in range(1, 8) if get(f"/goals/day/2026-06-{n:02d}")]
+        grid = get("/goals/week-grid", week_start=start)
+        in_grid = [date.fromisoformat(m["date"]).day for row in grid for m in row["markers"]]
+        stats = get("/statistics", start_date=start, end_date=end)
+        assert in_day == in_grid == days
+        assert stats["goals"]["recurring_progress"][0]["applicable"] == len(days)
+
+    def test_day_list_shows_a_goal_by_its_stage_date(self, client, db, user, auth_headers):
+        from db import Goal, GoalStage
+
+        goal = Goal(user_id=user.id, title="g", color="#fff", target_date=date(2027, 3, 1), has_stages=True)
+        db.add(goal)
+        db.flush()
+        db.add(GoalStage(goal_id=goal.id, title="s", planned_date=date(2027, 2, 10)))
+        db.commit()
+        titles = {
+            day: [g["title"] for g in client.get(f"/goals/day/{day}", headers=auth_headers).json()]
+            for day in ("2027-02-09", "2027-02-10")
+        }
+        assert titles == {"2027-02-09": [], "2027-02-10": ["g"]}
+
+    def test_day_list_rejects_a_bad_date(self, client, auth_headers):
+        r = client.get("/goals/day/tomorrow", headers=auth_headers)
+        assert (r.status_code, r.json()["detail"]) == (400, "Bad date format, use YYYY-MM-DD")
+
+
+class TestGoalEdits:
+    BODY = {"title": "g", "target_date": "2027-01-01"}
+
+    def test_focus_toggles(self, client, auth_headers):
+        goal = client.post("/goals", headers=auth_headers, json=self.BODY).json()
+        states = [
+            client.patch(f"/goals/{goal['id']}/focus", headers=auth_headers).json()["is_focus"]
+            for _ in range(2)
+        ]
+        assert states == [True, False]
+
+    def test_switching_to_recurring_and_back(self, client, auth_headers):
+        goal = client.post("/goals", headers=auth_headers, json=self.BODY).json()
+        url = f"/goals/{goal['id']}"
+        recurring = client.patch(url, headers=auth_headers, json={**self.BODY, "goal_type": "recurring"}).json()
+        assert (recurring["goal_type"], recurring["repeat_unit"]) == ("recurring", "day")
+        one_time = client.patch(url, headers=auth_headers, json={**self.BODY, "repeat_unit": "week"}).json()
+        assert (one_time["goal_type"], one_time["repeat_unit"]) == ("one_time", None)
+
+    def test_blank_title_is_rejected(self, client, auth_headers):
+        goal = client.post("/goals", headers=auth_headers, json=self.BODY).json()
+        r = client.patch(f"/goals/{goal['id']}", headers=auth_headers, json={**self.BODY, "title": "  "})
+        assert (r.status_code, r.json()["detail"]) == (400, "Goal title is required")
+
+    @pytest.mark.parametrize("method, path, body", [
+        ("PATCH", "", BODY),
+        ("PATCH", "/focus", None),
+        ("POST", "/stages", {"title": "s"}),
+        ("PATCH", "/stages/{stage}", {"title": "s"}),
+        ("DELETE", "/stages/{stage}", None),
+    ])
+    def test_other_users_goal_and_foreign_stage_are_not_found(
+        self, client, db, user, other_user, auth_headers, method, path, body
+    ):
+        make = TestGoalToggleRules._goal
+        mine, _ = make(db, user, stages=1)
+        theirs, (their_stage,) = make(db, other_user, stages=1)
+        path = path.format(stage=their_stage)
+
+        r = client.request(method, f"/goals/{theirs}{path}", headers=auth_headers, json=body)
+        assert (r.status_code, r.json()["detail"]) == (404, "Goal not found")
+        if str(their_stage) in path:
+            r = client.request(method, f"/goals/{mine}{path}", headers=auth_headers, json=body)
+            assert (r.status_code, r.json()["detail"]) == (404, "Goal stage not found")
+
+    def test_reorder_rejects_an_unknown_goal(self, client, auth_headers):
+        r = client.post("/goals/reorder", headers=auth_headers, json={"ordered_ids": [999999999]})
+        assert (r.status_code, r.json()["detail"]) == (404, "Some goals not found")

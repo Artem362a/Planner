@@ -46,6 +46,24 @@ class TestGetDay:
         assert titles == ["a", "b"]
 
 
+@pytest.mark.parametrize("method, path, body", [
+    ("GET", "/day/2026-02-30", None),
+    ("GET", "/day/2026-02-30/settings", None),
+    ("PUT", "/day/2026-02-30/settings", {"start_time": "nope"}),
+    ("POST", "/day/2026-02-30/tasks", {"title": "t"}),
+    ("PATCH", "/day/2026-02-30/tasks/1", {"title": "t"}),
+    ("PUT", "/day/2026-02-30/tasks/1/volume", {"done": 1}),
+    ("DELETE", "/day/2026-02-30/tasks/1", None),
+    ("POST", "/day/2026-02-30/reorder", {"ordered_ids": []}),
+    ("POST", "/day/2026-02-30/carry-over", None),
+    ("GET", "/week-import-candidates/2026-02-30", None),
+])
+def test_bad_date_is_rejected_everywhere(client, auth_headers, method, path, body):
+    r = client.request(method, path, headers=auth_headers, json=body)
+    assert r.status_code == 400
+    assert r.json() == {"detail": "Bad date format, use YYYY-MM-DD"}
+
+
 class TestCreateTask:
     def test_basic_create(self, client, auth_headers):
         r = client.post(
@@ -95,6 +113,43 @@ class TestCreateTask:
         )
         assert r.status_code == 400
         assert "48" in r.json()["detail"]
+
+    def test_rejects_start_beyond_48_hours_after_the_day_start(self, client, auth_headers):
+        url = f"/day/{TODAY}/tasks"
+        first = {"title": "long", "start_time": "06:00", "duration_min": 48 * 60}
+        assert client.post(url, headers=auth_headers, json=first).status_code == 200
+        r = client.post(url, headers=auth_headers, json={"title": "after it", "duration_min": 1})
+        assert r.status_code == 400
+        assert r.json() == {"detail": "План не может продолжаться более 48 часов от начала дня."}
+        assert len(client.get(f"/day/{TODAY}", headers=auth_headers).json()) == 1
+
+    @pytest.mark.parametrize("fields, detail", [
+        ({"start_time": "25:00"}, "Bad start_time format, use HH:MM"),
+        ({"start_time": "10"}, "Bad start_time format, use HH:MM"),
+        ({"start_time": "99999999999:00"}, "Bad start_time format, use HH:MM"),
+        ({"start_time": "10:00", "start_day_offset": 2}, "day offset must be between 0 and 1"),
+        ({"start_time": "10:00", "start_day_offset": -1}, "day offset must be between 0 and 1"),
+        ({"remind_anchor_time": "x:y"}, "Bad remind_anchor_time format, use HH:MM"),
+        (
+            {"remind_anchor_time": "10:00", "remind_anchor_day_offset": 3},
+            "day offset must be between 0 and 2",
+        ),
+    ])
+    def test_rejects_bad_clock_fields_on_create_and_update(self, client, auth_headers, fields, detail):
+        url = f"/day/{TODAY}/tasks"
+        created = client.post(url, headers=auth_headers, json={"title": "t"}).json()
+        for method, path in (("POST", url), ("PATCH", f"{url}/{created['id']}")):
+            r = client.request(method, path, headers=auth_headers, json={"title": "new", **fields})
+            assert r.status_code == 400
+            assert r.json() == {"detail": detail}
+        assert [t["title"] for t in client.get(f"/day/{TODAY}", headers=auth_headers).json()] == ["t"]
+
+    def test_insert_before_unknown_task_is_404(self, client, auth_headers):
+        r = client.post(
+            f"/day/{TODAY}/tasks", headers=auth_headers, json={"title": "t", "insert_before_id": 99999}
+        )
+        assert r.status_code == 404
+        assert r.json() == {"detail": "Insert target task not found"}
 
     def test_create_appends_to_end(self, client, auth_headers):
         for title in ("a", "b", "c"):
@@ -241,6 +296,17 @@ class TestDaySettings:
         r = client.get(f"/day/{tomorrow}/settings", headers=auth_headers)
         assert r.status_code == 200
         assert r.json()["start_time"] == "08:00"
+
+    @pytest.mark.parametrize("offset, default, expected", [
+        (1, time(8, 0), time(8, 0)),
+        (1, None, time(6, 0)),
+        (0, time(8, 0), time(6, 0)),
+    ])
+    def test_plan_limit_starts_where_the_shown_day_starts(self, db, user, offset, default, expected):
+        from services.day_plan import day_start_time
+
+        user.default_day_start_time = default
+        assert day_start_time(db, user, date.today() + timedelta(days=offset)) == expected
 
     def test_get_returns_06_for_past_day_without_row(self, client, db, user, auth_headers):
         from datetime import time as _time
@@ -395,6 +461,52 @@ class TestOverdueTasks:
 
         r = client.get("/day-tasks/overdue", headers=auth_headers)
         assert r.json() == []
+
+
+    def test_whole_card_for_a_week_task_and_a_plain_one(self, client, db, user, auth_headers):
+        from db import DayTask, TaskCategory, WeekTask
+
+        past = date.today() - timedelta(days=5)
+        week_task = WeekTask(
+            user_id=user.id, name="week", start_date=past, end_date=past, status=0,
+            task_type="normal", repeat_days=[], subtasks=[], order_index=0,
+        )
+        db.add_all([
+            week_task,
+            TaskCategory(user_id=user.id, key="home_key", title="Дом", color="#112233"),
+        ])
+        db.commit()
+        by_key = DayTask(
+            user_id=user.id, day=past, title="week", priority="high", status=0, order_index=0,
+            category="home_key", source_week_task_id=week_task.id,
+            subtasks=[{"id": 1, "title": "s", "done": True}],
+        )
+        by_title = DayTask(
+            user_id=user.id, day=past, title="plain", priority="low", status=0, order_index=1,
+            category="Дом",
+        )
+        unknown = DayTask(
+            user_id=user.id, day=past, title="other", priority="low", status=0, order_index=2,
+            category="gone",
+        )
+        db.add_all([by_key, by_title, unknown])
+        db.commit()
+
+        day = past.isoformat()
+        plain = {
+            "priority": "low", "day": day, "source_week_task_id": None,
+            "week_start_date": None, "week_end_date": None, "subtasks": [],
+        }
+        assert client.get("/day-tasks/overdue", headers=auth_headers).json() == [
+            {
+                "id": by_key.id, "title": "week", "category": "home_key",
+                "category_color": "#112233", "priority": "high", "day": day,
+                "source_week_task_id": week_task.id, "week_start_date": day, "week_end_date": day,
+                "subtasks": [{"id": 1, "title": "s", "done": True}],
+            },
+            {"id": by_title.id, "title": "plain", "category": "Дом", "category_color": "#112233", **plain},
+            {"id": unknown.id, "title": "other", "category": "gone", "category_color": None, **plain},
+        ]
 
 
 class TestDismiss:

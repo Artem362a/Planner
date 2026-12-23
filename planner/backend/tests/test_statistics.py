@@ -185,3 +185,43 @@ class TestStatistics:
 
     def test_requires_auth(self, client):
         assert client.get("/statistics").status_code in (401, 403)
+
+
+class TestGoalStatistics:
+    def test_active_goals_are_sorted_by_progress(self, client, db, user, auth_headers):
+        from db import Goal, GoalStage
+
+        for title, status, marks in [
+            ("half", "active", [True, False]), ("most", "active", [True, True, False]),
+            ("empty", "active", []), ("closed", "done", [True]), ("old", "archived", [False]),
+        ]:
+            goal = Goal(user_id=user.id, title=title, color="#fff", status=status)
+            db.add(goal)
+            db.flush()
+            db.add_all(GoalStage(goal_id=goal.id, title="s", done=done) for done in marks)
+        db.commit()
+
+        goals = client.get("/statistics", headers=auth_headers).json()["goals"]
+        assert [(g["title"], g["done"], g["total"]) for g in goals["active_progress"]] == [
+            ("most", 2, 3), ("half", 1, 2),
+        ]
+        assert goals["stages"] == {"total": 5, "done": 3}
+        assert (goals["total"], goals["active"], goals["done"], goals["archived"]) == (5, 3, 1, 1)
+
+    def test_an_unmarked_last_day_keeps_the_streak(self, client, db, user, auth_headers):
+        from db import Goal, GoalCheckin
+
+        goal = Goal(user_id=user.id, title="g", color="#fff", goal_type="recurring", repeat_unit="day")
+        db.add(goal)
+        db.flush()
+        today = date.today()
+        db.add_all(
+            GoalCheckin(goal_id=goal.id, user_id=user.id, check_date=today - timedelta(days=ago), done=True)
+            for ago in (1, 2, 4)
+        )
+        db.commit()
+
+        (progress,) = client.get(
+            "/statistics?period_days=7", headers=auth_headers
+        ).json()["goals"]["recurring_progress"]
+        assert (progress["done"], progress["applicable"], progress["streak"]) == (3, 7, 2)
