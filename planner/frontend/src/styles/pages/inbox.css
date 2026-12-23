@@ -113,22 +113,8 @@
 
 /* Description textarea in create/edit modal */
 .inbox-textarea {
-  width: 100%;
-  border: 1px solid #d8d8e6;
-  border-radius: 10px;
-  padding: 10px 12px;
-  font-size: 14px;
-  font-family: inherit;
-  resize: vertical;
-  box-sizing: border-box;
   margin-top: 4px;
-  color: #2d2c72;
-  background: #faf9ff;
-}
-.inbox-textarea:focus {
-  outline: none;
-  border-color: #9b7cf4;
-  box-shadow: 0 0 0 2px rgba(155, 124, 244, 0.18);
+  resize: vertical;
 }
 
 .day-task-item--assigned {
@@ -149,7 +135,7 @@
 /* =========================
    Mobile (≤700px)
    Inbox-only: target `.day-task-item` that contains `.inbox-assign-btn` so
-   the day-planner grid layout from day-mobile-fixes (drag/check/time slots)
+   the grid layout of day-task-list.css (drag/check/time slots)
    doesn't leak in and squeeze the card. Goal: wider cards, shorter rows.
    ========================= */
 @media (max-width: 700px) {
@@ -164,19 +150,19 @@
     gap: 10px;
   }
 
-  .day-task-item:has(.inbox-assign-btn) {
-    display: flex !important;
+  .inbox-tasks-wrapper .day-tasks-list .day-task-item:has(.inbox-assign-btn) {
+    display: flex;
     flex-direction: row;
     align-items: flex-start;
-    grid-template-columns: none !important;
-    grid-template-areas: none !important;
-    padding: 10px 12px !important;
+    grid-template-columns: none;
+    grid-template-areas: none;
+    padding: 10px 12px;
     gap: 8px;
-    border-radius: 14px !important;
+    border-radius: 14px;
   }
 
   .day-task-item:has(.inbox-assign-btn) .day-task-content {
-    grid-area: unset !important;
+    grid-area: unset;
     flex: 1;
     min-width: 0;
   }
@@ -202,7 +188,7 @@
   }
 
   .day-task-item:has(.inbox-assign-btn) .day-task-color {
-    grid-area: unset !important;
+    grid-area: unset;
     width: 4px;
     height: 28px;
     align-self: center;
@@ -210,7 +196,7 @@
   }
 
   .day-task-item:has(.inbox-assign-btn) .day-task-actions {
-    grid-area: unset !important;
+    grid-area: unset;
     flex-direction: column;
     align-self: stretch;
     justify-content: space-between;
@@ -219,9 +205,9 @@
   }
   .day-task-item:has(.inbox-assign-btn) .day-task-delete,
   .day-task-item:has(.inbox-assign-btn) .day-task-edit {
-    width: 22px !important;
-    height: 22px !important;
-    font-size: 14px !important;
+    width: 22px;
+    height: 22px;
+    font-size: 14px;
   }
 
   .day-task-item:has(.inbox-assign-btn) .inbox-task-desc {

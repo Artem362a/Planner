@@ -2,12 +2,6 @@
    MONTH CALENDAR
    ========================= */
 
-.month-calendar-wrapper {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
-
 .custom-month-calendar {
   display: flex;
   flex-direction: column;

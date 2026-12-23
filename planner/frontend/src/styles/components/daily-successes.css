@@ -24,7 +24,6 @@
 .success-form textarea::placeholder { color: var(--text-muted); }
 .success-form textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .success-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.success-form-actions button { padding: 8px 12px; min-height: 36px; font-size: .85rem; }
 .successes-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .success-entry { --success-color: var(--accent); padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid color-mix(in srgb, var(--success-color) 55%, var(--line)); border-radius: 10px; background: var(--card-bg); min-width: 0; }
 .success-entry--editing { outline: 1px solid var(--accent); outline-offset: 1px; }
@@ -104,11 +103,7 @@
 .success-journal-category { display: block; margin-top: 2px; color: var(--text-soft); font-size: .76rem; }
 [data-theme="dark"] .success-journal-day { background: #17191f; }
 @media (max-width: 900px) { .success-journal { grid-template-columns: minmax(0, 1fr); } }
-.successes-toggle { display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; cursor: pointer; color: var(--text-main); }
-.successes-toggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); color-scheme: light; }
-.daily-successes-setting .successes-setting-hint { margin-top: 10px; font-size: .85rem; }
 [data-theme="dark"] .daily-successes-panel, [data-theme="dark"] .successes-history { --success-input-bg: #111218; }
-[data-theme="dark"] .successes-toggle input { color-scheme: dark; }
 [data-theme="dark"] .success-entry { background: #17191f; }
 @media (max-width: 600px) {
   .daily-successes-setting .experimental-card-title-row { flex-direction: column; align-items: flex-start; }

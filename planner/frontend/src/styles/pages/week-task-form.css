@@ -1,0 +1,245 @@
+/* Week task dialog. The generic control styles are in components/modals.css. */
+
+/* Task type */
+
+.week-task-type-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.week-task-type-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #4a426a;
+}
+
+.week-task-type-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.week-task-type-row .week-task-type-option {
+  display: inline-flex;
+  cursor: pointer;
+  user-select: none;
+  min-height: 36px;
+  padding: 7px 10px;
+  flex-direction: row;
+  align-items: center;
+  border: 1px solid #d7d0ea;
+  border-radius: 10px;
+  background: #ffffff;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.week-task-type-option:has(input:checked) {
+  border-color: #9d91cf;
+  background: #f0edf8;
+}
+
+.week-task-type-option input {
+  appearance: none;
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 2px solid #b9b0d8;
+  border-radius: 5px;
+  background: #ffffff;
+  cursor: pointer;
+  position: relative;
+}
+
+.week-task-type-option input:checked {
+  border-color: #7564c2;
+  background: #7564c2;
+}
+
+.week-task-type-option input:checked::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.week-task-type-option:hover input {
+  border-color: #9d91cf;
+}
+
+.week-task-type-block,
+.week-repeat-block,
+.week-range-block {
+  max-width: 100%;
+}
+
+/* "Important" checkbox */
+
+.week-important-row {
+  display: flex;
+  justify-content: flex-start;
+  margin: 6px 0 10px;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.week-checkbox-pretty {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.week-checkbox-pretty input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.week-checkbox-box {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #cfc6ea;
+  border-radius: 5px;
+  background: #ffffff;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.week-checkbox-text {
+  font-size: 14px;
+  color: #3f3858;
+}
+
+.week-checkbox-pretty input:checked + .week-checkbox-box::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.week-checkbox-pretty input:checked + .week-checkbox-box {
+  background: #7564c2;
+  border-color: #7564c2;
+}
+
+.week-important-row .week-checkbox-pretty {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.week-important-row p {
+  margin: 0;
+}
+
+.week-checkbox-pretty:has(input:focus-visible) .week-checkbox-box {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Days and volume */
+
+.week-repeat-block,
+.week-volume-block {
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid #ded7f0;
+  border-radius: 12px;
+  background: #f8f6fd;
+}
+
+.week-volume-block {
+  border-color: #e3dcff;
+  background: #f7f4ff;
+}
+
+.week-repeat-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  color: #4a426a;
+}
+
+.week-repeat-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.week-repeat-day {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 36px;
+  border-radius: 12px;
+  border: 1px solid #d9d2ea;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.16s ease, border-color 0.16s ease,
+    box-shadow 0.16s ease, color 0.16s ease, transform 0.16s ease;
+  background: #ffffff;
+}
+
+.week-repeat-day input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.week-repeat-day span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+}
+
+.week-range-day {
+  position: relative;
+  border-radius: 10px;
+}
+
+.week-repeat-day:hover {
+  background: #f5f2fb;
+  border-color: #bdb4dc;
+}
+
+.week-repeat-day.is-selected,
+.week-repeat-day:has(input:checked) {
+  border-color: #7564c2;
+  background: #7564c2;
+  color: #ffffff;
+}
+
+.week-range-day.is-selected:not(.is-edge) {
+  background: #e7e2f4;
+  border-color: #c6bddf;
+  color: #5b4d93;
+}
+
+@media (max-width: 700px) {
+  .week-task-type-row {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .week-task-type-option {
+    width: 100%;
+  }
+}

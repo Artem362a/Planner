@@ -105,12 +105,6 @@
   gap: 12px;
 }
 
-.notification-users-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: #4d438b;
-}
-
 .notification-users-list {
   display: flex;
   flex-direction: column;

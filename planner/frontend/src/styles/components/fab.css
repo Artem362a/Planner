@@ -1,0 +1,100 @@
+/* Round "add" buttons over the page: .fab-add-task on the day page,
+   .fab-button on the week, goals and inbox pages. */
+
+.day-page-floating-actions {
+  position: fixed;
+  right: 32px;
+  bottom: 32px;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.fab-add-task,
+.fab-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  color: #fff;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fab-add-task {
+  width: 58px;
+  height: 58px;
+  background: linear-gradient(180deg, #9d5ae0 0%, #8747cb 100%);
+  box-shadow: 0 10px 28px rgba(74, 60, 111, 0.18);
+  font-size: 34px;
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.16s ease,
+    background 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.fab-add-task:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 34px rgba(74, 60, 111, 0.22);
+}
+
+.fab-button {
+  position: fixed;
+  right: clamp(72px, calc((100vw - 1400px) / 2 + 86px), 178px);
+  bottom: 72px;
+  z-index: 70;
+  width: 52px;
+  height: 52px;
+  background: #7564c2;
+  font-size: 30px;
+}
+
+.fab-button:hover {
+  background: #6757ad;
+}
+
+/* Большие экраны — чуть правее белой карточки */
+@media (min-width: 1400px) {
+  .day-page-floating-actions {
+    right: max(32px, calc((100vw - 1400px) / 2 - 84px));
+    bottom: 34px;
+  }
+}
+
+@media (max-width: 1399px) {
+  .day-page-floating-actions {
+    right: 22px;
+    bottom: 22px;
+  }
+
+  .fab-add-task {
+    width: 56px;
+    height: 56px;
+  }
+}
+
+@media (max-width: 768px) {
+  .day-page-floating-actions {
+    right: 14px;
+    bottom: 18px;
+    gap: 10px;
+  }
+
+  .fab-add-task {
+    width: 54px;
+    height: 54px;
+    font-size: 32px;
+  }
+}
+
+@media (max-width: 700px) {
+  .fab-button {
+    right: 70px;
+    bottom: 64px;
+  }
+}

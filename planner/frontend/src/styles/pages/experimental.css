@@ -27,11 +27,6 @@
   margin: 0 auto;
 }
 
-.experimental-hero {
-  padding: 0 2px 18px;
-}
-
-.experimental-hero h1,
 .oauth-consent-card h1 {
   margin: 8px 0 10px;
   color: var(--text-main);
@@ -40,15 +35,9 @@
   line-height: 1.12;
 }
 
-.experimental-hero p,
 .experimental-card p,
 .oauth-consent-card p {
   color: var(--text-soft);
-}
-
-.experimental-hero p {
-  margin: 0;
-  font-size: 1rem;
 }
 
 .experimental-card,
@@ -583,7 +572,6 @@
     padding: 17px;
   }
 
-  .experimental-hero h1,
   .oauth-consent-card h1 {
     font-size: 1.8rem;
   }

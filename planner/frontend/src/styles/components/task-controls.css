@@ -1,6 +1,4 @@
-/* =========================
-   INSERT / HOVER BUTTONS
-   ========================= */
+/* Insert button between tasks and the inline subtasks list */
 
 .day-hover-insert {
   position: absolute;
@@ -35,10 +33,6 @@
 .day-hover-insert--bottom {
   bottom: -12px;
 }
-
-/* =========================
-   SUBTASKS
-   ========================= */
 
 .subtasks-count-btn {
   border: none;
@@ -85,24 +79,9 @@
   color: #e74c3c;
   font-size: 14px;
   padding: 0 4px;
-}
-
-/* Чек-лист повторяющейся недельной задачи — это шаблон для новых дней,
-   а не факт выполнения (тот живёт в плане на день, независимо по дням). */
-.subtasks-template-hint {
-  margin-bottom: 8px;
-  font-size: 11px;
-  line-height: 1.4;
-  color: #8b84a8;
-}
-
-.subtask-item--readonly {
-  cursor: default;
-  opacity: 0.85;
-}
-
-.subtask-item--readonly input {
-  cursor: default;
+  border: none;
+  background: transparent;
+  cursor: pointer;
 }
 
 .subtask-inline-add-row {
@@ -128,113 +107,53 @@
   cursor: pointer;
 }
 
-.subtasks-form-block {
-  margin-top: 14px;
-  padding-top: 8px;
-}
+@media (max-width: 768px) {
+  .subtasks-inline-block {
+    grid-area: subtasks;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    margin-top: 2px;
+    padding: 10px;
+    border-radius: 14px;
+  }
 
-.subtasks-form-title {
-  margin-bottom: 10px;
-  font-size: 15px;
-  font-weight: 600;
-  color: #3f3858;
-}
+  .subtasks-list {
+    overflow-x: hidden;
+  }
 
-.subtasks-form-input-row {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
+  .subtask-item {
+    align-items: flex-start;
+  }
 
-.subtasks-form-input-row input {
-  flex: 1;
-  padding: 8px 10px;
-  font-size: 13px;
-  border-radius: 10px;
-  border: 1px solid #d8d2ea;
-  background: #fff;
-}
+  .subtask-item label {
+    min-width: 0;
+    align-items: flex-start;
+    gap: 8px;
+  }
 
-.subtasks-form-input-row button {
-  width: 34px;
-  border: none;
-  border-radius: 10px;
-  background: transparent;
-  color: #000;
-  font-size: 24px;
-  line-height: 1;
-  cursor: pointer;
-}
+  .subtask-item label span {
+    word-break: break-word;
+  }
 
-.subtasks-form-list {
-  list-style: none;
-  margin: 10px 0 0;
-  padding-left: 0;
-}
+  .subtask-inline-add-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 40px;
+    gap: 8px;
+    align-items: center;
+  }
 
-.subtasks-form-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-}
+  .subtask-inline-add-row input {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+  }
 
-.subtasks-form-text {
-  font-size: 13px;
-  flex: 1;
-  min-width: 0;
-  word-break: break-word;
-}
-
-.subtasks-form-remove {
-  color: #e74c3c;
-  font-size: 14px;
-  padding: 0 4px;
-}
-
-/* =========================
-   FLOATING BUTTONS
-   ========================= */
-
-.day-page-floating-actions {
-  position: absolute;
-  right: -86px;
-  bottom: 28px;
-  z-index: 80;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-
-.fab-button,
-.fab-add-task,
-.fab-secondary-task {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.16);
-}
-
-.fab-button,
-.fab-add-task {
-  padding: 0;
-  background: #8e44ad;
-  color: #fff;
-  font-size: 30px;
-  line-height: 1;
-}
-
-.fab-secondary-task {
-  background: #ffffff;
-  color: #7b5ecf;
-  border: 1px solid #ddd6f8;
-  font-size: 22px;
-  line-height: 1;
+  .subtask-inline-add-row button {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
 }

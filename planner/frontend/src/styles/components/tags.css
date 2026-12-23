@@ -1,0 +1,23 @@
+/* Small pills with a task property */
+
+.tag {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #eee;
+}
+
+.tag-important {
+  background: #ffd5dd;
+  color: #b9353f;
+}
+
+.tag-light {
+  background: #ebe4ff;
+  color: #5a4ac9;
+}
+
+.tag-overdue {
+  background: #ffe2e6;
+  color: #c15467;
+}

@@ -1,0 +1,157 @@
+/* Day task dialog. Reminder switch shares the task title row to keep the form compact. */
+
+.task-modal.task-editor-modal {
+  gap: 6px;
+}
+
+.task-editor-modal .task-modal-form {
+  gap: 6px;
+}
+
+.task-editor-modal .task-modal-form label {
+  margin-bottom: 3px;
+}
+
+.task-editor-modal .subtasks-form-block {
+  margin-top: 6px;
+  padding-top: 0;
+}
+
+.task-editor-modal .subtasks-form-title {
+  margin-bottom: 4px;
+}
+
+.task-editor-modal .subtasks-form-input-row {
+  margin-bottom: 2px;
+}
+
+.task-editor-modal .task-modal-buttons {
+  margin-top: 4px;
+}
+
+.task-modal-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.task-modal .task-modal-heading h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.task-remind-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 132px;
+  flex-shrink: 0;
+}
+
+.task-remind-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+}
+
+.task-remind-slider {
+  display: block;
+  width: 34px;
+  height: 20px;
+  border-radius: 6px;
+  background: #ddd6f3;
+  position: relative;
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+
+.task-remind-thumb {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: #ffffff;
+  color: var(--text-muted);
+  box-shadow: 0 1px 3px rgba(63, 45, 117, 0.28);
+  transition: transform 0.18s ease;
+}
+
+.task-remind-toggle[aria-checked="true"] .task-remind-slider {
+  background: #6f58e8;
+}
+
+.task-remind-toggle[aria-checked="true"] .task-remind-thumb {
+  transform: translateX(14px);
+  color: var(--accent);
+}
+
+.task-remind-toggle:focus-visible {
+  outline: none;
+}
+
+.task-remind-toggle:focus-visible .task-remind-slider {
+  outline: 2px solid #6f58e8;
+  outline-offset: 2px;
+}
+
+.task-remind-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #312b55;
+}
+
+.task-remind-lead-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #62598e;
+  white-space: nowrap;
+}
+
+.task-modal-heading .task-remind-lead {
+  width: 48px;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-input, #ffffff);
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-main);
+  text-align: center;
+  appearance: textfield;
+}
+
+.task-remind-lead::-webkit-inner-spin-button,
+.task-remind-lead::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.task-modal-heading .task-remind-lead:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
