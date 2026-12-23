@@ -1,18 +1,5 @@
 import { parseLocalDate } from "../../../utils/dates";
 
-export function categoriesArrayToMap(items) {
-  const result = {};
-  for (const item of items) {
-    result[item.key] = {
-      id: item.id,
-      title: item.title,
-      color: item.color,
-      icon: item.icon || "tag",
-    };
-  }
-  return result;
-}
-
 export function getDefaultCategoryKey(categories) {
   if (categories.home) return "home";
   return Object.keys(categories)[0] || "";

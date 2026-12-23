@@ -22,12 +22,12 @@ import useWeekTaskEditor from "../../components/planning/week/useWeekTaskEditor"
 import useWeekTemplates from "../../components/planning/week/useWeekTemplates";
 import useWeekView, { useReloadOnReturn } from "../../components/planning/week/useWeekView";
 import {
-  categoriesArrayToMap,
   hasVolumeGoal,
   isTaskOverdue,
   sortWeekTasks,
 } from "../../components/planning/week/weekTasks";
 import WeekScheduleModal from "../../components/schedule/WeekScheduleModal";
+import { categoriesArrayToMap } from "../../utils/categories";
 import { formatLocalDate, formatPlanDate, parseLocalDate } from "../../utils/dates";
 
 function WeekPlannerPage() {

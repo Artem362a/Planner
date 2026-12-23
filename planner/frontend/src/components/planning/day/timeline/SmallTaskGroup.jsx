@@ -1,6 +1,7 @@
 import { formatPlanTime } from "../../../../utils/time";
 import { CategoryIcon, DisclosureIcon } from "../../../icons";
-import { DONE_COLOR, getBlockSurface, hexToRgba } from "../taskColors";
+import { hexToRgba } from "../../../../utils/colors";
+import { DONE_COLOR, getBlockSurface } from "../taskColors";
 import SmallTaskRow from "./SmallTaskRow";
 
 /** Отдельный блок таймлайна из мелких задач, идущих подряд. */

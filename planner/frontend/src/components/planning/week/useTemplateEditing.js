@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { updateWeekTemplate } from "../../../api/tasks";
-import { TEMPLATE_COLORS, weekTaskToTemplateTask } from "./weekTemplates";
+import { TEMPLATE_COLORS } from "../../../utils/colors";
+import { weekTaskToTemplateTask } from "./weekTemplates";
 
 /** Режим шаблона: его задачи правятся прямо в календаре недели и уходят на сервер целиком. */
 export default function useTemplateEditing(view, status, onSaved) {

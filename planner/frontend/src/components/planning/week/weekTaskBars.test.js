@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getRepeatDayVolumes, getRepeatSegments, getTaskProgress, hexToRgba } from "./weekTaskBars";
+import { getRepeatDayVolumes, getRepeatSegments, getTaskProgress } from "./weekTaskBars";
 import { parseLocalDate } from "../../../utils/dates";
 import { getWeekDays } from "./weekDates";
+import { hexToRgba } from "../../../utils/colors";
 
 const weekDays = getWeekDays(parseLocalDate("2026-10-05"));
 

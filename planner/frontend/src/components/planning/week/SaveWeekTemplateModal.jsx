@@ -1,6 +1,6 @@
 import { useState } from "react";
 import ModalDialog from "../../ModalDialog";
-import { TEMPLATE_COLORS } from "./weekTemplates";
+import { TEMPLATE_COLORS } from "../../../utils/colors";
 
 export default function SaveWeekTemplateModal({ errorNotice, isSaving, onSave, onClose }) {
   const [name, setName] = useState("");

@@ -1,26 +1,7 @@
+import { hexToRgba } from "../../../utils/colors";
+
 export const DONE_COLOR = "#aaaaaa";
 export const NO_CATEGORY_COLOR = "#BBBBBB";
-
-export function hexToRgba(hex, alpha) {
-  if (!hex) return `rgba(187, 187, 187, ${alpha})`;
-
-  const clean = hex.replace("#", "");
-  const normalized =
-    clean.length === 3
-      ? clean
-          .split("")
-          .map((ch) => ch + ch)
-          .join("")
-      : clean;
-
-  const bigint = parseInt(normalized, 16);
-  if (Number.isNaN(bigint)) return `rgba(187, 187, 187, ${alpha})`;
-
-  const r = (bigint >> 16) & 255;
-  const g = (bigint >> 8) & 255;
-  const b = bigint & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
 
 /**
  * Фон блока таймлайна. Dark timeline blocks use opaque surfaces; category color

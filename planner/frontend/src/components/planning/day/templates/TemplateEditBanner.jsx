@@ -1,5 +1,5 @@
 import TemplateColorPicker from "../../TemplateColorPicker";
-import { TEMPLATE_COLORS } from "./templateColors";
+import { TEMPLATE_COLORS } from "../../../../utils/colors";
 
 /** edit — раздел edit из useDayTemplates. */
 export default function TemplateEditBanner({ edit }) {

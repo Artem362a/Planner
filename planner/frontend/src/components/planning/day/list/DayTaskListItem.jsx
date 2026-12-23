@@ -4,7 +4,8 @@ import { VolumeLogControl } from "../../VolumeProgress";
 import { minutesToDurationString } from "../planTimes";
 import { remindModeClass } from "../remindModeClass";
 import { LessonTypeBadge, ReminderBadge } from "../taskBadges";
-import { NO_CATEGORY_COLOR, hexToRgba } from "../taskColors";
+import { hexToRgba } from "../../../../utils/colors";
+import { NO_CATEGORY_COLOR } from "../taskColors";
 import InlineSubtasks from "./InlineSubtasks";
 
 const INSERT_LABELS = {

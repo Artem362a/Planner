@@ -1,5 +1,5 @@
 import TemplateColorPicker from "../TemplateColorPicker";
-import { TEMPLATE_COLORS } from "./weekTemplates";
+import { TEMPLATE_COLORS } from "../../../utils/colors";
 
 export default function WeekTemplateBanner({ editing, isSaving }) {
   return (

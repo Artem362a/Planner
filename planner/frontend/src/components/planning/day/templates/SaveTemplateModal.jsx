@@ -1,5 +1,5 @@
 import ModalDialog from "../../../ModalDialog";
-import { TEMPLATE_COLORS } from "./templateColors";
+import { TEMPLATE_COLORS } from "../../../../utils/colors";
 
 /** save — раздел save из useDayTemplates. */
 export default function SaveTemplateModal({ save }) {

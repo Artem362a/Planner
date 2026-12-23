@@ -10,7 +10,7 @@ import { formatPlanTime } from "../../../../utils/time";
 import { errorText } from "../../errorText";
 import { DAY_MINUTES } from "../planTimes";
 import { DEFAULT_DAY_START } from "../useDayStart";
-import { TEMPLATE_COLORS } from "./templateColors";
+import { TEMPLATE_COLORS } from "../../../../utils/colors";
 import { dayTasksToTemplate, projectTemplate } from "./templateTasks";
 
 /** Шаблоны дня: сохранить план, применить к дню, удалить, редактировать на месте плана. */

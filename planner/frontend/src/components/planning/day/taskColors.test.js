@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
-import { getBlockSurface, hexToRgba } from "./taskColors";
+import { hexToRgba } from "../../../utils/colors";
+import { getBlockSurface } from "./taskColors";
 
 afterEach(() => document.documentElement.removeAttribute("data-theme"));
 

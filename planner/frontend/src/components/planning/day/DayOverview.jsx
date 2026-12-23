@@ -12,6 +12,7 @@ import ErrorNotice from "./ErrorNotice";
 import SubtasksModal from "./SubtasksModal";
 import { useTaskChanges, withSubtaskDone } from "./useTaskChanges";
 import { parseLocalDate } from "../../../utils/dates";
+import { categoriesArrayToMap } from "../../../utils/categories";
 import {
   addMinutesToTime,
   clockAndDayOffsetToMinutes,
@@ -19,20 +20,6 @@ import {
   splitExtendedMinutes,
   timeStringToMinutes,
 } from "../../../utils/time";
-
-function categoriesArrayToMap(items) {
-  const result = {};
-  for (const item of items) {
-    result[item.key] = {
-      id: item.id,
-      key: item.key,
-      title: item.title,
-      color: item.color,
-      icon: item.icon || "tag",
-    };
-  }
-  return result;
-}
 
 function formatDuration(durationMin) {
   const minutes = Number(durationMin);

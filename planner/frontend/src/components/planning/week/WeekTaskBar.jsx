@@ -1,8 +1,8 @@
+import { hexToRgba } from "../../../utils/colors";
 import {
   getRepeatDayVolumes,
   getRepeatSegments,
   getTaskProgress,
-  hexToRgba,
 } from "./weekTaskBars";
 
 const OVERDUE_COLOR = "#d46a6a";

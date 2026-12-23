@@ -1,6 +1,6 @@
 import { CategoryIcon } from "../../icons";
 import { WeekDayBox } from "./WeekGrid";
-import { hexToRgba } from "./weekTaskBars";
+import { hexToRgba } from "../../../utils/colors";
 
 export default function WeekGoalRow({ row, weekDays, today, category, onToggleMarker }) {
   const color = category?.color || row.color || "#7ECF8A";

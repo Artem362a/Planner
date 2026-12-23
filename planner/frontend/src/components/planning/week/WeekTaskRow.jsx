@@ -1,7 +1,7 @@
 import { CategoryIcon } from "../../icons";
 import { WeekDayBox } from "./WeekGrid";
 import WeekTaskBar from "./WeekTaskBar";
-import { hexToRgba } from "./weekTaskBars";
+import { hexToRgba } from "../../../utils/colors";
 import { isWeekTaskDone } from "./weekTasks";
 
 /**

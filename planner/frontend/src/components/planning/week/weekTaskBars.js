@@ -2,31 +2,6 @@ import { getRepeatDays } from "./weekTasks";
 
 const clampShare = (value) => Math.max(0, Math.min(1, value));
 
-export function hexToRgba(hex, alpha) {
-  if (!hex) return `rgba(187, 187, 187, ${alpha})`;
-
-  const clean = hex.replace("#", "");
-  const normalized =
-    clean.length === 3
-      ? clean
-          .split("")
-          .map((ch) => ch + ch)
-          .join("")
-      : clean;
-
-  const bigint = parseInt(normalized, 16);
-
-  if (Number.isNaN(bigint)) {
-    return `rgba(187, 187, 187, ${alpha})`;
-  }
-
-  const r = (bigint >> 16) & 255;
-  const g = (bigint >> 8) & 255;
-  const b = bigint & 255;
-
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
 // Доля сделанного для полоски и подсказка к ней; null — показывать нечего,
 // у задачи нет ни объёма, ни подзадач.
 export function getTaskProgress(task) {

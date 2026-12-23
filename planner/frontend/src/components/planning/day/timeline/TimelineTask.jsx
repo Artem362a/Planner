@@ -3,7 +3,8 @@ import { CategoryIcon } from "../../../icons";
 import { VolumeLogControl } from "../../VolumeProgress";
 import { remindModeClass } from "../remindModeClass";
 import { LessonTypeBadge, ReminderBadge } from "../taskBadges";
-import { DONE_COLOR, NO_CATEGORY_COLOR, getBlockSurface, hexToRgba } from "../taskColors";
+import { hexToRgba } from "../../../../utils/colors";
+import { DONE_COLOR, NO_CATEGORY_COLOR, getBlockSurface } from "../taskColors";
 
 const COMPACT_TASK_MINUTES = 30;
 
