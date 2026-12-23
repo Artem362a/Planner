@@ -13,7 +13,7 @@ from schemas import TaskOut
 from serializers import _task_to_out
 from services.day_plan import next_order_index, validate_timeline_limit
 from services.day_tasks import get_own_task
-from task_progress import sync_task_reminder
+from task_progress import planned_remind_at, sync_task_reminder
 
 
 def _pending_week_instance(db: Session, task: Any, target_date: date) -> Any:
@@ -134,10 +134,11 @@ def carry_over_unfinished(db: Session, user: Any, day: date) -> dict[str, Any]:
         # дубль: просто убираем сегодняшний незакрытый инстанс.
         existing = _pending_week_instance(db, task, target)
         if existing is not None:
+            planned_before = planned_remind_at(existing)
             existing.dismissed = False
             _keep_moved_edits(db, existing, task)
             db.flush()
-            sync_task_reminder(db, user.id, existing)
+            sync_task_reminder(db, user.id, existing, planned_before)
             _remove_moved_source(db, task)
             skipped += 1
             continue
@@ -199,10 +200,12 @@ def reschedule_task(db: Session, user: Any, task_id: int, new_date: date) -> Tas
 
     moved_rows = [task, *_overdue_days_moving_along(db, task, today)]
     new_task = _pending_week_instance(db, task, new_date)
+    planned_before = None
     if new_task is None:
         new_task = _moved_task_row(task, new_date, next_order_index(db, user.id, new_date))
         db.add(new_task)
     else:
+        planned_before = planned_remind_at(new_task)
         new_task.dismissed = False
         _keep_moved_edits(db, new_task, task)
 
@@ -211,7 +214,7 @@ def reschedule_task(db: Session, user: Any, task_id: int, new_date: date) -> Tas
 
     db.flush()
     validate_timeline_limit(db, user, new_date)
-    sync_task_reminder(db, user.id, new_task)
+    sync_task_reminder(db, user.id, new_task, planned_before)
     db.commit()
     db.refresh(new_task)
 

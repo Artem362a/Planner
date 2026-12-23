@@ -758,6 +758,39 @@ class TestRescheduleWeekInstance:
             "target", time(15, 0), None,
         )
 
+    @pytest.mark.parametrize("carry_over", [False, True])
+    @pytest.mark.parametrize("days_ahead", [0, 2])
+    def test_target_keeps_its_snoozed_reminder(
+        self, client, db, user, auth_headers, days_ahead, carry_over
+    ):
+        from db import Reminder
+
+        week_id = self._create(client, auth_headers, days_ahead - 1, days_ahead)
+        ids = dict(self._instances(db, week_id))
+        # Lead time puts the planned reminder on the previous day: already past for today.
+        self._edit(
+            client, auth_headers, days_ahead, ids[days_ahead],
+            title="target", start_time="00:00", remind_lead_min=10,
+        )
+        db.query(Reminder).filter(Reminder.source_task_id == ids[days_ahead]).delete()
+        snoozed_to = datetime.now().replace(microsecond=0) + timedelta(hours=1)
+        reminder = Reminder(
+            user_id=user.id, text="old", remind_at=snoozed_to,
+            kind="task", source_task_id=ids[days_ahead],
+        )
+        db.add(reminder)
+        db.commit()
+        reminder_id = reminder.id
+
+        self._move_to_next_day(
+            client, auth_headers, ids[days_ahead - 1], days_ahead - 1, carry_over
+        )
+
+        db.expire_all()
+        kept = db.get(Reminder, reminder_id)
+        assert kept is not None
+        assert (kept.remind_at, kept.sent) == (snoozed_to, False)
+
     def test_untouched_day_does_not_reset_the_target_priority(self, client, db, auth_headers):
         from db import DayTask
 
