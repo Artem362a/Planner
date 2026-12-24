@@ -12,7 +12,10 @@ DOCS_DIR = BASE_DIR / "docs"
 
 DEFAULT_CATEGORIES = [
     {"key": "home", "title": "Домашние дела", "color": "#9AC6FF", "icon": "home"},
-    {"key": "university", "title": "Учёба", "color": "#E07070", "icon": "book"},
+    {
+        "key": "university", "title": "Учёба", "color": "#E07070", "icon": "book",
+        "keywords": ["лаба", "конспект"],
+    },
     {"key": "health", "title": "Здоровье и спорт", "color": "#7ECF8A", "icon": "heart"},
     {"key": "cleaning", "title": "Уборка", "color": "#F3E3B0", "icon": "sparkle"},
     {"key": "planning", "title": "Планирование", "color": "#B3C0F5", "icon": "calendar"},
@@ -42,6 +45,7 @@ def ensure_default_categories_for_user(db: Session, user_id: int) -> None:
                 title=item["title"],
                 color=item["color"],
                 icon=item["icon"],
+                keywords=list(item.get("keywords", [])),
             )
         )
 

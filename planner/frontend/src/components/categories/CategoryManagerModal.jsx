@@ -4,11 +4,14 @@ import {
   createCategory,
   updateCategory,
   deleteCategory,
+  fetchCategories,
 } from "../../api/tasks";
 import { CategoryIcon, DisclosureIcon } from "../icons";
 import { CATEGORY_ICONS } from "../icons/categoryIcons";
+import KeywordsField from "../forms/KeywordsField";
 import ModalDialog from "../ModalDialog";
 import { actionErrorText } from "../../utils/actionError";
+import { addKeywords, mergeKeywords } from "../../utils/keywords";
 
 const CATEGORY_TITLE_MAX_LENGTH = 50;
 
@@ -151,6 +154,13 @@ function CategoryIconPicker({ value, onChange }) {
   );
 }
 
+/** Правки слов поверх свежего списка: его могли дополнить, пока открыта эта страница. */
+async function applyToFreshKeywords(categoryId, before, after) {
+  const fresh = (await fetchCategories()).find((category) => category.id === categoryId);
+  const kept = (fresh?.keywords ?? before).filter((word) => !before.includes(word) || after.includes(word));
+  return mergeKeywords(kept, after.filter((word) => !before.includes(word)));
+}
+
 export default function CategoryManagerModal({
   categories,
   onClose,
@@ -172,6 +182,11 @@ export default function CategoryManagerModal({
   const [newTitle, setNewTitle] = useState("");
   const [newColor, setNewColor] = useState(() => getFirstAvailableColor(new Set()));
   const [newIcon, setNewIcon] = useState("tag");
+  // Слова открытой формы: одновременно открыта только одна — новая или правка.
+  const [keywords, setKeywords] = useState([]);
+  const [keywordsDraft, setKeywordsDraft] = useState("");
+  // Слова категории на момент открытия правки.
+  const [initialKeywords, setInitialKeywords] = useState([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -215,6 +230,9 @@ export default function CategoryManagerModal({
     setEditingTitle(item.title);
     setEditingColor(item.color);
     setEditingIcon(item.icon || "tag");
+    setKeywords(item.keywords ?? []);
+    setInitialKeywords(item.keywords ?? []);
+    setKeywordsDraft("");
   };
 
   const saveEdit = async () => {
@@ -226,14 +244,27 @@ export default function CategoryManagerModal({
     if (getUnavailableColorsForEdit(editingKey).has(normalizeColor(editingColor))) {
       return;
     }
+    const { words, error: wordsError } = addKeywords(keywords, keywordsDraft);
+    if (wordsError) {
+      setError(wordsError);
+      return;
+    }
 
+    const areWordsChanged = JSON.stringify(words) !== JSON.stringify(initialKeywords);
     setError("");
     setSaving(true);
     try {
+      // Нетронутые слова не отправляем.
+      const merged = areWordsChanged ? await applyToFreshKeywords(item.id, initialKeywords, words) : {};
+      if (merged.error) {
+        setError(merged.error);
+        return;
+      }
       await updateCategory(item.id, {
         title: trimmed,
         color: editingColor,
         icon: editingIcon,
+        ...(areWordsChanged && { keywords: merged.words }),
       });
       setEditingKey(null);
       setEditingTitle("");
@@ -268,6 +299,8 @@ export default function CategoryManagerModal({
     setNewTitle("");
     setNewIcon("tag");
     setNewColor(getFirstAvailableColor(usedColors));
+    setKeywords([]);
+    setKeywordsDraft("");
     setCreatingNew(true);
   };
 
@@ -276,11 +309,16 @@ export default function CategoryManagerModal({
     const trimmed = newTitle.trim();
     if (!trimmed || trimmed.length > CATEGORY_TITLE_MAX_LENGTH) return;
     if (usedColors.has(normalizeColor(newColor))) return;
+    const { words, error: wordsError } = addKeywords(keywords, keywordsDraft);
+    if (wordsError) {
+      setError(wordsError);
+      return;
+    }
 
     setError("");
     setSaving(true);
     try {
-      await createCategory({ title: trimmed, color: newColor, icon: newIcon });
+      await createCategory({ title: trimmed, color: newColor, icon: newIcon, keywords: words });
       setCreatingNew(false);
       setNewTitle("");
       setNewIcon("tag");
@@ -351,6 +389,16 @@ export default function CategoryManagerModal({
                   <CategoryIconPicker
                     value={editingIcon}
                     onChange={setEditingIcon}
+                  />
+                  <KeywordsField
+                    label="Слова в названии задачи"
+                    hint="Новая задача дня с таким словом сама попадёт в эту категорию. Слова — через запятую или Enter."
+                    placeholder="лаба, конспект"
+                    words={keywords}
+                    draft={keywordsDraft}
+                    onWordsChange={setKeywords}
+                    onDraftChange={setKeywordsDraft}
+                    onError={setError}
                   />
                   <button type="button" className="primary-btn" onClick={saveEdit}
                     disabled={saving || !editingTitle.trim() || editingTitle.trim().length > CATEGORY_TITLE_MAX_LENGTH}>
@@ -428,6 +476,16 @@ export default function CategoryManagerModal({
                 unavailableColors={usedColors}
               />
               <CategoryIconPicker value={newIcon} onChange={setNewIcon} />
+              <KeywordsField
+                label="Слова в названии задачи"
+                hint="Новая задача дня с таким словом сама попадёт в эту категорию. Слова — через запятую или Enter."
+                placeholder="лаба, конспект"
+                words={keywords}
+                draft={keywordsDraft}
+                onWordsChange={setKeywords}
+                onDraftChange={setKeywordsDraft}
+                onError={setError}
+              />
               <button
                 type="button"
                 className="primary-btn"

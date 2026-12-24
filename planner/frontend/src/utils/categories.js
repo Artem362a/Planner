@@ -6,6 +6,7 @@ export function categoriesArrayToMap(items) {
       title: item.title,
       color: item.color,
       icon: item.icon || "tag",
+      keywords: item.keywords,
     };
   }
   return result;

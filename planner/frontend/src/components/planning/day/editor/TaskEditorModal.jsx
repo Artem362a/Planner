@@ -1,7 +1,6 @@
 import { formatPlanTime } from "../../../../utils/time";
 import CategorySelect from "../../../forms/CategorySelect";
 import DurationInput from "../../../forms/DurationInput";
-import PrioritySelect from "../../../forms/PrioritySelect";
 import ModalDialog from "../../../ModalDialog";
 import { addLocalDays, formatDayAndMonth } from "../dayDates";
 
@@ -61,7 +60,7 @@ export default function TaskEditorModal({ editor, planDate, categories, isTempla
               name="title"
               type="text"
               value={form.title}
-              onChange={(e) => editor.changeForm({ title: e.target.value })}
+              onChange={(e) => editor.changeTitle(e.target.value)}
               placeholder="Что нужно сделать"
             />
           </label>
@@ -85,7 +84,7 @@ export default function TaskEditorModal({ editor, planDate, categories, isTempla
 
           {timeMode === "duration" ? (
             <div className="task-duration-field">
-              <label htmlFor="task-duration-hours">Длительность (ЧЧ:ММ)</label>
+              <label htmlFor="task-duration-hours">Длительность (Ч:ММ)</label>
               <DurationInput
                 id="task-duration-hours"
                 name="duration"
@@ -133,20 +132,25 @@ export default function TaskEditorModal({ editor, planDate, categories, isTempla
             </div>
           )}
 
-          <label>
-            Приоритет
-            <PrioritySelect
-              value={form.priority}
-              onChange={(priority) => editor.changeForm({ priority })}
-            />
-          </label>
+          <div className="week-important-row">
+            <label className="week-checkbox-pretty">
+              <input
+                name="important"
+                type="checkbox"
+                checked={form.priority === "high"}
+                onChange={(e) => editor.changeForm({ priority: e.target.checked ? "high" : "medium" })}
+              />
+              <span className="week-checkbox-box"></span>
+              <span className="week-checkbox-text">Важная</span>
+            </label>
+          </div>
 
           <label>
             Категория
             <CategorySelect
               value={form.category}
               categories={categories}
-              onChange={(category) => editor.changeForm({ category })}
+              onChange={editor.changeCategory}
               onManageClick={onManageCategories}
               dropUp={true}
             />

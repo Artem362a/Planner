@@ -30,6 +30,7 @@ import "./index.css";
 import VerifyEmailPage from "./pages/auth/VerifyEmailPage";
 import GoalsPage from "./pages/goals/GoalsPage";
 import NotificationsBell from "./components/NotificationsBell";
+import HomeCard from "./components/HomeCard";
 import AccountPage from "./pages/account/AccountPage";
 import StatisticsPage from "./pages/statistics/StatisticsPage";
 import InboxPage from "./pages/inbox/InboxPage";
@@ -237,53 +238,34 @@ const Home = ({ user, onLogout }) => {
         </header>
 
         <main className="app-main">
-          <section className="card day-card">
-            <div className="card-header-row">
-              <h2>Расписание на день</h2>
-              <Link
-                to={`/day-plan?date=${selectedDay}`}
-                className="day-open-link"
-              >
-                Открыть
-              </Link>
-            </div>
+          <HomeCard
+            className="day-card"
+            title="Расписание на день"
+            to={`/day-plan?date=${selectedDay}`}
+            user={user}
+          >
+            <DayOverview selectedDay={selectedDay} hideTabs={Boolean(user?.home_tabs_hidden)} />
+          </HomeCard>
 
-            <DayOverview selectedDay={selectedDay} />
-          </section>
-
-          <section className="card month-card">
-            <div className="card-header-row">
-              <h2>Расписание на месяц</h2>
-            </div>
+          <HomeCard className="month-card" title="Расписание на месяц" user={user}>
             <MonthCalendar
               selectedDate={selectedDate}
               onDateChange={(date) => setSelectedDay(formatLocalDate(date))}
             />
-          </section>
+          </HomeCard>
 
-          <section className="card week-card">
-            <div className="card-header-row">
-              <h2>Расписание на неделю</h2>
-              <Link
-                to={`/week-plan?date=${selectedDay}`}
-                className="day-open-link"
-              >
-                Открыть
-              </Link>
-            </div>
-
+          <HomeCard
+            className="week-card"
+            title="Расписание на неделю"
+            to={`/week-plan?date=${selectedDay}`}
+            user={user}
+          >
             <WeekPlan selectedDate={selectedDate} />
-          </section>
+          </HomeCard>
 
-          <section className="card targets-card">
-            <div className="card-header-row">
-              <h2>Цели</h2>
-              <Link to="/goals" className="day-open-link">
-                Открыть
-              </Link>
-            </div>
+          <HomeCard className="targets-card" title="Цели" to="/goals" user={user}>
             <Targets />
-          </section>
+          </HomeCard>
         </main>
       </div>
     </div>

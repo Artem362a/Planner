@@ -258,6 +258,14 @@ class User(Base):
     goal_deadline_days = Column(Integer, nullable=False, default=3, server_default="3")
     daily_successes_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
 
+    # --- Вид главной страницы ---
+    # Не показывать заголовки карточек («Расписание на день» и т.п.).
+    home_titles_hidden = Column(Boolean, nullable=False, default=False, server_default="false")
+    # Открывать раздел нажатием на пустое место карточки вместо кнопки «Открыть».
+    home_cards_clickable = Column(Boolean, nullable=False, default=False, server_default="false")
+    # Не показывать в карточке дня переключатель «Таймлайн / Важное».
+    home_tabs_hidden = Column(Boolean, nullable=False, default=False, server_default="false")
+
 
 class UserSession(Base):
     __tablename__ = "user_sessions"
@@ -577,6 +585,8 @@ class TaskCategory(Base):
     title = Column(String, nullable=False)
     color = Column(String, nullable=False, default="#BBBBBB")
     icon = Column(String, nullable=False, default="tag")
+    # Слова, по которым форма новой задачи подбирает категорию (список строк).
+    keywords = Column(JSON, nullable=False, default=list, server_default="[]")
 
 
 class DayTemplate(Base):

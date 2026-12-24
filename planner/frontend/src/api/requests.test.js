@@ -34,6 +34,7 @@ const REQUESTS = {
     uploadAvatar: [[file], "POST /auth/avatar", [["file", file]], "Failed to upload avatar"],
     verifyEmail: [["a b&c"], "GET /auth/verify-email?token=a%20b%26c", null, "Failed to verify email", { token: null }],
     updateTheme: [["dark"], "PATCH /auth/theme", { theme: "dark" }, "Failed to update theme"],
+    updateHomeSettings: [[{ home_titles_hidden: true }], "PATCH /auth/home-settings", { home_titles_hidden: true }, "Failed to update home settings"],
     updateDayStart: [["07:00"], "PATCH /auth/day-start", { default_day_start_time: "07:00" }, "Failed to update default day start"],
     updateReminderSettings: [[body], "PATCH /auth/reminder-settings", body, "Failed to update reminder settings"],
     fetchSessions: [[], "GET /auth/sessions", null, "Failed to fetch sessions"],

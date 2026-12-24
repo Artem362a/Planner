@@ -110,6 +110,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
     nextDayTasks,
     dayStartTime,
     categories,
+    isTemplateMode,
     defaultRemindLead,
     savingState,
     watchView,
@@ -246,6 +247,7 @@ export default function DayPlanFull({ selectedDate, onTemplateModeChange, user }
               setItemRef={setTaskItemRef}
               remindMode={remindMode}
               isTemplateMode={isTemplateMode}
+              onPlacementChange={dayTasks.setPlacement}
               onSelect={(id) => {
                 setActionError("");
                 setRemindMode(false);

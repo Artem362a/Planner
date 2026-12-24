@@ -374,6 +374,33 @@
   overflow-wrap: anywhere;
 }
 
+/* Место задачи шаблона: всегда в начало или в конец дня */
+.template-placement {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.template-placement-btn {
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 11px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.template-placement-btn:hover {
+  border-color: var(--accent);
+}
+
+.template-placement-btn--active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
 .day-task-time {
   padding: 4px 10px;
   border-radius: 999px;
@@ -469,6 +496,10 @@
 
   .day-task-hover-wrap {
     padding: 4px 0;
+  }
+
+  .template-placement-btn {
+    min-height: 32px;
   }
 
   .day-task-bulk-error {

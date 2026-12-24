@@ -137,6 +137,11 @@
   border-color: #7564c2;
 }
 
+/* Форма дня обрезает всё за своим краем — оставляем место рамке фокуса. */
+.task-editor-modal .week-important-row {
+  padding-left: 5px;
+}
+
 .week-important-row .week-checkbox-pretty {
   flex-direction: row;
   align-items: center;

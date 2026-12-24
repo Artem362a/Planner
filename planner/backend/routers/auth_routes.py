@@ -256,6 +256,24 @@ def update_theme(
     return _user_to_out(current_user)
 
 
+@router.patch("/auth/home-settings", response_model=UserResponse)
+def update_home_settings(
+    body: UserHomeSettingsIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    row = cast(Any, current_user)
+    if body.home_titles_hidden is not None:
+        row.home_titles_hidden = body.home_titles_hidden
+    if body.home_cards_clickable is not None:
+        row.home_cards_clickable = body.home_cards_clickable
+    if body.home_tabs_hidden is not None:
+        row.home_tabs_hidden = body.home_tabs_hidden
+    db.commit()
+    db.refresh(current_user)
+    return _user_to_out(current_user)
+
+
 @router.patch("/auth/day-start", response_model=UserResponse)
 def update_day_start(
     body: UserDayStartUpdateIn,
@@ -489,6 +507,9 @@ def export_account_data(
             "role": row.role,
             "theme": row.theme,
             "daily_successes_enabled": row.daily_successes_enabled,
+            "home_titles_hidden": row.home_titles_hidden,
+            "home_cards_clickable": row.home_cards_clickable,
+            "home_tabs_hidden": row.home_tabs_hidden,
             "default_day_start_time": row.default_day_start_time.strftime("%H:%M"),
         },
         "categories": _rows_as_dicts(

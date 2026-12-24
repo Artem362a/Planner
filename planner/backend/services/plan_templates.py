@@ -1,7 +1,7 @@
 """Шаблоны дня и недели: список, правка и применение к плану."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from typing import Any
 
 from fastapi import HTTPException
@@ -9,6 +9,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from db import DayTask, DayTemplate, WeekTask, WeekTemplate
+from overdue import _clock_to_minutes
 from schedule_sync import lock_day_plan
 from schemas import (
     DayTemplateIn,
@@ -28,9 +29,11 @@ from serializers import (
 )
 from services.day_plan import (
     MAX_PLAN_SPAN_MIN,
+    day_start_time,
     find_settings,
-    next_order_index,
+    ordered_tasks,
     parse_clock,
+    sync_computed_reminders,
     validate_timeline_limit,
 )
 from services.week_days import create_missing_days
@@ -67,6 +70,41 @@ def _apply_patch(template: Any, body: DayTemplatePatch | WeekTemplatePatch) -> N
 def _open_subtasks(template_task: dict[str, Any]) -> list[dict[str, Any]]:
     """Подзадачи шаблона без отметок: шаблон могли сохранить с уже сделанных задач."""
     return [{**s, "done": False} for s in template_task.get("subtasks") or []]
+
+
+def _placement(template_task: dict[str, Any]) -> str | None:
+    """Закреплённое место задачи; у задачи с точным временем место задаёт время."""
+    return None if template_task.get("start_time") else template_task.get("placement")
+
+
+def _latest_end_index(tasks: list[Any], day_start: time) -> int:
+    """Место задачи, которая заканчивается позже всех (не обязательно последней по порядку)."""
+    cursor = _clock_to_minutes(day_start)
+    latest_index, latest_end = -1, cursor
+    for index, task in enumerate(tasks):
+        if task.start_time is not None:
+            cursor = int(task.start_day_offset or 0) * 1440 + _clock_to_minutes(task.start_time)
+        cursor += int(task.duration_min or 0)
+        if cursor >= latest_end:
+            latest_index, latest_end = index, cursor
+    return latest_index
+
+
+def _arrange(
+    existing: list[Any], created: list[Any], placements: list[str | None], day_start: time
+) -> None:
+    """Порядок дня: закреплённые в начало, стоявшие, обычные из шаблона, закреплённые в конец."""
+    def placed(where: str | None) -> list[Any]:
+        return [task for task, place in zip(created, placements) if place == where]
+
+    day_order = [*placed("start"), *existing, *placed(None)]
+    # Время задачи без точного начала идёт от предыдущей. Если последней стоит
+    # ранняя задача с точным временем, конец дня — раньше неё по порядку. Сдвига
+    # не будет: следом за самой поздней может идти только задача с точным временем.
+    after_latest = _latest_end_index(day_order, day_start) + 1
+    day_order[after_latest:after_latest] = placed("end")
+    for index, task in enumerate(day_order):
+        task.order_index = index
 
 
 def list_day_templates(db: Session, user: Any) -> list[DayTemplateOut]:
@@ -120,7 +158,8 @@ def apply_day_template(db: Session, user: Any, template_id: int, day: date) -> l
     if planned_min + template_min > MAX_PLAN_SPAN_MIN:
         raise HTTPException(400, "План не может продолжаться более 48 часов.")
 
-    first_order = next_order_index(db, user.id, day)
+    existing = ordered_tasks(db, user.id, day)
+    next_order = existing[-1].order_index + 1 if existing else 0
     created: list[Any] = [
         DayTask(
             user_id=user.id,
@@ -133,11 +172,10 @@ def apply_day_template(db: Session, user: Any, template_id: int, day: date) -> l
             category=t.get("category"),
             status=0,
             subtasks=_open_subtasks(t),
-            order_index=first_order + index,
+            order_index=next_order + index,
         )
         for index, t in enumerate(template_tasks)
     ]
-    db.add_all(created)
 
     # Если в шаблоне задано начало дня — применяем его к настройкам этого дня.
     if template.day_start:
@@ -148,8 +186,16 @@ def apply_day_template(db: Session, user: Any, template_id: int, day: date) -> l
         if day_start is not None:
             find_settings(db, user.id, day).start_time = day_start
 
+    placements = [_placement(t) for t in template_tasks]
+    if any(placements):
+        _arrange(existing, created, placements, day_start_time(db, user, day))
+    db.add_all(created)
+
     db.flush()
     validate_timeline_limit(db, user, day)
+    if "start" in placements:
+        # Стоявшие задачи сдвинулись — вместе с ними и их напоминания.
+        sync_computed_reminders(db, user, day)
     db.commit()
     for task in created:
         db.refresh(task)

@@ -11,9 +11,8 @@ export const PLAN_LIMIT_MINUTES = 2 * DAY_MINUTES;
 export function minutesToDurationString(minutes) {
   if (minutes == null || Number.isNaN(Number(minutes))) return "";
   const total = Math.max(0, Number(minutes));
-  const hh = String(Math.floor(total / 60)).padStart(2, "0");
   const mm = String(total % 60).padStart(2, "0");
-  return `${hh}:${mm}`;
+  return `${Math.floor(total / 60)}:${mm}`;
 }
 
 export function durationStringToMinutes(value) {

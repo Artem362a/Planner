@@ -14,7 +14,7 @@ it.each([["1:05", 65], ["48:00", 2880], ["", null], ["  ", null], ["1:5", null],
   "reads the duration %j", (text, minutes) => { expect(durationStringToMinutes(text)).toBe(minutes); }
 );
 
-it.each([[65, "01:05"], [0, "00:00"], [null, ""], [undefined, ""], ["x", ""]])(
+it.each([[65, "1:05"], [630, "10:30"], [0, "0:00"], [null, ""], [undefined, ""], ["x", ""]])(
   "writes the duration %j", (minutes, text) => { expect(minutesToDurationString(minutes)).toBe(text); }
 );
 

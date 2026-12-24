@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import AccountPage from "./AccountPage";
-import { updateProfile, updateReminderSettings, updateTheme, uploadAvatar } from "../../api/auth";
+import { updateHomeSettings, updateProfile, updateReminderSettings, updateTheme, uploadAvatar } from "../../api/auth";
 
 vi.mock("../../api/auth", () => ({
   deleteAccount: vi.fn(),
@@ -13,6 +13,7 @@ vi.mock("../../api/auth", () => ({
   revokeOtherSessions: vi.fn(),
   revokeSession: vi.fn(),
   updateDayStart: vi.fn(),
+  updateHomeSettings: vi.fn(),
   updateReminderSettings: vi.fn(),
   updatePassword: vi.fn(),
   updateProfile: vi.fn(),
@@ -80,6 +81,27 @@ it("keeps the typed username when another field of the user changes", async () =
   await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
   expect(container.querySelector('img[src="/uploads/a.png"]')).not.toBeNull();
   expect(nameInput().value).toBe("new-name");
+});
+
+it("saves each home page switch on its own and keeps it off after a failure", async () => {
+  await openSection("Главная страница");
+  const [titles, cards] = ["home_titles_hidden", "home_cards_clickable"].map(
+    (name) => container.querySelector(`input[name="${name}"]`)
+  );
+  updateHomeSettings.mockResolvedValueOnce({ ...USER, home_titles_hidden: true });
+  await click(titles);
+  expect(updateHomeSettings).toHaveBeenLastCalledWith({ home_titles_hidden: true });
+  expect([titles.checked, cards.checked]).toEqual([true, false]);
+
+  updateHomeSettings.mockRejectedValueOnce(new Error("Нет связи"));
+  await click(cards);
+  expect(updateHomeSettings).toHaveBeenLastCalledWith({ home_cards_clickable: true });
+  expect(cards.checked).toBe(false);
+  expect(container.textContent).toContain("Нет связи");
+
+  updateHomeSettings.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await click(cards);
+  expect(container.querySelector('[role="alert"]').textContent).toBe("Не удалось сохранить настройку");
 });
 
 it("shows the saved values even when they equal the previous ones", async () => {

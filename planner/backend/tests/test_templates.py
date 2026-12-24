@@ -135,6 +135,77 @@ class TestApplyDayTemplate:
         titles = [t["title"] for t in client.get(f"/day/{TODAY}", headers=auth_headers).json()]
         assert titles == ["existing", "from-tpl"]
 
+    def _apply_to_day(self, client, auth_headers, tasks):
+        tpl = client.post(
+            "/day-templates",
+            headers=auth_headers,
+            json={"name": "tpl", "color": "#abc", "tasks": tasks},
+        ).json()
+        r = client.post(f"/day-templates/{tpl['id']}/apply/{TODAY}", headers=auth_headers)
+        assert r.status_code == 200
+        return tpl, client.get(f"/day/{TODAY}", headers=auth_headers).json()
+
+    def test_apply_keeps_pinned_tasks_at_the_edges_of_the_day(self, client, auth_headers):
+        for title in ("existing 1", "existing 2"):
+            client.post(f"/day/{TODAY}/tasks", headers=auth_headers, json={"title": title})
+
+        tpl, day = self._apply_to_day(client, auth_headers, [
+            {"title": "evening", "placement": "end"},
+            {"title": "wash", "placement": "start"},
+            {"title": "usual"},
+            {"title": "breakfast", "placement": "start"},
+            {"title": "sleep", "placement": "end"},
+        ])
+        assert [t["placement"] for t in tpl["tasks"]] == ["end", "start", None, "start", "end"]
+        assert [t["title"] for t in day] == [
+            "wash", "breakfast", "existing 1", "existing 2", "usual", "evening", "sleep",
+        ]
+
+    def test_apply_ignores_the_pin_of_a_task_with_exact_time(self, client, auth_headers):
+        client.post(f"/day/{TODAY}/tasks", headers=auth_headers, json={"title": "existing"})
+        _, day = self._apply_to_day(client, auth_headers, [
+            {"title": "lecture", "start_time": "09:00", "placement": "start"},
+        ])
+        assert [t["title"] for t in day] == ["existing", "lecture"]
+
+    def test_end_pin_goes_after_the_latest_task_not_after_an_early_lecture(self, client, auth_headers):
+        client.post(
+            f"/day/{TODAY}/tasks", headers=auth_headers, json={"title": "work", "duration_min": 600}
+        )
+        _, day = self._apply_to_day(client, auth_headers, [
+            {"title": "lecture", "start_time": "08:00", "duration_min": 30},
+            {"title": "after lecture", "duration_min": 30},
+            {"title": "sleep", "duration_min": 30, "placement": "end"},
+        ])
+        # «sleep» идёт сразу за «work» и начинается в 16:00, а не в 09:00.
+        assert [t["title"] for t in day] == ["work", "sleep", "lecture", "after lecture"]
+
+    def test_pinned_start_moves_reminders_of_the_tasks_after_it(
+        self, client, db, user, auth_headers
+    ):
+        client.post(
+            f"/day/{TODAY}/tasks",
+            headers=auth_headers,
+            json={"title": "existing", "remind_lead_min": 5, "remind_anchor_time": "06:00"},
+        )
+        from db import DayTask
+
+        self._apply_to_day(client, auth_headers, [
+            {"title": "wash", "duration_min": 30, "placement": "start"},
+        ])
+        task = db.query(DayTask).filter(
+            DayTask.user_id == user.id, DayTask.title == "existing"
+        ).one()
+        assert task.remind_anchor_time == time(6, 30)
+
+    def test_placement_must_be_known(self, client, auth_headers):
+        r = client.post(
+            "/day-templates",
+            headers=auth_headers,
+            json={"name": "tpl", "tasks": [{"title": "A", "placement": "middle"}]},
+        )
+        assert r.status_code == 422
+
     def test_apply_sets_day_start_when_template_has_one(self, client, auth_headers):
         tpl = client.post(
             "/day-templates",

@@ -13,7 +13,7 @@ import {
   minutesToDurationString,
 } from "../planTimes";
 
-const defaultCategory = (categories) =>
+export const defaultCategory = (categories) =>
   categories.home ? "home" : Object.keys(categories)[0] || "";
 
 export function createEmptyForm(categories, remindLead) {
@@ -67,7 +67,7 @@ export function readFormTime(form, timeMode) {
   if (timeMode === "duration") {
     const durationMin = durationStringToMinutes(form.duration);
     if (form.duration && durationMin === null) {
-      return { error: "Введите длительность в формате ЧЧ:ММ, например 01:30" };
+      return { error: "Введите длительность в формате Ч:ММ, например 1:30" };
     }
     return { startTime: "", startDayOffset: 0, durationMin };
   }

@@ -6,6 +6,7 @@ export function formatDurationInput(raw, deleting = false) {
     return hours || minutes ? `${hours}:${minutes}` : "";
   }
   const digits = raw.replace(/\D/g, "").slice(0, 4);
+  if (digits.length === 3) return `${digits[0]}:${digits.slice(1)}`;
   if (digits.length > 2) return `${digits.slice(0, 2)}:${digits.slice(2)}`;
   return digits.length === 2 && !deleting ? `${digits}:` : digits;
 }
@@ -14,5 +15,5 @@ export function completeDurationInput(value) {
   const normalized = value.startsWith(":") ? `0${value}` : value;
   const match = normalized.match(/^(\d{1,2})(?::(\d{0,2}))?$/);
   if (!match || Number(match[2] || 0) > 59) return value;
-  return `${match[1].padStart(2, "0")}:${(match[2] || "0").padStart(2, "0")}`;
+  return `${Number(match[1])}:${(match[2] || "0").padStart(2, "0")}`;
 }

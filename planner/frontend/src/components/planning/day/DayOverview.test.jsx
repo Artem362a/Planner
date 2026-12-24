@@ -90,6 +90,16 @@ it("reports a failed load instead of an empty day and retries", async () => {
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
+it("shows only the timeline when the switch is hidden in the settings", async () => {
+  await render();
+  // Настройка может примениться, когда уже открыто «Важное».
+  await act(async () => container.querySelector(".day-overview-mode button:last-child").click());
+  expect(container.querySelector(".day-overview-timeline-meta-time")).toBeNull();
+  await act(async () => root.render(<DayOverview selectedDay={DAY} hideTabs />));
+  expect(container.querySelector(".day-overview-mode")).toBeNull();
+  expect(container.querySelector(".day-overview-timeline-meta-time")).not.toBeNull();
+});
+
 it("names the checkbox and the subtask toggle of an important task", async () => {
   api.fetchDayTasks.mockResolvedValue([
     task(1, "Работа", { priority: "high", subtasks: [{ id: 5, title: "Письмо", done: false }] }),

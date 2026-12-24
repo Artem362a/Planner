@@ -25,6 +25,17 @@ class TestRegister:
         cats = db.query(TaskCategory).filter(TaskCategory.user_id == user.id).count()
         assert cats > 0
 
+    def test_register_gives_words_only_to_university(self, client, db):
+        from db import TaskCategory, User
+        client.post(
+            "/auth/register",
+            json={"email": "words@test.com", "username": "words", "password": "pass1234"},
+        )
+        user = db.query(User).filter(User.email == "words@test.com").one()
+        rows = db.query(TaskCategory).filter(TaskCategory.user_id == user.id).all()
+        assert {row.key: row.keywords for row in rows if row.keywords} == {"university": ["лаба", "конспект"]}
+        assert all(row.keywords == [] for row in rows if row.key != "university")
+
     def test_register_rejects_duplicate_email(self, client, user):
         r = client.post(
             "/auth/register",
@@ -215,6 +226,28 @@ class TestThemeAndDayStart:
         r = client.patch("/auth/theme", headers=auth_headers, json={"theme": "dark"})
         assert r.status_code == 200
         assert r.json()["theme"] == "dark"
+
+    def test_home_settings_change_independently(self, client, auth_headers):
+        me = client.get("/auth/me", headers=auth_headers).json()
+        assert (me["home_titles_hidden"], me["home_cards_clickable"]) == (False, False)
+
+        r = client.patch(
+            "/auth/home-settings", headers=auth_headers, json={"home_titles_hidden": True}
+        )
+        assert r.status_code == 200
+        assert (r.json()["home_titles_hidden"], r.json()["home_cards_clickable"]) == (True, False)
+
+        client.patch(
+            "/auth/home-settings", headers=auth_headers, json={"home_cards_clickable": True}
+        )
+        me = client.get("/auth/me", headers=auth_headers).json()
+        assert (me["home_titles_hidden"], me["home_cards_clickable"]) == (True, True)
+
+        assert me["home_tabs_hidden"] is False
+        r = client.patch(
+            "/auth/home-settings", headers=auth_headers, json={"home_tabs_hidden": True}
+        )
+        assert r.json()["home_tabs_hidden"] is True
 
     def test_set_day_start_time(self, client, auth_headers):
         r = client.patch(
@@ -457,6 +490,15 @@ class TestExport:
         assert payload["user"]["email"] == user.email
         assert "day_tasks" in payload
         assert any(t["title"] == "exported task" for t in payload["day_tasks"])
+
+    def test_export_includes_category_words(self, client, db, user, auth_headers):
+        from db import TaskCategory
+
+        db.add(TaskCategory(user_id=user.id, key="university", title="Учёба", keywords=["ТЗИ"]))
+        db.commit()
+
+        payload = client.get("/auth/export", headers=auth_headers).json()
+        assert [c["keywords"] for c in payload["categories"]] == [["ТЗИ"]]
 
     def test_export_excludes_other_users_data(self, client, db, other_user, auth_headers):
         from db import DayTask

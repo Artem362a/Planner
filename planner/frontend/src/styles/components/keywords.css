@@ -1,0 +1,65 @@
+/* Words of a category: the chips field */
+
+.keywords-field {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 6px;
+  min-width: 0;
+}
+
+.keywords-field label {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+.keywords-field small {
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.keywords-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 160px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.keywords-list li {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  padding-left: 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--text-main);
+  font-size: 13px;
+}
+
+.keywords-list span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.keywords-list button {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.keywords-list button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

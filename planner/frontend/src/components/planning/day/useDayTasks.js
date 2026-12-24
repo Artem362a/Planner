@@ -67,6 +67,10 @@ export function useDayTasks({ dayString, isTemplateMode, viewRef, viewKey }) {
     setTasksLoadFailed(false);
   };
 
+  /** Место задачи при применении шаблона: "start", "end" или null. */
+  const setPlacement = (id, placement) =>
+    setTasks((rows) => rows.map((row) => (row.id === id ? { ...row, placement } : row)));
+
   const createTask = async (body) => {
     if (!isTemplateMode) return await createDayTask(dayString, body);
     return {
@@ -97,6 +101,7 @@ export function useDayTasks({ dayString, isTemplateMode, viewRef, viewKey }) {
     loadTasks,
     missedRefreshRef,
     showTemplate,
+    setPlacement,
     changeTask,
     enqueue,
     createTask,

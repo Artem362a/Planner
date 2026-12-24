@@ -4,10 +4,13 @@ import {
   formatPlanTime,
   splitExtendedMinutes,
 } from "../../../../utils/time";
+import { findCategoryInTitle, guessCategory } from "../../../../utils/categoryFromTitle";
 import { errorText } from "../../errorText";
+import { useResetOnChange } from "../useResetOnChange";
 import { PLAN_LIMIT_MINUTES, hasSameOrder, sortTasksByTime, totalDuration } from "../planTimes";
 import {
   createEmptyForm,
+  defaultCategory,
   findOverlappingFixedTask,
   findShiftForInsert,
   getFloatingStart,
@@ -23,6 +26,7 @@ export function useTaskEditor({
   nextDayTasks,
   dayStartTime,
   categories,
+  isTemplateMode,
   defaultRemindLead,
   savingState,
   watchView,
@@ -37,6 +41,8 @@ export function useTaskEditor({
   const [editingTaskId, setEditingTaskId] = useState(null);
   const [insertBeforeId, setInsertBeforeId] = useState(null);
   const [form, setForm] = useState(() => createEmptyForm({}, defaultRemindLead));
+  // Категорию выбрали руками — название задачи её больше не меняет.
+  const [isCategoryPicked, setIsCategoryPicked] = useState(false);
   const [timeMode, setTimeMode] = useState("duration");
   const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
   const [error, setError] = useState(null);
@@ -62,9 +68,31 @@ export function useTaskEditor({
 
   const changeForm = (changes) => setForm((prev) => ({ ...prev, ...changes }));
 
+  // Категория, на которую указывает название новой задачи, проставляется сама.
+  const isCategoryAuto = editingTaskId === null && !isCategoryPicked;
+  const autoCategory = (title) => {
+    // Слова категорий — только для задач дня, в шаблоне действуют лишь названия.
+    const guess = isTemplateMode ? findCategoryInTitle : guessCategory;
+    return guess(title, categories) ?? defaultCategory(categories);
+  };
+
+  const changeTitle = (title) =>
+    changeForm({ title, ...(isCategoryAuto && { category: autoCategory(title) }) });
+
+  // Категории загрузились позже или изменились, пока открыта форма.
+  useResetOnChange(categories, () => {
+    if (isCategoryAuto) changeForm({ category: autoCategory(form.title) });
+  });
+
+  const changeCategory = (category) => {
+    setIsCategoryPicked(true);
+    changeForm({ category });
+  };
+
   const openCreate = (beforeTaskId = null) => {
     onOpenChange();
     setForm(createEmptyForm(categories, defaultRemindLead));
+    setIsCategoryPicked(false);
     setTimeMode("duration");
     setNewSubtaskTitle("");
     setEditingTaskId(null);
@@ -286,6 +314,8 @@ export function useTaskEditor({
     openEdit,
     close,
     changeForm,
+    changeTitle,
+    changeCategory,
     changeTime,
     changeTimeMode,
     setNewSubtaskTitle,

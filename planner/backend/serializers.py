@@ -79,6 +79,9 @@ def _user_to_out(user: User) -> UserResponse:
         reminder_repeat_max=getattr(row, "reminder_repeat_max", 3),
         goal_deadline_days=getattr(row, "goal_deadline_days", 3),
         daily_successes_enabled=getattr(row, "daily_successes_enabled", False),
+        home_titles_hidden=getattr(row, "home_titles_hidden", False),
+        home_cards_clickable=getattr(row, "home_cards_clickable", False),
+        home_tabs_hidden=getattr(row, "home_tabs_hidden", False),
     )
 
 
@@ -143,6 +146,7 @@ def _category_to_out(row: TaskCategoryRow) -> CategoryOut:
         title=row.title,
         color=row.color,
         icon=getattr(row, "icon", "tag") or "tag",
+        keywords=row.keywords or [],
     )
 
 

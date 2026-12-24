@@ -276,6 +276,36 @@
   color: #4a3a8c;
 }
 
+/* Переключатель с подписью слева */
+.exp-switch.account-switch-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.account-switch-row + .account-switch-row {
+  margin-top: 14px;
+}
+
+.account-switch-text {
+  min-width: 0;
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.account-switch-text small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.account-switch-row .exp-switch-track {
+  flex-shrink: 0;
+}
+
 /* Secondary (lighter) variant of the primary button */
 .account-primary-btn--secondary {
   background: transparent;

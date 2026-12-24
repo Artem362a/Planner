@@ -86,7 +86,7 @@ def next_order_index(db: Session, user_id: int, day: date) -> int:
     return (last[0] + 1) if last else 0
 
 
-def _ordered_tasks(db: Session, user_id: int, day: date) -> list[Any]:
+def ordered_tasks(db: Session, user_id: int, day: date) -> list[Any]:
     return (
         db.query(DayTask)
         .filter(DayTask.user_id == user_id, DayTask.day == day)
@@ -100,7 +100,7 @@ def validate_timeline_limit(db: Session, user: Any, day: date) -> None:
     cursor = _clock_to_minutes(day_start_time(db, user, day))
     hard_end = cursor + MAX_PLAN_SPAN_MIN
 
-    for task in _ordered_tasks(db, user.id, day):
+    for task in ordered_tasks(db, user.id, day):
         duration = int(task.duration_min or 0)
         if duration < 0 or duration > MAX_PLAN_SPAN_MIN:
             raise HTTPException(400, "Task duration must be between 0 and 48 hours.")
@@ -122,7 +122,7 @@ def sync_computed_reminders(db: Session, user: Any, day: date) -> None:
     """Re-anchor duration-mode reminders to the current day timeline."""
     cursor = _clock_to_minutes(day_start_time(db, user, day))
 
-    for task in _ordered_tasks(db, user.id, day):
+    for task in ordered_tasks(db, user.id, day):
         planned_before = planned_remind_at(task)
         if task.start_time is not None:
             cursor = int(task.start_day_offset or 0) * 1440 + _clock_to_minutes(task.start_time)

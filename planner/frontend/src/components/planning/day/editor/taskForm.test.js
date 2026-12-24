@@ -28,7 +28,7 @@ it("fills the form with an interval or a duration", () => {
   expect(taskToForm({ title: "Сон", start_time: "23:00:00", duration_min: 120, remind_lead_min: 0 }, {}, 10))
     .toMatchObject({ start_time: "23:00", end_time: "01:00", duration: "", remind: true, remind_lead: 0 });
   expect(taskToForm({ title: "Обед", start_time: null, duration_min: 45, remind_lead_min: null }, {}, 10))
-    .toMatchObject({ start_time: "", end_time: "", duration: "00:45", remind: false, remind_lead: 10 });
+    .toMatchObject({ start_time: "", end_time: "", duration: "0:45", remind: false, remind_lead: 10 });
 });
 
 describe("readFormTime", () => {
@@ -41,7 +41,7 @@ describe("readFormTime", () => {
   ])("reads %j as %s", (form, mode, expected) => { expect(readFormTime(form, mode)).toEqual(expected); });
 
   it("says what is missing", () => {
-    expect(readFormTime({ duration: "1" }, "duration").error).toContain("ЧЧ:ММ");
+    expect(readFormTime({ duration: "1" }, "duration").error).toContain("Ч:ММ");
     expect(readFormTime(range("10:00", ""), "range").error).toBe("Укажите время начала и конца");
   });
 });

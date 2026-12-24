@@ -150,3 +150,50 @@
   background: #e6d9ff;
   transform: translateY(-1px);
 }
+
+/* Главная без заголовков: «Открыть» стоит в одной строке с верхом содержимого. */
+.app-wrapper--home .card--untitled .card-header-row {
+  position: relative;
+  z-index: 1;
+  justify-content: flex-end;
+  height: 34px;
+  margin-bottom: -34px;
+  pointer-events: none;
+}
+
+.card--untitled .card-header-row .day-open-link {
+  pointer-events: auto;
+}
+
+.card--untitled .card-header-row ~ .week-content .week-mini-header {
+  min-height: 34px;
+}
+
+/* Без верхней строки (цели, день без «Таймлайн / Важное») кнопка уходит вниз карточки. */
+.app-wrapper--home .targets-card.card--untitled .card-header-row,
+.app-wrapper--home .day-card.card--untitled:not(:has(.day-overview-mode)) .card-header-row {
+  order: 1;
+  margin: 10px 0 0;
+}
+
+/* Раздел открывается нажатием на карточку, ссылка видна только в фокусе клавиатуры. */
+.card--clickable {
+  position: relative;
+  cursor: pointer;
+}
+
+.day-open-link--keyboard {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+}
+
+.day-open-link--keyboard:not(:focus-visible) {
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

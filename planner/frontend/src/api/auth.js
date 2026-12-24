@@ -58,6 +58,11 @@ export function updateTheme(theme) {
   return apiRequest("/auth/theme", "Failed to update theme", { method: "PATCH", body: { theme } });
 }
 
+/** Вид главной: любые из home_titles_hidden, home_cards_clickable, home_tabs_hidden. */
+export function updateHomeSettings(settings) {
+  return apiRequest("/auth/home-settings", "Failed to update home settings", { method: "PATCH", body: settings });
+}
+
 export function updateDayStart(timeHHMM) {
   return apiRequest("/auth/day-start", "Failed to update default day start", {
     method: "PATCH",

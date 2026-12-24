@@ -57,6 +57,7 @@ def create_category(db: Session, user: Any, body: CategoryIn) -> CategoryOut:
         title=title,
         color=body.color,
         icon=body.icon,
+        keywords=body.keywords or [],
     )
     db.add(row)
     db.commit()
@@ -71,6 +72,8 @@ def update_category(
     row.title = _required_title(body.title)
     row.color = body.color
     row.icon = body.icon
+    if body.keywords is not None:
+        row.keywords = body.keywords
     db.commit()
     db.refresh(row)
     return _category_to_out(row)

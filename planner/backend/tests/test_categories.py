@@ -191,3 +191,83 @@ class TestDeleteMovesReferences:
         ).json()
         db.expire_all()
         assert inbox.category != new["key"]
+
+
+def _set_keywords(db, row, keywords):
+    row.keywords = keywords
+    db.commit()
+
+
+class TestKeywords:
+    BODY = {"title": "Учёба", "color": "#123456", "icon": "book"}
+
+    def test_create_without_words(self, client, auth_headers):
+        r = client.post("/categories", headers=auth_headers, json=self.BODY)
+        assert r.status_code == 200
+        assert r.json()["keywords"] == []
+
+    def test_words_are_cleaned_and_keep_letter_case(self, client, db, user, auth_headers):
+        words = ["  ТЗИ ", "тзи", "", "   ", "Безопасность \t операционных\n систем", "Зачёт", "зачет"]
+        cleaned = ["ТЗИ", "Безопасность операционных систем", "Зачёт"]
+        r = client.post("/categories", headers=auth_headers, json={**self.BODY, "keywords": words})
+        assert r.json()["keywords"] == cleaned
+
+        row = _make_category(db, user.id, key="c1")
+        r = client.patch(f"/categories/{row.id}", headers=auth_headers, json={**self.BODY, "keywords": words})
+        assert r.json()["keywords"] == cleaned
+        assert [c["keywords"] for c in client.get("/categories", headers=auth_headers).json()] == [cleaned] * 2
+
+    @pytest.mark.parametrize("words, status", [
+        ([f"w{i}" for i in range(100)], 200),
+        ([f"w{i}" for i in range(101)], 422),
+        ([f"w{i}" for i in range(100)] + ["W1", " "], 200),
+        (["Я" * 100], 200),
+        (["Я" * 101], 422),
+    ])
+    def test_limits(self, client, db, user, auth_headers, words, status):
+        row = _make_category(db, user.id, key="c1")
+        body = {**self.BODY, "keywords": words}
+        assert client.post("/categories", headers=auth_headers, json=body).status_code == status
+        assert client.patch(f"/categories/{row.id}", headers=auth_headers, json=body).status_code == status
+
+    @pytest.mark.parametrize("extra", [{}, {"keywords": None}])
+    def test_update_without_words_keeps_them(self, client, db, user, auth_headers, extra):
+        row = _make_category(db, user.id, key="c1")
+        _set_keywords(db, row, ["ТЗИ"])
+        r = client.patch(f"/categories/{row.id}", headers=auth_headers, json={**self.BODY, **extra})
+        assert r.status_code == 200
+        assert r.json()["title"] == "Учёба"
+        assert r.json()["keywords"] == ["ТЗИ"]
+
+    def test_empty_list_clears_words(self, client, db, user, auth_headers):
+        row = _make_category(db, user.id, key="c1")
+        _set_keywords(db, row, ["ТЗИ"])
+        r = client.patch(f"/categories/{row.id}", headers=auth_headers, json={**self.BODY, "keywords": []})
+        assert r.json()["keywords"] == []
+
+
+def test_mcp_returns_words_and_edit_keeps_them(monkeypatch, _txn, db, user):
+    import mcp_server
+    from db import McpAllowlistEntry
+    from mcp.server.auth.provider import AccessToken
+    from mcp_auth import MCP_RESOURCE_URL
+    from sqlalchemy.orm import Session
+
+    row = _make_category(db, user.id, key="university", title="Учёба")
+    _set_keywords(db, row, ["лаба", "ТЗИ"])
+    db.add(McpAllowlistEntry(user_id=user.id, enabled=True))
+    db.commit()
+    access = AccessToken(
+        token="test", client_id="categories-test", subject=str(user.id),
+        scopes=["planner:read", "organizer:edit"],
+        resource=MCP_RESOURCE_URL, claims={"grant_id": 0},
+    )
+    monkeypatch.setattr(mcp_server, "get_access_token", lambda: access)
+    monkeypatch.setattr(
+        mcp_server, "SessionLocal",
+        lambda: Session(bind=_txn, autoflush=False, join_transaction_mode="create_savepoint"),
+    )
+
+    edited = mcp_server.edit_category(row.id, "Вуз", "#aabbcc", "book")
+    assert edited["title"] == "Вуз" and edited["keywords"] == ["лаба", "ТЗИ"]
+    assert [c["keywords"] for c in mcp_server.list_categories()] == [["лаба", "ТЗИ"]]

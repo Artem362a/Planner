@@ -17,6 +17,27 @@ it("turns a template into tasks with local ids and back", () => {
   expect(templateToDayTasks({}, () => 0)).toEqual([]);
 });
 
+it("keeps the pinned place of a task unless it has an exact time", () => {
+  const [pinned, timed] = dayTasksToTemplate(templateToDayTasks({ tasks: [
+    { title: "Душ", placement: "start" }, { title: "Лекция", start_time: "09:00", placement: "end" },
+  ] }, () => 0));
+  expect(pinned.placement).toBe("start");
+  expect(timed).not.toHaveProperty("placement");
+});
+
+it("puts pinned tasks around the plan when it counts the end", () => {
+  const plan = withPlanTimes([{ id: 1, duration_min: 60, start_time: "22:30" }], "06:00");
+  const template = (placement) => ({ tasks: [{ duration_min: 60, placement }] });
+  expect(projectTemplate(template("start"), plan, "06:00")).toEqual({ end: 23 * 60 + 30 });
+  expect(projectTemplate(template("end"), plan, "06:00")).toEqual({ end: 24 * 60 + 30 });
+});
+
+it("counts a task pinned to the end from the latest task, not from an early lecture", () => {
+  const plan = withPlanTimes([{ id: 1, duration_min: 600 }], "06:00");
+  const tasks = [{ duration_min: 30, start_time: "08:00" }, { duration_min: 30, placement: "end" }];
+  expect(projectTemplate({ tasks }, plan, "06:00")).toEqual({ end: 16 * 60 + 30 });
+});
+
 it("counts where the plan ends with a template and keeps it within 48 hours", () => {
   const plan = (...tasks) => withPlanTimes(tasks, "06:00");
   const template = (hours) => ({ tasks: [{ duration_min: hours * 60 }] });

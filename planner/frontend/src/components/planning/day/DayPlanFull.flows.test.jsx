@@ -190,6 +190,28 @@ describe("task editor", () => {
     expect(field("title")).toBeNull();
   });
 
+  it("takes the category from the title until one is chosen by hand", async () => {
+    await render();
+    await openCreateForm();
+    const chosen = () => $(".category-picker-trigger").textContent;
+    await type(field("title"), "Работа: отчёт");
+    expect(chosen()).toContain("Работа");
+    await type(field("title"), "Отчёт");
+    expect(chosen()).toContain("Дом");
+    await type(field("title"), "Работа");
+    await click(field("important"));
+    await submit();
+    expect(api.createDayTask.mock.lastCall[1]).toMatchObject({ category: "work", priority: "high" });
+  });
+
+  it("does not change the category of an existing task", async () => {
+    await openList([task(1, "Отчёт")]);
+    await click($(".day-task-edit"));
+    await type(field("title"), "Работа");
+    await submit();
+    expect(api.updateDayTask.mock.lastCall[2]).toMatchObject({ title: "Работа", category: "home" });
+  });
+
   it("puts a task with a fixed time where it belongs", async () => {
     await openList([task(1, "Утро"), task(2, "Обед", { start_time: "12:00" })]);
     await openCreateForm();
@@ -267,6 +289,87 @@ describe("task editor", () => {
     expect(api.createDayTask).toHaveBeenCalledTimes(1);
     expect(api.updateDayTask).not.toHaveBeenCalled();
     expect(texts(".day-task-time")).toEqual(["06:00–07:00", "07:00–08:00", "12:00–13:00"]);
+  });
+});
+
+describe("category words", () => {
+  const university = (keywords) => ({ id: 3, key: "university", title: "Универ", color: "#778899", icon: "tag", keywords });
+  const chosen = () => $(".category-picker-trigger").textContent;
+  const openWithTitle = async (title) => {
+    await openCreateForm();
+    await type(field("title"), title);
+  };
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    return { promise, resolve };
+  };
+
+  beforeEach(async () => {
+    const rest = await api.fetchCategories();
+    api.fetchCategories.mockResolvedValue([...rest, university(["лаба", "конспект"])]);
+    api.fetchCategories.mockClear();
+  });
+
+  it("pick the category of a new task without extra questions", async () => {
+    await render();
+    await openWithTitle("Сдать лабу");
+    expect(chosen()).toContain("Универ");
+    expect(container.textContent).not.toContain("Какие у тебя предметы?");
+    await type(field("title"), "Обед");
+    expect(chosen()).toContain("Дом");
+  });
+
+  it("do not work in a template", async () => {
+    api.fetchDayTemplates.mockResolvedValue([{ id: 5, name: "Учёба", color: "#5A6FD1", tasks: [] }]);
+    await render();
+    await click(button("Применить шаблон"));
+    await click($(".template-edit-btn"));
+    await openWithTitle("Лаба");
+    expect(chosen()).toContain("Дом");
+    await type(field("title"), "Универ");
+    expect(chosen()).toContain("Универ");
+  });
+
+  it("guesses the category again when the categories change under the form", async () => {
+    const rows = await api.fetchCategories();
+    const first = deferred();
+    api.fetchCategories.mockReturnValueOnce(first.promise);
+    await render();
+    await openWithTitle("Работа");
+    await act(async () => first.resolve(rows));
+    expect(chosen()).toContain("Работа");
+    await type(field("title"), "Отчёт");
+    expect(chosen()).toContain("Дом");
+
+    const addWord = async (word) => {
+      await click($(".category-picker-trigger"));
+      await click(document.querySelector(".category-picker-manage"));
+      await click(document.querySelector('[aria-label="Изменить категорию Работа"]'));
+      await type(document.querySelector(".category-manager-modal .keywords-field input"), word);
+      const changed = rows.map((row) => (row.key === "work" ? { ...row, keywords: [word] } : row));
+      api.fetchCategories.mockResolvedValue(changed);
+      const buttons = [...document.querySelectorAll(".category-manager-modal button")];
+      await click(buttons.find((element) => element.textContent === "Сохранить"));
+      await click(buttons.find((element) => element.textContent === "Закрыть"));
+    };
+    api.updateCategory.mockResolvedValue({});
+    await addWord("отчёт");
+    expect(chosen()).toContain("Работа");
+
+    await click($(".category-picker-trigger"));
+    await click([...document.querySelectorAll('[role="option"]')].find((element) => element.textContent.includes("Дом")));
+    await addWord("отчёты");
+    expect(chosen()).toContain("Дом");
+  });
+
+  it("does not move a category chosen by hand", async () => {
+    await render();
+    await openCreateForm();
+    await click($(".category-picker-trigger"));
+    await click([...document.querySelectorAll('[role="option"]')].find((element) => element.textContent.includes("Работа")));
+    await type(field("title"), "Лаба");
+    expect(chosen()).toContain("Работа");
   });
 });
 
@@ -490,6 +593,33 @@ describe("templates", () => {
     for (const request of [api.createDayTask, api.updateDayTask, api.deleteDayTask, api.reorderDayTasks]) {
       expect(request).not.toHaveBeenCalled();
     }
+  });
+
+  it("pins template tasks to the start or the end of the day", async () => {
+    await render();
+    await openTemplates();
+    await click($(".template-edit-btn"));
+    // У лекции точное время, закрепить можно только обед.
+    expect($$(".template-placement")).toHaveLength(1);
+    await click(button("В начало"));
+    await click(button("В конец"));
+    expect(button("В начало").getAttribute("aria-pressed")).toBe("false");
+    await click(button("Сохранить шаблон"));
+    const saved = () => api.updateDayTemplate.mock.lastCall[1].tasks.map((row) => row.placement);
+    expect(saved()).toEqual([undefined, "end"]);
+  });
+
+  it("pins a template task while the reminder mode is on", async () => {
+    await render();
+    await click($(".day-remind-mode-btn"));
+    await openTemplates();
+    await click($(".template-edit-btn"));
+    await click(button("В начало"));
+    expect(button("В начало").getAttribute("aria-pressed")).toBe("true");
+    await click($(".day-task-item"));
+    expect($(".day-task-item").className).not.toContain("remind");
+    await click(button("Сохранить шаблон"));
+    expect(api.updateDayTemplate.mock.lastCall[1].tasks.map((row) => row.placement)).toEqual([undefined, "start"]);
   });
 
   it("leaves the template without saving on cancel", async () => {

@@ -8,6 +8,7 @@ import {
   revokeOtherSessions,
   revokeSession,
   updateDayStart,
+  updateHomeSettings,
   updateReminderSettings,
   updatePassword,
   updateProfile,
@@ -19,6 +20,7 @@ import {
 } from "../../api/auth";
 import { fetchCategories } from "../../api/tasks";
 import CategoryManagerModal from "../../components/categories/CategoryManagerModal";
+import { actionErrorText } from "../../utils/actionError";
 import { formatUtcDateTime } from "../../utils/dates";
 import ScheduleSettings from "../../components/schedule/ScheduleSettings";
 import { ChevronIcon } from "../../components/icons";
@@ -37,6 +39,27 @@ const PRESET_AVATARS = [
 const THEME_OPTIONS = [
   { value: "light", label: "Светлая" },
   { value: "dark", label: "Тёмная (в разработке)" },
+];
+
+const HOME_OPTIONS = [
+  {
+    field: "home_titles_hidden",
+    label: "Скрыть названия карточек",
+    hint: "«Расписание на день», «Цели» и другие большие надписи",
+    summary: "без названий",
+  },
+  {
+    field: "home_cards_clickable",
+    label: "Открывать нажатием на карточку",
+    hint: "Вместо кнопок «Открыть» — нажатие на пустое место",
+    summary: "без кнопок «Открыть»",
+  },
+  {
+    field: "home_tabs_hidden",
+    label: "Скрыть «Таймлайн / Важное»",
+    hint: "В карточке дня останется только таймлайн",
+    summary: "без «Таймлайн / Важное»",
+  },
 ];
 
 function avatarStyle(avatar) {
@@ -185,6 +208,8 @@ function AccountPage({ user, onUserUpdate }) {
 
   const [theme, setTheme] = useState(user?.theme || "light");
   const [themeStatus, setThemeStatus] = useState("");
+  const [homeStatus, setHomeStatus] = useState("");
+  const [homeSaving, setHomeSaving] = useState(false);
 
   const [dayStart, setDayStart] = useState(user?.default_day_start_time || "06:00");
   const [dayStartSaving, setDayStartSaving] = useState(false);
@@ -433,6 +458,18 @@ function AccountPage({ user, onUserUpdate }) {
     }
   }
 
+  async function handleHomeSettingChange(field, value) {
+    setHomeStatus("");
+    setHomeSaving(true);
+    try {
+      onUserUpdate?.(await updateHomeSettings({ [field]: value }));
+    } catch (err) {
+      setHomeStatus(actionErrorText(err, "Не удалось сохранить настройку"));
+    } finally {
+      setHomeSaving(false);
+    }
+  }
+
   async function handleDayStartSubmit(event) {
     event.preventDefault();
     setDayStartStatus("");
@@ -638,6 +675,35 @@ function AccountPage({ user, onUserUpdate }) {
                     ))}
                   </div>
                   {themeStatus && <div className="account-status">{themeStatus}</div>}
+              </CollapsibleSection>
+
+              <CollapsibleSection
+                title="Главная страница"
+                summary={
+                  HOME_OPTIONS.filter(({ field }) => user?.[field]).map(({ summary }) => summary).join(", ") ||
+                  "Обычный вид"
+                }
+                description="Как выглядят карточки дня, месяца, недели и целей"
+              >
+                  {HOME_OPTIONS.map(({ field, label, hint }) => (
+                    <label key={field} className="exp-switch account-switch-row">
+                      <span className="account-switch-text">
+                        {label}
+                        <small>{hint}</small>
+                      </span>
+                      <input
+                        type="checkbox"
+                        name={field}
+                        checked={Boolean(user?.[field])}
+                        disabled={homeSaving}
+                        onChange={(event) => handleHomeSettingChange(field, event.target.checked)}
+                      />
+                      <span className="exp-switch-track" aria-hidden="true">
+                        <span className="exp-switch-thumb" />
+                      </span>
+                    </label>
+                  ))}
+                  {homeStatus && <div className="account-status" role="alert">{homeStatus}</div>}
               </CollapsibleSection>
 
               <CollapsibleSection

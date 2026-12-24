@@ -37,7 +37,8 @@ function formatDuration(durationMin) {
 
 const NO_TASKS = [];
 
-function ImportantToday({ selectedDay }) {
+/** hideTabs — без переключателя «Таймлайн / Важное», остаётся таймлайн. */
+function ImportantToday({ selectedDay, hideTabs = false }) {
   const dayString = selectedDay;
 
   const [taskRows, setTasks] = useState([]);
@@ -422,7 +423,7 @@ function ImportantToday({ selectedDay }) {
     <ErrorNotice message={actionError} onClose={() => setActionError("")} />
   );
 
-  const renderSwitcher = () => (
+  const renderSwitcher = () => !hideTabs && (
     <div className="day-overview-mode">
       <button
         type="button"
@@ -477,7 +478,7 @@ function ImportantToday({ selectedDay }) {
     )
   );
 
-  if (viewMode === "timeline") {
+  if (hideTabs || viewMode === "timeline") {
     return (
       <div className="important-card">
         {renderSwitcher()}

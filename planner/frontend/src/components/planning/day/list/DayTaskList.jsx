@@ -11,6 +11,7 @@ export default function DayTaskList({
   remindMode,
   isTemplateMode,
   onSelect,
+  onPlacementChange,
   editor,
   selection,
   hover,
@@ -57,6 +58,7 @@ export default function DayTaskList({
             onInsertAfter={() => editor.openCreate(plannedTasks[index + 1]?.id ?? null)}
             onSelect={() => onSelect(task.id)}
             onEdit={() => editor.openEdit(task)}
+            onPlacementChange={(placement) => onPlacementChange(task.id, placement)}
             selection={selection}
             hover={hover}
             drag={drag}

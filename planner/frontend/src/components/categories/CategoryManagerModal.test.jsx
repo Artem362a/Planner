@@ -2,12 +2,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CategoryManagerModal from "./CategoryManagerModal";
-import { createCategory, deleteCategory, updateCategory } from "../../api/tasks";
+import { createCategory, deleteCategory, fetchCategories, updateCategory } from "../../api/tasks";
 
 vi.mock("../../api/tasks", () => ({
   createCategory: vi.fn(),
   updateCategory: vi.fn(),
   deleteCategory: vi.fn(),
+  fetchCategories: vi.fn(),
 }));
 
 let container;
@@ -136,4 +137,96 @@ it("names the category buttons and exposes the chosen colour and icon", async ()
   await click(icon);
   expect(icon.getAttribute("aria-expanded")).toBe("true");
   expect(pressed()).toHaveLength(2);
+});
+
+const wordInput = () => q(".keywords-field input");
+const setWords = (value) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(wordInput(), value);
+  wordInput().dispatchEvent(new Event("input", { bubbles: true }));
+});
+const chips = () => [...container.querySelectorAll(".keywords-list span")].map((el) => el.textContent);
+const renderWithWords = (keywords) => act(async () => root.render(
+  <CategoryManagerModal
+    categories={{ study: { id: 1, title: "Учёба", color: "#9B7BE8", icon: "tag", keywords } }}
+    onClose={() => {}}
+    onCategoriesChanged={onCategoriesChanged}
+    portalTarget={container}
+  />
+));
+
+it("edits the words of a category, including the ones typed but not added", async () => {
+  updateCategory.mockResolvedValue({});
+  fetchCategories.mockResolvedValue([{ id: 1, keywords: ["лаба", "конспект"] }]);
+  await renderWithWords(["лаба", "конспект"]);
+  await click(q(".category-manager-edit-btn"));
+  expect(container.querySelector(`label[for="${wordInput().id}"]`).textContent).toBe("Слова в названии задачи");
+  expect(chips()).toEqual(["лаба", "конспект"]);
+  await click(q('[aria-label="Удалить слово лаба"]'));
+  expect(document.activeElement.getAttribute("aria-label")).toBe("Удалить слово конспект");
+  await setWords("ТЗИ, тзи");
+  await act(async () => wordInput().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  expect(chips()).toEqual(["конспект", "ТЗИ"]);
+  expect(wordInput().value).toBe("");
+  await setWords("РКП");
+  await click(button("Сохранить"));
+  expect(updateCategory.mock.calls).toEqual([[1, expect.objectContaining({ keywords: ["конспект", "ТЗИ", "РКП"] })]]);
+  expect(onCategoriesChanged).toHaveBeenCalledTimes(1);
+});
+
+it("does not send words that were not touched", async () => {
+  updateCategory.mockResolvedValue({});
+  await renderWithWords(["лаба"]);
+  await click(q(".category-manager-edit-btn"));
+  await click(button("Сохранить"));
+  expect(updateCategory.mock.calls).toEqual([[1, { title: "Учёба", color: "#9B7BE8", icon: "tag" }]]);
+});
+
+it("creates a category with words and starts the next one without them", async () => {
+  createCategory.mockResolvedValue({});
+  await renderWithWords(["лаба"]);
+  await click(button("+ Новая категория"));
+  expect(chips()).toEqual([]);
+  await setTitle("Дом");
+  await setWords("уборка, стирка");
+  await click(button("Сохранить"));
+  expect(createCategory.mock.calls).toEqual([[expect.objectContaining({ title: "Дом", keywords: ["уборка", "стирка"] })]]);
+  await click(button("+ Новая категория"));
+  expect([chips(), wordInput().value]).toEqual([[], ""]);
+});
+
+it("explains the limits of words and keeps the typed text", async () => {
+  await renderWithWords(["лаба"]);
+  await click(q(".category-manager-edit-btn"));
+  await setWords("я".repeat(101));
+  await click(button("Сохранить"));
+  expect(q('[role="alert"]').textContent).toBe("Слово не должно быть длиннее 100 символов");
+  expect(wordInput().value).toHaveLength(101);
+  expect(updateCategory).not.toHaveBeenCalled();
+});
+
+it("applies the changes to the words saved elsewhere in the meantime", async () => {
+  updateCategory.mockResolvedValue({});
+  fetchCategories.mockResolvedValue([{ id: 2, keywords: ["чужое"] }, { id: 1, keywords: ["лаба", "конспект", "ТЗИ"] }]);
+  await renderWithWords(["лаба", "конспект"]);
+  await click(q(".category-manager-edit-btn"));
+  // Список обновился под открытой формой — новые слова не считаются удалёнными.
+  await renderWithWords(["лаба", "конспект", "ТЗИ"]);
+  await click(q('[aria-label="Удалить слово лаба"]'));
+  await setWords("РКП, тзи");
+  await click(button("Сохранить"));
+  expect(updateCategory.mock.calls).toEqual([[1, expect.objectContaining({ keywords: ["конспект", "ТЗИ", "РКП"] })]]);
+});
+
+it("does not save the words when the fresh ones could not be loaded or leave no room", async () => {
+  fetchCategories.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await renderWithWords([]);
+  await click(q(".category-manager-edit-btn"));
+  await setWords("РКП");
+  await click(button("Сохранить"));
+  expect(q('[role="alert"]').textContent).toBe("Не удалось сохранить категорию");
+  fetchCategories.mockResolvedValue([{ id: 1, keywords: Array.from({ length: 100 }, (_, i) => `слово${i}`) }]);
+  await click(button("Сохранить"));
+  expect(q('[role="alert"]').textContent).toBe("У категории может быть не больше 100 слов");
+  expect(updateCategory).not.toHaveBeenCalled();
+  expect(wordInput().value).toBe("РКП");
 });

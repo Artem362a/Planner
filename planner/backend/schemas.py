@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from datetime import date
 from datetime import time as _time
-from typing import Any, List, Literal, Protocol
+from typing import Annotated, Any, List, Literal, Protocol
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 class NotificationCreateIn(BaseModel):
     title: str
@@ -99,16 +99,50 @@ class UserShortOut(BaseModel):
     username: str
     role: str
 
+MAX_CATEGORY_KEYWORDS = 100
+MAX_KEYWORD_LENGTH = 100
+
+
+def keyword_key(word: str) -> str:
+    """Ключ сравнения слов: регистр и ё/е не различаются."""
+    return word.lower().replace("ё", "е")
+
+
+def clean_keywords(words: list[str]) -> list[str]:
+    """Убрать лишние пробелы, пустые слова и повторы; регистр букв сохраняется."""
+    unique: dict[str, str] = {}
+    for raw in words:
+        word = " ".join(raw.split())
+        if word:
+            unique.setdefault(keyword_key(word), word)
+    return list(unique.values())
+
+
+def _validate_keywords(words: list[str]) -> list[str]:
+    cleaned = clean_keywords(words)
+    if len(cleaned) > MAX_CATEGORY_KEYWORDS:
+        raise ValueError(f"В категории может быть не больше {MAX_CATEGORY_KEYWORDS} слов")
+    if any(len(word) > MAX_KEYWORD_LENGTH for word in cleaned):
+        raise ValueError(f"Слово не может быть длиннее {MAX_KEYWORD_LENGTH} символов")
+    return cleaned
+
+
+Keywords = Annotated[list[str], AfterValidator(_validate_keywords)]
+
+
 class CategoryIn(BaseModel):
     title: str = Field(max_length=50)
     color: str
     icon: str = "tag"
+    keywords: Keywords | None = None
 
 
 class CategoryUpdateIn(BaseModel):
     title: str = Field(max_length=50)
     color: str
     icon: str = "tag"
+    # None — слова не менять: их не присылают старый фронтенд и MCP.
+    keywords: Keywords | None = None
 
 
 class CategoryOut(BaseModel):
@@ -117,6 +151,8 @@ class CategoryOut(BaseModel):
     title: str
     color: str
     icon: str = "tag"
+    keywords: list[str]
+
 
 class MessageOut(BaseModel):
     message: str
@@ -154,6 +190,7 @@ class TaskCategoryRow(Protocol):
     title: str
     color: str
     icon: str
+    keywords: list[str]
 
 
 class UserRegisterIn(BaseModel):
@@ -192,6 +229,13 @@ class UserReminderSettingsIn(BaseModel):
     goal_deadline_days: int      # предупреждать о дедлайне цели за N дней, 0 = выключено
 
 
+class UserHomeSettingsIn(BaseModel):
+    """Вид главной страницы. None = не менять."""
+    home_titles_hidden: bool | None = None
+    home_cards_clickable: bool | None = None
+    home_tabs_hidden: bool | None = None
+
+
 class UserResponse(BaseModel):
     id: int
     email: str
@@ -205,6 +249,9 @@ class UserResponse(BaseModel):
     reminder_repeat_max: int = 3
     goal_deadline_days: int = 3
     daily_successes_enabled: bool = False
+    home_titles_hidden: bool = False
+    home_cards_clickable: bool = False
+    home_tabs_hidden: bool = False
 
 
 class TokenOut(BaseModel):
@@ -376,6 +423,10 @@ class TemplateTask(BaseModel):
     priority: str = "medium"
     category: str | None = None
     subtasks: list[SubTask] = []
+    # Место при применении к дню: «start» — перед уже стоящими задачами,
+    # «end» — после всех, None — вслед за стоящими. Для задач с точным
+    # временем не действует.
+    placement: Literal["start", "end"] | None = None
 
 
 class DayTemplateIn(BaseModel):

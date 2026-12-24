@@ -7,6 +7,7 @@ import { LessonTypeBadge, ReminderBadge } from "../taskBadges";
 import { hexToRgba } from "../../../../utils/colors";
 import { NO_CATEGORY_COLOR } from "../taskColors";
 import InlineSubtasks from "./InlineSubtasks";
+import TemplatePlacement from "./TemplatePlacement";
 
 const INSERT_LABELS = {
   top: "Добавить задачу перед этой",
@@ -41,12 +42,14 @@ export default function DayTaskListItem({
   onInsertAfter,
   onSelect,
   onEdit,
+  onPlacementChange,
   selection,
   hover,
   drag,
   actions,
 }) {
   const isDone = task.status === 1;
+  const isReminding = remindMode && !isTemplateMode;
   const isHovered = hover.taskId === task.id;
   const isSelected = selection.has(task.id);
   const isInDraggedGroup = drag.draggedTaskIds.includes(task.id);
@@ -71,10 +74,10 @@ export default function DayTaskListItem({
           (isSelected ? " day-task-item--selected" : "") +
           (isInDraggedGroup ? " day-task-item--group-dragging" : "") +
           (index === drag.dragIndex ? " day-task-item--dragging" : "") +
-          remindModeClass(task, remindMode)
+          remindModeClass(task, isReminding)
         }
         onClick={() => {
-          if (remindMode) actions.toggleReminder(task);
+          if (isReminding) actions.toggleReminder(task);
         }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -148,6 +151,10 @@ export default function DayTaskListItem({
                 volume={task.volume}
                 onSave={(done) => actions.saveVolume(task, done)}
               />
+            )}
+
+            {isTemplateMode && !task.start_time && (
+              <TemplatePlacement task={task} onChange={onPlacementChange} />
             )}
 
             {task.subtasks?.length > 0 && (
