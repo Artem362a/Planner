@@ -22,6 +22,7 @@ from services.week_days import (
     scheduled_days,
 )
 from task_progress import (
+    _current_days,
     complete_week_task_days,
     planned_remind_at,
     reopen_week_task_day,
@@ -31,6 +32,7 @@ from volume_progress import (
     is_volume_task,
     normalize_volume_fields,
     set_day_volume,
+    week_bounds,
     week_last_day,
     week_volume_summary,
 )
@@ -57,13 +59,12 @@ def _is_recurring(task: Any) -> bool:
 
 
 def _in_week(week_start: date, week_end: date) -> Any:
-    """Обычные задачи относятся к неделе своего начала, повторяющиеся — ко всем
-    неделям, с которыми пересекается их период."""
-    return or_(
-        (WeekTask.start_date >= week_start) & (WeekTask.start_date <= week_end),
-        (WeekTask.task_type == "recurring")
-        & (WeekTask.start_date <= week_end)
-        & (WeekTask.end_date >= week_start),
+    """Задача относится ко всем неделям, с которыми пересекается её период.
+
+    Начало проверяем и отдельно: у старых записей конец бывает раньше начала.
+    """
+    return (WeekTask.start_date <= week_end) & or_(
+        WeekTask.end_date >= week_start, WeekTask.start_date >= week_start
     )
 
 
@@ -112,6 +113,24 @@ def list_week(db: Session, user: Any, week_start: date) -> list[WeekTaskOut]:
     ]
 
 
+def week_task_out(
+    db: Session, user_id: int, task: Any, week_start: date | None = None
+) -> WeekTaskOut:
+    """Задача с прогрессом за неделю week_start, без неё — за неделю своего начала."""
+    if week_start is None:
+        week_start = week_bounds(task.start_date)[0]
+    statuses: dict[int, dict[date, int]] = {}
+    if _is_recurring(task):
+        statuses = day_statuses(db, user_id, [task.id], week_start, week_last_day(week_start))
+    volume_done, day_volume = week_volume_summary(db, user_id, [task], week_start)
+    return _week_task_model_to_out(
+        task,
+        _isoformat_keys(statuses.get(task.id, {})),
+        volume_done.get(task.id, 0),
+        day_volume.get(task.id),
+    )
+
+
 def list_important(
     db: Session, user: Any, week_start: date, fallback_to_pending: bool
 ) -> list[WeekTaskOut]:
@@ -149,6 +168,28 @@ def list_important(
     return [_week_task_model_to_out(row) for row in pending]
 
 
+def _set_day_status(db: Session, user_id: int, task: Any, day: date, status: int) -> None:
+    """Закрыть или открыть день повторяющейся задачи; недостающая строка создаётся."""
+    instances: list[Any] = (
+        db.query(DayTask)
+        .filter(
+            DayTask.user_id == user_id,
+            DayTask.day == day,
+            DayTask.source_week_task_id == task.id,
+        )
+        .all()
+    )
+    if not instances:
+        db.add(new_day_task(db, task, day, status=status))
+    for instance in instances:
+        if instance.status == status:
+            continue
+        instance.status = status
+        # Выполненная задача не должна оставить за собой живое напоминание
+        # (и наоборот — снятая галочка возвращает его, если время впереди).
+        sync_task_reminder(db, user_id, instance)
+
+
 def set_week_status(
     db: Session, user: Any, task_id: int, week_start: date, status: int
 ) -> WeekTaskOut:
@@ -166,29 +207,25 @@ def set_week_status(
     week_end = week_last_day(week_start)
 
     for day in scheduled_days(task, week_start, week_end):
-        instances: list[Any] = (
-            db.query(DayTask)
-            .filter(
-                DayTask.user_id == user.id,
-                DayTask.day == day,
-                DayTask.source_week_task_id == task.id,
-            )
-            .all()
-        )
-        if not instances:
-            db.add(new_day_task(db, task, day, status=new_status))
-        for instance in instances:
-            if instance.status == new_status:
-                continue
-            instance.status = new_status
-            # Выполненная задача не должна оставить за собой живое напоминание
-            # (и наоборот — снятая галочка возвращает его, если время впереди).
-            sync_task_reminder(db, user.id, instance)
+        _set_day_status(db, user.id, task, day, new_status)
 
     db.commit()
 
     statuses = day_statuses(db, user.id, [task.id], week_start, week_end)
     return _week_task_model_to_out(task, _isoformat_keys(statuses.get(task.id, {})))
+
+
+def set_day_status(db: Session, user: Any, task_id: int, day: date, status: int) -> WeekTaskOut:
+    """Выполнить/снять один день повторяющейся задачи."""
+    lock_user_plan(db, user.id)
+    task = get_own_week_task(db, user.id, task_id)
+    if not _is_recurring(task):
+        raise HTTPException(400, "По дням отмечается только повторяющаяся задача")
+    if not schedule_check(task)(day):
+        raise HTTPException(400, "В этот день задача не повторяется")
+    _set_day_status(db, user.id, task, day, status)
+    db.commit()
+    return week_task_out(db, user.id, task, week_bounds(day)[0])
 
 
 def reorder_tasks(db: Session, user: Any, ordered_ids: list[int]) -> None:
@@ -270,10 +307,30 @@ def _drop_unscheduled_days(
             instance.status = 1
             sync_task_reminder(db, user_id, instance)
     db.flush()
+    _hide_left_days(db, user_id, task, was_scheduled)
+
+
+def _hide_left_days(
+    db: Session, user_id: int, task: Any, was_scheduled: Callable[[date], bool]
+) -> None:
+    """Закрытые дни, с которых смена дат увела план, скрываем, а вернувшиеся показываем.
+
+    Иначе снятая галочка задачи открыла бы такой день вместо текущего. День, который
+    пользователь сам перенёс за даты, сюда не попадает: в расписании его не было.
+    """
+    if _is_recurring(task):
+        return
+    in_schedule = schedule_check(task)
+    for row in db.query(DayTask).filter(
+        DayTask.user_id == user_id, DayTask.source_week_task_id == task.id, DayTask.status == 1
+    ):
+        if was_scheduled(row.day) != in_schedule(row.day):
+            row.dismissed = was_scheduled(row.day)
+    db.flush()
 
 
 def _last_closed_day(
-    db: Session, user_id: int, task_id: int, was_scheduled: Callable[[date], bool]
+    db: Session, user_id: int, task: Any, was_scheduled: Callable[[date], bool]
 ) -> date | None:
     """День, на котором выполнили задачу; None, если дней у неё не осталось.
 
@@ -282,15 +339,16 @@ def _last_closed_day(
     """
     today = date.today()
     rows = (
-        db.query(DayTask.day, DayTask.volume_done)
-        .filter(DayTask.user_id == user_id, DayTask.source_week_task_id == task_id)
+        db.query(DayTask.day, DayTask.status, DayTask.volume_done, DayTask.dismissed)
+        .filter(DayTask.user_id == user_id, DayTask.source_week_task_id == task.id)
         .all()
     )
+    rows = _current_days(task, rows)
     closed = [
-        day for day, volume_done in rows
-        if day <= today or volume_done is None or not was_scheduled(day)
+        row.day for row in rows
+        if row.day <= today or row.volume_done is None or not was_scheduled(row.day)
     ]
-    return max(closed) if closed else min((day for day, _ in rows), default=None)
+    return max(closed) if closed else min((row.day for row in rows), default=None)
 
 
 def _restore_days(
@@ -301,7 +359,7 @@ def _restore_days(
     Выполнение дня убирает следующие за ним дни; снятая галочка возвращает именно
     их, а не дни, с которых задачу перенесли.
     """
-    last_day = _last_closed_day(db, user_id, task.id, was_scheduled) if reopened else None
+    last_day = _last_closed_day(db, user_id, task, was_scheduled) if reopened else None
     create_missing_days(
         db,
         task,
@@ -366,6 +424,20 @@ def update_task(db: Session, user: Any, task_id: int, body: WeekTaskIn) -> WeekT
     db.commit()
 
     return _out_with_volume(db, user.id, task, body.start_date)
+
+
+def set_status(
+    db: Session, user: Any, task_id: int, status: int, week_start: date | None = None
+) -> WeekTaskOut:
+    """Только статус, остальное — из базы: галочка с устаревшей страницы не вернёт
+    задаче прежние даты."""
+    lock_user_plan(db, user.id)
+    task = get_own_week_task(db, user.id, task_id)
+    if task.status != status:
+        body = _week_task_model_to_out(task)
+        body.status = status
+        update_task(db, user, task_id, body)
+    return week_task_out(db, user.id, task, week_start)
 
 
 def delete_task(db: Session, user: Any, task_id: int) -> None:

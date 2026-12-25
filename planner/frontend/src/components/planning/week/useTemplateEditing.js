@@ -34,7 +34,7 @@ export default function useTemplateEditing(view, status, onSaved) {
       });
       onSaved(updated);
       if (view.isOnScreen()) cancel();
-    }, "Не удалось сохранить шаблон");
+    }, "Не удалось сохранить шаблон", template.name);
   }
 
   return { name, setName, color, setColor, start, cancel, save };

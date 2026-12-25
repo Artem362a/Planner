@@ -1,4 +1,4 @@
-import { getRepeatDays } from "./weekTasks";
+import { getRepeatDaysInDates } from "./weekTasks";
 
 const clampShare = (value) => Math.max(0, Math.min(1, value));
 
@@ -31,15 +31,19 @@ function isRepeatDayDone(task, dateStr) {
 
 // Каждый день recurring-задачи выполняется независимо (см. task_progress.py), поэтому
 // красим сегменты по факту конкретного дня (task.day_status). Соседние дни
-// объединяем в один бар, только если у них совпадает статус.
-export function getRepeatSegments(task, weekDays) {
+// объединяем в один бар, только если у них совпадает статус. День, который
+// тянут (movingDay), стоит отдельно.
+export function getRepeatSegments(task, weekDays, movingDay = null) {
   const segments = [];
   let current = null;
 
-  for (const dayIndex of getRepeatDays(task)) {
+  for (const dayIndex of getRepeatDaysInDates(task, weekDays)) {
     const done = isRepeatDayDone(task, weekDays[dayIndex]?.str);
 
-    if (current && current.end === dayIndex - 1 && current.done === done) {
+    const joins = current && current.end === dayIndex - 1 && current.done === done &&
+      dayIndex !== movingDay && current.start !== movingDay;
+
+    if (joins) {
       current.end = dayIndex;
     } else {
       current = { start: dayIndex, end: dayIndex, done };
@@ -52,7 +56,7 @@ export function getRepeatSegments(task, weekDays) {
 // С объёмом каждый день повтора — отдельная клетка, закрашенная на долю
 // недельной цели, которую он внёс (цель 5, три дня → «норма» дня = 5/3).
 export function getRepeatDayVolumes(task, weekDays) {
-  const repeatDays = getRepeatDays(task);
+  const repeatDays = getRepeatDaysInDates(task, weekDays);
   const dayStatus = task.day_status || {};
   const tracked = repeatDays.filter((dayIndex) => {
     const str = weekDays[dayIndex]?.str;

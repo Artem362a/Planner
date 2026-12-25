@@ -415,6 +415,40 @@ class WeekTaskWeekStatusIn(BaseModel):
     status: int = 0
 
 
+class WeekTaskDatesIn(BaseModel):
+    """Новые даты задачи; from_* — те, что видел клиент, week_start — неделя для
+    прогресса в ответе."""
+    start_date: date
+    end_date: date
+    from_start_date: date
+    from_end_date: date
+    week_start: date | None = None
+
+
+class WeekTaskMoveDayIn(BaseModel):
+    """Перенос одного дня повторяющейся задачи."""
+    from_day: date
+    to_day: date
+    week_start: date | None = None
+
+
+class WeekTaskRepeatDaysIn(BaseModel):
+    """Какие дни повтора добавить и какие убрать; остальных запрос не касается."""
+    add: list[date] = []
+    remove: list[date] = []
+    week_start: date | None = None
+
+
+class WeekTaskDayStatusIn(BaseModel):
+    day: date
+    status: Literal[0, 1]
+
+
+class WeekTaskStatusIn(BaseModel):
+    status: Literal[0, 1]
+    week_start: date | None = None
+
+
 class TemplateTask(BaseModel):
     title: str
     start_time: str | None = None

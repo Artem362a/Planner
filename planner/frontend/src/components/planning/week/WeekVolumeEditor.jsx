@@ -1,4 +1,5 @@
 import WeekVolumePopover from "./WeekVolumePopover";
+import { reportChangeFailure } from "./changeFailures";
 import { isWeekTaskDone } from "./weekTasks";
 
 export default function WeekVolumeEditor({ volumeEdit, weekDays, onSave, onToggleDone, onClose }) {
@@ -16,6 +17,7 @@ export default function WeekVolumeEditor({ volumeEdit, weekDays, onSave, onToggl
       progressLabel={`${task.task_type === "recurring" ? "За неделю" : "Всего"}: ${task.volume_done || 0} из ${task.volume_value}${unit}`}
       isDone={isWeekTaskDone(task, weekDays)}
       onSave={(amount) => onSave(task, day.str, amount)}
+      onLateFailure={(error) => reportChangeFailure(task.name, error, "Не удалось сохранить объём")}
       onToggleDone={() => onToggleDone(task)}
       onClose={onClose}
     />

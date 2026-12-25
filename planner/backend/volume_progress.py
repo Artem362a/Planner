@@ -198,7 +198,11 @@ def set_day_volume(db: Session, user_id: int, task: Any, done: int) -> None:
         raise HTTPException(422, f"Значение должно быть от 0 до {MAX_VOLUME}")
 
     total_before = _total_for(db, user_id, week_row, task.day)
-    task.volume_done = int(done) or None
+    # Закрытый сменой дат день исправили на 0: с пустым значением он стал бы неотличим от
+    # выполненного, и вернувшаяся задача не поставила бы его снова в план.
+    in_dates = week_row.start_date <= task.day <= week_row.end_date
+    left_day = task.status == 1 and task.dismissed and not in_dates
+    task.volume_done = int(done) or (0 if left_day else None)
     db.flush()
 
     target = week_row.volume_value

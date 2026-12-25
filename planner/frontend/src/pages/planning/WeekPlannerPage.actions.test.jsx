@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WeekPlannerPage from "./WeekPlannerPage";
+import { clearChangeFailures } from "../../components/planning/week/changeFailures";
 import * as api from "../../api/tasks";
 import { fetchGoalsWeekGrid, toggleGoalDayItem, toggleGoalWeekItem } from "../../api/goals";
 import { fetchScheduleSubscription } from "../../api/schedule";
@@ -20,6 +21,10 @@ vi.mock("../../api/tasks", () => ({
   deleteWeekTask: vi.fn(),
   reorderWeekTasks: vi.fn(),
   setWeekTaskWeekStatus: vi.fn(),
+  setWeekTaskDayStatus: vi.fn(),
+  setWeekTaskStatus: vi.fn(),
+  setWeekTaskDates: vi.fn(),
+  moveWeekTaskDay: vi.fn(),
   logWeekTaskVolume: vi.fn(),
 }));
 vi.mock("../../api/goals", () => ({
@@ -54,6 +59,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("confirm", vi.fn(() => true));
   vi.resetAllMocks();
+  clearChangeFailures();
   vi.spyOn(console, "error").mockImplementation(() => {});
   api.fetchCategories.mockResolvedValue(CATEGORIES);
   api.fetchWeekTasks.mockResolvedValue([]);
@@ -166,11 +172,12 @@ describe("task bars", () => {
     await render();
     const progress = (name) => rowOf(name).querySelector(".week-grid-task-progress");
     expect(progress("подзадачи").title).toBe("Выполнено 1 из 2 подзадач");
-    expect(progress("подзадачи").lastChild.style.width).toBe("50%");
+    const fill = (name) => progress(name).querySelector(".week-grid-task-progress-fill");
+    expect(fill("подзадачи").style.width).toBe("50%");
     expect(progress("подзадачи").firstChild.style.backgroundColor).toBe("rgba(16, 32, 48, 0.22)");
     expect(progress("объём").title).toBe("Сделано 10 из 40 стр.");
-    expect(progress("объём").lastChild.style.width).toBe("25%");
-    expect(progress("вчера").children).toHaveLength(1);
+    expect(fill("объём").style.width).toBe("25%");
+    expect(fill("вчера")).toBeNull();
     expect(progress("вчера").firstChild.style.backgroundColor).toBe("rgba(212, 106, 106, 0.22)");
   });
 
@@ -201,22 +208,24 @@ describe("task bars", () => {
 
 describe("ticking", () => {
   it("toggles a normal task both ways", async () => {
-    const task = makeTask();
-    api.fetchWeekTasks.mockResolvedValue([task]);
+    let task = makeTask();
+    api.fetchWeekTasks.mockImplementation(async () => [task]);
+    api.setWeekTaskStatus.mockImplementation(async (_id, status) => (task = { ...task, status }));
     await render();
     await click(q(".week-row-title"));
-    expect(api.updateWeekTask).toHaveBeenLastCalledWith(7, { ...task, status: 1 });
+    expect(api.setWeekTaskStatus).toHaveBeenLastCalledWith(7, 1, "2026-10-05");
     expect(names()).toEqual(["✓ Бег"]);
     await click(q(".week-grid-task-bar"));
-    expect(api.updateWeekTask.mock.lastCall[1].status).toBe(0);
+    expect(api.setWeekTaskStatus).toHaveBeenLastCalledWith(7, 0, "2026-10-05");
     expect(names()).toEqual(["Бег"]);
+    expect(api.updateWeekTask).not.toHaveBeenCalled();
   });
 
   it("closes and reopens the whole week of a recurring task", async () => {
     const days = (status) => ({ "2026-10-05": status, "2026-10-07": status });
-    const task = makeTask({ task_type: "recurring", repeat_days: [0, 2], start_date: "2026-10-05", end_date: "2026-10-18", day_status: days(0) });
-    api.fetchWeekTasks.mockResolvedValue([task]);
-    api.setWeekTaskWeekStatus.mockImplementation(async (id, week, status) => ({ ...task, day_status: days(status) }));
+    let task = makeTask({ task_type: "recurring", repeat_days: [0, 2], start_date: "2026-10-05", end_date: "2026-10-18", day_status: days(0) });
+    api.fetchWeekTasks.mockImplementation(async () => [task]);
+    api.setWeekTaskWeekStatus.mockImplementation(async (id, week, status) => (task = { ...task, day_status: days(status) }));
     await render();
     await click(q(".week-row-title"));
     await click(q(".week-row-title"));
@@ -298,7 +307,7 @@ describe("the volume popover", () => {
     await render();
     await click(q(".week-row-title"));
     await click(popover().querySelector(".week-volume-pop-done"));
-    expect(api.updateWeekTask).toHaveBeenCalledWith(7, { ...volumeTask, status: 1 });
+    expect(api.setWeekTaskStatus).toHaveBeenCalledWith(7, 1, "2026-10-05");
     expect(popover()).toBeNull();
   });
 });
@@ -328,6 +337,7 @@ describe("the task form", () => {
     }
     expect(q(".subtasks-form-input-row input").value).toBe("");
     await click(q('[aria-label="Удалить подзадачу Раз"]'));
+    api.fetchWeekTasks.mockReturnValue(new Promise(() => {}));
     await submit();
     expect(created()).toEqual({
       name: "Новая", start_date: "2026-10-07", end_date: "2026-10-09", category: "home", important: true, status: 0,
@@ -407,6 +417,7 @@ describe("the task form", () => {
     await click(q('[aria-label="Удалить «Бег»"]'));
     expect(api.deleteWeekTask).not.toHaveBeenCalled();
     confirm.mockReturnValueOnce(true);
+    api.fetchWeekTasks.mockResolvedValue([]);
     await click(q('[aria-label="Удалить «Бег»"]'));
     expect(confirm).toHaveBeenLastCalledWith("Удалить задачу «Бег»?");
     expect(api.deleteWeekTask).toHaveBeenCalledWith(7);

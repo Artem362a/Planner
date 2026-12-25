@@ -5,17 +5,21 @@ import { hexToRgba } from "../../../utils/colors";
 import { isWeekTaskDone } from "./weekTasks";
 
 /**
- * Строка задачи. onOpen(event, fromBar) — клик по названию или полоске;
- * кнопки правки и перетаскивание есть только в режиме редактирования.
+ * Строка задачи. onOpen(event, barDays) — клик по полоске с днями { start, end }
+ * или по названию (null); кнопки правки и перестановка строк есть только в режиме
+ * редактирования. preview — задача, какой она станет, если полоску отпустить здесь.
  */
 export default function WeekTaskRow({
   task,
+  preview,
+  moving,
   weekDays,
   today,
   category,
   overdue,
   isEditMode,
   isDragging,
+  onPress,
   onOpen,
   onEdit,
   onDelete,
@@ -26,6 +30,12 @@ export default function WeekTaskRow({
   const color = category?.color || "#dcdcff";
   const done = isWeekTaskDone(task, weekDays);
 
+  // Правая кнопка — правка в любом режиме. Долгое касание открывает её при отпускании.
+  function openMenu(event) {
+    event.preventDefault();
+    if (event.nativeEvent.pointerType !== "touch") onEdit();
+  }
+
   return (
     <div
       className={
@@ -34,6 +44,8 @@ export default function WeekTaskRow({
         (isDragging ? " is-dragging" : "")
       }
       draggable={isEditMode}
+      onPointerDown={onPress}
+      onContextMenu={openMenu}
       onDragStart={isEditMode ? onDragStart : undefined}
       onDragOver={isEditMode ? onDragOver : undefined}
       onDragEnd={isEditMode ? onDragEnd : undefined}
@@ -64,7 +76,7 @@ export default function WeekTaskRow({
             <CategoryIcon name={category?.icon || "tag"} />
           </span>
 
-          <button type="button" className="week-row-title" onClick={(event) => onOpen(event, false)}>
+          <button type="button" className="week-row-title" onClick={(event) => onOpen(event, null)}>
             <span className="week-task-name-text">
               {done ? "✓ " : ""}
               {task.name}
@@ -101,11 +113,12 @@ export default function WeekTaskRow({
           ))}
 
           <WeekTaskBar
-            task={task}
+            task={preview ?? task}
+            moving={moving}
             weekDays={weekDays}
             color={color}
             overdue={overdue}
-            onClick={(event) => onOpen(event, true)}
+            onBarClick={onOpen}
           />
         </div>
       </div>

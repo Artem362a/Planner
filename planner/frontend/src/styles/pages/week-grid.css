@@ -2,6 +2,11 @@
 
 /* Table */
 
+.week-grid-frame {
+  --week-names-width: 220px;
+  position: relative;
+}
+
 .week-grid-excel {
   width: 100%;
   border-radius: 16px;
@@ -255,6 +260,132 @@
   filter: brightness(1.06);
 }
 
+/* Moving and resizing bars */
+
+/* Долгое касание не должно выделять текст или открывать меню браузера. */
+.week-grid-row-wrap,
+.week-grid-days-track {
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.week-grid-frame.is-moving,
+.week-grid-frame.is-moving * {
+  cursor: grabbing;
+}
+
+.week-grid-task-bar.is-moving,
+.week-grid-task-progress.is-moving {
+  opacity: 0.85;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.week-bar-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  width: min(10px, 25%);
+  cursor: ew-resize;
+}
+
+.week-bar-handle--left {
+  left: 0;
+}
+
+.week-bar-handle--right {
+  right: 0;
+}
+
+.week-bar-handle::after {
+  content: "";
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: calc(50% - 1.5px);
+  width: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 1px rgba(40, 30, 80, 0.25);
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.is-moving > .week-bar-handle::after {
+  opacity: 1;
+}
+
+.week-bar-cut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  color: rgba(36, 27, 61, 0.75);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.week-bar-cut--left {
+  left: 4px;
+}
+
+.week-bar-cut--right {
+  right: 4px;
+}
+
+/* Дни соседних недель на время перетаскивания: поверх сетки, её размеры не меняют. */
+.week-side-day {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 7;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent-soft) 88%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  pointer-events: none;
+}
+
+.week-side-day--left {
+  left: var(--week-names-width);
+  transform: translateX(-100%);
+}
+
+.week-side-day--right {
+  right: calc(-1 * var(--side-overhang));
+}
+
+.week-side-day-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+}
+
+.week-side-day-mark {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.week-side-day.is-target .week-side-day-mark {
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--text-on-accent, #fff);
+}
+
 /* Goals as rows */
 
 .week-grid-cell--goals-sep-label {
@@ -453,13 +584,29 @@
   font-size: 12px;
 }
 
+/* Пальцу нужна ручка шире, но середина однодневной полоски остаётся для переноса. */
+@media (pointer: coarse) {
+  .week-bar-handle {
+    width: min(16px, 25%);
+  }
+}
+
 @media (hover: hover) {
+  .week-grid-task-bar:hover > .week-bar-handle::after,
+  .week-grid-task-progress:hover > .week-bar-handle::after {
+    opacity: 1;
+  }
+
   .week-goal-marker:hover {
     background: color-mix(in srgb, var(--goal-accent, #7ecf8a) 16%, #fff);
   }
 }
 
 @media (max-width: 700px) {
+  .week-grid-frame {
+    --week-names-width: 160px;
+  }
+
   .week-grid-header {
     grid-template-columns: 160px repeat(7, minmax(72px, 1fr));
     min-width: 700px;
@@ -480,6 +627,10 @@
 }
 
 @media (max-width: 480px) {
+  .week-grid-frame {
+    --week-names-width: 126px;
+  }
+
   .week-grid-header,
   .week-grid-row {
     min-width: 690px;

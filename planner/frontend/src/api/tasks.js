@@ -207,6 +207,46 @@ export function setWeekTaskWeekStatus(taskId, weekStart, status) {
   });
 }
 
+// Перенос или растягивание обычной задачи. from_* — даты, которые видел клиент:
+// если задачу успели изменить в другом месте, сервер откажет.
+export function setWeekTaskDates(taskId, body) {
+  return apiRequest(`/week-tasks/${taskId}/dates`, "Failed to move week task", {
+    method: "PUT",
+    body,
+  });
+}
+
+// Перенос одного дня повторяющейся задачи внутри недели (from_day и to_day — даты).
+export function moveWeekTaskDay(taskId, body) {
+  return apiRequest(`/week-tasks/${taskId}/move-day`, "Failed to move week task day", {
+    method: "PUT",
+    body,
+  });
+}
+
+// Растягивание полоски повторяющейся задачи: add и remove — даты одной недели.
+export function setWeekTaskRepeatDays(taskId, body) {
+  return apiRequest(`/week-tasks/${taskId}/repeat-days`, "Failed to change week task repeat days", {
+    method: "PUT",
+    body,
+  });
+}
+
+export function setWeekTaskDayStatus(taskId, day, status) {
+  return apiRequest(`/week-tasks/${taskId}/day-status`, "Failed to set week task day status", {
+    method: "PUT",
+    body: { day, status },
+  });
+}
+
+// Только статус: даты со страницы, которые могли устареть, не отправляем.
+export function setWeekTaskStatus(taskId, status, weekStart) {
+  return apiRequest(`/week-tasks/${taskId}/status`, "Failed to set week task status", {
+    method: "PUT",
+    body: { status, week_start: weekStart },
+  });
+}
+
 // Отметка объёма из плана недели: сколько сделано в день `day` (абсолютное значение).
 export async function logWeekTaskVolume(taskId, day, done) {
   const data = await apiRequest(`/week-tasks/${taskId}/volume`, "Failed to save progress", {

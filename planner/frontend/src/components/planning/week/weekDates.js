@@ -15,8 +15,13 @@ export function formatWeekLabel(weekStart) {
   return `${weekStart.toLocaleDateString("ru-RU")} – ${addDays(weekStart, 6).toLocaleDateString("ru-RU")}`;
 }
 
-// Номер дня недели (0–6) для даты; даты за её пределами прижимаются к краю.
+// Номер дня от понедельника недели: 0–6 внутри неё, −1 — воскресенье перед ней,
+// 7 — следующий понедельник. Округление — из-за перевода часов.
+export function dayOffset(dateStr, weekStart) {
+  return Math.round((parseLocalDate(dateStr).getTime() - weekStart.getTime()) / MS_PER_DAY);
+}
+
+// То же, но даты за пределами недели прижимаются к краю.
 export function weekDayOffset(dateStr, weekStart) {
-  const days = Math.round((parseLocalDate(dateStr).getTime() - weekStart.getTime()) / MS_PER_DAY);
-  return Math.max(0, Math.min(6, days));
+  return Math.max(0, Math.min(6, dayOffset(dateStr, weekStart)));
 }

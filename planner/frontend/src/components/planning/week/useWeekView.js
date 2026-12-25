@@ -1,8 +1,11 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+} from "react";
 import { fetchGoalsWeekGrid } from "../../../api/goals";
 import { fetchWeekTasks } from "../../../api/tasks";
 import { addDays, formatLocalDate, getMonday } from "../../../utils/dates";
 import { getWeekDays } from "./weekDates";
+import createWeekStore, { onChangesSaved } from "./weekStore";
 import { templateTaskToWeekTask } from "./weekTemplates";
 
 /**
@@ -12,13 +15,14 @@ import { templateTaskToWeekTask } from "./weekTemplates";
 export default function useWeekView(initialDate) {
   const [weekStart, setWeekStart] = useState(() => getMonday(initialDate));
   const [editingTemplate, setEditingTemplate] = useState(null);
-  const [tasks, setTasks] = useState([]);
   const [goalRows, setGoalRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tasksError, setTasksError] = useState(false);
   const [goalRowsError, setGoalRowsError] = useState(false);
 
   const week = formatLocalDate(weekStart);
+  const [store] = useState(() => createWeekStore(week));
+  const tasks = useSyncExternalStore(store.subscribe, store.getTasks);
   const weekDays = useMemo(() => getWeekDays(weekStart), [weekStart]);
   const isTemplateMode = !!editingTemplate;
   // Синтетические id для локальных задач шаблона (отрицательные).
@@ -40,16 +44,18 @@ export default function useWeekView(initialDate) {
     return viewKeyRef.current === viewKey;
   }
 
-  async function loadTasks() {
+  // isQuiet — неделя уже на экране, надпись «Загрузка» под ней только мигала бы.
+  async function loadTasks({ isQuiet = false } = {}) {
     if (viewKeyRef.current !== week) return;
     const request = ++tasksRequestRef.current;
+    const startedAt = store.startLoad();
     const isStale = () => viewKeyRef.current !== week || tasksRequestRef.current !== request;
 
-    setLoading(true);
+    if (!isQuiet) setLoading(true);
     try {
       const data = await fetchWeekTasks(week);
       if (isStale()) return;
-      setTasks(Array.isArray(data) ? data : []);
+      store.load(Array.isArray(data) ? data : [], startedAt);
       setTasksError(false);
     } catch (e) {
       console.error(e);
@@ -87,10 +93,17 @@ export default function useWeekView(initialDate) {
     loadShownWeek();
   }, [weekStart, isTemplateMode]);
 
+  // Все изменения ушли: сверяемся с сервером, он мог поправить больше, чем мы показали.
+  const reloadAfterChanges = useEffectEvent(() => {
+    if (!isTemplateMode) loadTasks({ isQuiet: true });
+  });
+
+  useEffect(() => onChangesSaved(() => reloadAfterChanges()), []);
+
   // Перед показом другой недели: задачи прежней не должны остаться под новым
   // заголовком, если загрузка затянется или не удастся.
-  function clear() {
-    setTasks([]);
+  function clear(nextWeek) {
+    store.show(nextWeek);
     setGoalRows([]);
     setTasksError(false);
     setGoalRowsError(false);
@@ -98,8 +111,9 @@ export default function useWeekView(initialDate) {
   }
 
   function goToWeek(offset) {
-    clear();
-    setWeekStart(addDays(weekStart, offset * 7));
+    const nextStart = addDays(weekStart, offset * 7);
+    clear(formatLocalDate(nextStart));
+    setWeekStart(nextStart);
   }
 
   function nextLocalTaskId() {
@@ -109,7 +123,7 @@ export default function useWeekView(initialDate) {
   function openTemplate(template) {
     localTaskIdRef.current = -1;
     setEditingTemplate(template);
-    setTasks((template.tasks || []).map((task, orderIndex) =>
+    store.show(null, (template.tasks || []).map((task, orderIndex) =>
       templateTaskToWeekTask(task, weekStart, { id: nextLocalTaskId(), orderIndex })
     ));
     setTasksError(false);
@@ -118,13 +132,13 @@ export default function useWeekView(initialDate) {
   }
 
   function closeTemplate() {
-    clear();
+    clear(week);
     setEditingTemplate(null); // эффект перезагрузит реальную неделю
   }
 
   return {
     weekStart, week, weekDays, goToWeek,
-    tasks, setTasks, goalRows, loading, tasksError, goalRowsError,
+    store, tasks, goalRows, loading, tasksError, goalRowsError,
     loadTasks, loadGoalRows, reload, isOnScreen,
     editingTemplate, isTemplateMode, openTemplate, closeTemplate, nextLocalTaskId,
   };

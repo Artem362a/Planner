@@ -56,6 +56,24 @@ describe("formToTaskBody", () => {
       .toMatchObject({ start_date: "2026-10-05", end_date: "2026-10-11" });
   });
 
+  it("keeps a long recurring task inside the shown week once it becomes a normal one", () => {
+    const long = { ...task, task_type: "recurring", repeat_days: [1], start_date: "2026-09-01", end_date: "2026-12-31" };
+    expect(formToTaskBody({ ...taskToForm(long, weekStart, "home"), taskType: "normal" }, weekStart, long))
+      .toMatchObject({ start_date: "2026-10-05", end_date: "2026-10-11", task_type: "normal", repeat_days: [] });
+  });
+
+  it("widens the dates of a recurring task to the picked days, unless it is longer than the week", () => {
+    const short = { ...task, task_type: "recurring", repeat_days: [2, 3, 4], start_date: "2026-10-07", end_date: "2026-10-09" };
+    const save = (source, ...picked) =>
+      formToTaskBody(picked.reduce(toggleRepeatDay, taskToForm(source, weekStart, "home")), weekStart, source);
+    expect(save(short, 0)).toMatchObject({ repeat_days: [0, 2, 3, 4], start_date: "2026-10-05", end_date: "2026-10-09" });
+    expect(save(short, 6)).toMatchObject({ start_date: "2026-10-07", end_date: "2026-10-11" });
+    expect(save(short, 2)).toMatchObject({ repeat_days: [3, 4], start_date: "2026-10-07", end_date: "2026-10-09" });
+    expect(save(short, 2, 3, 4)).toMatchObject({ repeat_days: [], start_date: "2026-10-07", end_date: "2026-10-09" });
+    const long = { ...short, end_date: "2026-12-31" };
+    expect(save(long, 0)).toMatchObject({ start_date: "2026-10-07", end_date: "2026-12-31" });
+  });
+
   it("drops what does not belong to the chosen type", () => {
     const filled = { ...form, repeatDays: [1], volumeValue: "12", volumeUnit: "  ", subtasks: [{ id: 1 }] };
     expect(formToTaskBody(filled, weekStart, null))

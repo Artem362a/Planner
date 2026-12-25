@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { formatLocalDate } from "../../../utils/dates";
-import { volumeDayIndexes } from "./weekTasks";
+import { scheduledDayIndexes } from "./weekTasks";
 
 /** Окошко отметки объёма: какая задача, какой день и где стоит его клетка. */
 export default function useVolumeEdit(weekDays) {
@@ -12,7 +12,7 @@ export default function useVolumeEdit(weekDays) {
     const track = event.currentTarget
       .closest(".week-grid-row")
       ?.querySelector(".week-grid-days-track");
-    const allowed = volumeDayIndexes(task, weekDays);
+    const allowed = scheduledDayIndexes(task, weekDays);
     if (!track || allowed.length === 0) return;
 
     const rect = track.getBoundingClientRect();

@@ -48,23 +48,28 @@ export default function useWeekTemplates(view, sortedTasks, status) {
   async function saveWeekAs(name, color) {
     if (!name.trim()) return;
 
-    await status.runSaving(async () => {
+    await status.runSaving(async (isStillOpen) => {
       await createWeekTemplate({
         name: name.trim(),
         color,
         tasks: sortedTasks.map((task) => weekTaskToTemplateTask(task, view.weekStart)),
       });
-      setIsSaveOpen(false);
+      if (isStillOpen()) setIsSaveOpen(false);
       await loadTemplates();
-    }, "Не удалось сохранить шаблон");
+    }, "Не удалось сохранить шаблон", name.trim());
   }
 
   async function apply(templateId) {
-    await status.runSaving(async () => {
-      await applyWeekTemplate(templateId, view.week);
-      await view.loadTasks();
-      setIsListOpen(false);
-    }, "Не удалось применить шаблон");
+    await status.runSaving(async (isStillOpen) => {
+      // Через общую очередь: после неё неделя перечитается сама.
+      await view.store.push({
+        week: view.week,
+        apply: (tasks) => tasks,
+        send: () => applyWeekTemplate(templateId, view.week),
+        timeoutText: "Сервер не ответил вовремя. Шаблон мог примениться — проверь неделю, прежде чем применять снова",
+      });
+      if (isStillOpen()) setIsListOpen(false);
+    }, "Не удалось применить шаблон", templates.find(({ id }) => id === templateId)?.name);
   }
 
   async function remove(template) {

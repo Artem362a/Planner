@@ -12,6 +12,7 @@ from schedule_sync import lock_day_plan, lock_user_plan
 from schemas import InboxTaskIn, InboxTaskOut, InboxTaskUpdateIn, TaskOut, WeekTaskOut
 from serializers import _task_to_out, _week_task_model_to_out
 from services.day_plan import next_order_index
+from services.week_tasks import next_week_order_index
 from task_progress import date_range
 
 
@@ -132,17 +133,6 @@ def assign_to_week(db: Session, user: Any, task_id: int, week_day: date) -> Week
     week_start = week_day - timedelta(days=week_day.weekday())
     week_end = week_start + timedelta(days=6)
 
-    max_order = (
-        db.query(WeekTask.order_index)
-        .filter(
-            WeekTask.user_id == user.id,
-            WeekTask.start_date >= week_start,
-            WeekTask.start_date <= week_end,
-        )
-        .order_by(WeekTask.order_index.desc())
-        .first()
-    )
-
     week_task: Any = WeekTask(
         user_id=user.id,
         name=inbox_task.title,
@@ -155,7 +145,7 @@ def assign_to_week(db: Session, user: Any, task_id: int, week_day: date) -> Week
         repeat_days=[],
         volume_value=None,
         subtasks=list(inbox_task.subtasks) if inbox_task.subtasks else [],
-        order_index=(max_order[0] + 1) if max_order else 0,
+        order_index=next_week_order_index(db, user.id),
     )
     db.add(week_task)
     db.flush()

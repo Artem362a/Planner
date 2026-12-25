@@ -73,7 +73,7 @@ def mcp_parallel(parallel, monkeypatch):
     return parallel
 
 
-def _run_together(sessions, *calls, written=None):
+def _run_together(sessions, *calls, written=None, statuses=None):
     """Hold each first insert until every request is about to insert.
     With a model in `written`, hold instead until every request has written such a row.
 
@@ -96,7 +96,8 @@ def _run_together(sessions, *calls, written=None):
             responses = [future.result() for future in [pool.submit(call) for call in calls]]
     finally:
         event.remove(sessions, moment, rendezvous)
-    assert [r.status_code for r in responses] == [200] * len(calls), [r.text for r in responses]
+    expected = statuses or [200] * len(calls)
+    assert sorted(r.status_code for r in responses) == expected, [r.text for r in responses]
 
 
 @contextmanager
@@ -194,7 +195,12 @@ def test_deleting_a_task_while_its_week_is_being_opened(parallel):
     ("DELETE", "/day-tasks/{id}/dismiss", None),
     ("POST", "/day-tasks/{id}/reschedule", {"new_date": "2999-01-01"}),
     ("PUT", "/week-tasks/{week_id}/volume", {"day": MONDAY.isoformat(), "done": 3}),
-], ids=["edit", "volume", "reorder", "delete", "dismiss", "reschedule", "week_volume"])
+    ("PUT", "/week-tasks/{week_id}/status", {"status": 1}),
+    ("PUT", "/week-tasks/{week_id}/dates", {
+        "from_start_date": "2025-06-02", "from_end_date": "2025-06-02",
+        "start_date": "2025-06-03", "end_date": "2025-06-03",
+    }),
+], ids=["edit", "volume", "reorder", "delete", "dismiss", "reschedule", "week_volume", "week_status", "week_dates"])
 def test_changing_a_task_removed_meanwhile_is_not_found(parallel, method, url, body):
     client, sessions, user_id = parallel
     week_id = _add_week_task(sessions, user_id, end_date=MONDAY, task_type="volume", volume_value=10)
@@ -250,6 +256,109 @@ def test_week_status_races_opening_the_week(parallel):
         ),
     )
     assert _days(sessions) == [MONDAY, date(2025, 6, 4)]
+
+
+def _plain_task(client, **fields):
+    """Задача на понедельник и вторник: сдвиг на день освобождает понедельник."""
+    response = client.post("/week-tasks", json={
+        "name": "w", "start_date": "2025-06-02", "end_date": "2025-06-03", **fields,
+    })
+    assert response.status_code == 200
+    return response.json()["id"]
+
+
+def _shift(client, task_id):
+    return client.put(f"/week-tasks/{task_id}/dates", json={
+        "from_start_date": "2025-06-02", "from_end_date": "2025-06-03",
+        "start_date": "2025-06-03", "end_date": "2025-06-04",
+    })
+
+
+def _tick(client, task_id):
+    return client.put(f"/week-tasks/{task_id}/status", json={"status": 1})
+
+
+SHIFTED = [date(2025, 6, 3), date(2025, 6, 4)]
+
+
+@pytest.mark.parametrize("fields", [{}, {"task_type": "volume", "volume_value": 10}], ids=["normal", "volume"])
+def test_two_moves_at_once(parallel, fields):
+    client, sessions, _ = parallel
+    task_id = _plain_task(client, **fields)
+    volume = bool(fields)
+    if volume:
+        body = {"day": MONDAY.isoformat(), "done": 3}
+        assert client.put(f"/week-tasks/{task_id}/volume", json=body).status_code == 200
+
+    def move():
+        return _shift(client, task_id)
+
+    _run_together(sessions, move, move, written=DayTask, statuses=[200, 409])
+    assert _days(sessions) == [MONDAY, *SHIFTED] if volume else SHIFTED
+
+
+def test_two_moves_of_a_recurring_day_at_once(parallel):
+    client, sessions, _ = parallel
+    task_id = _plain_task(client, task_type="recurring", repeat_days=[0])
+
+    def move(day):
+        return client.put(f"/week-tasks/{task_id}/move-day", json={"from_day": "2025-06-02", "to_day": day})
+
+    _run_together(
+        sessions, lambda: move("2025-06-04"), lambda: move("2025-06-05"), written=DayTask, statuses=[200, 400],
+    )
+    assert len(_days(sessions)) == 1
+
+
+def test_two_stretches_of_a_recurring_task_at_once(parallel):
+    client, sessions, _ = parallel
+    task_id = _plain_task(client, task_type="recurring", repeat_days=[0])
+
+    def stretch():
+        body = {"add": ["2025-06-03", "2025-06-04"], "remove": []}
+        return client.put(f"/week-tasks/{task_id}/repeat-days", json=body)
+
+    _run_together(sessions, stretch, stretch)
+    assert _days(sessions) == [MONDAY, *SHIFTED]
+
+
+@pytest.mark.parametrize("first", ["move", "tick"])
+def test_a_move_and_a_tick_at_once(parallel, first):
+    client, sessions, _ = parallel
+    task_id = _plain_task(client)
+    calls = {"move": lambda: _shift(client, task_id), "tick": lambda: _tick(client, task_id)}
+    second = "tick" if first == "move" else "move"
+    done = []
+    with _just_before_lock(lambda: done.append(calls[first]())):
+        response = calls[second]()
+    assert done[0].status_code == 200
+    # Галочка после переноса не возвращает прежние даты, выполненную уже не перенести.
+    assert response.status_code == (200 if first == "move" else 400)
+    with sessions() as db:
+        row = db.query(WeekTask).one()
+        dates = SHIFTED if first == "move" else [MONDAY, date(2025, 6, 3)]
+        assert ([row.start_date, row.end_date], row.status) == (dates, 1)
+        assert {status for (status,) in db.query(DayTask.status)} == {1}
+    assert _days(sessions) == dates
+
+
+def test_a_move_waits_for_a_volume_recorded_meanwhile(parallel):
+    client, sessions, _ = parallel
+    task_id = _plain_task(client, task_type="volume", volume_value=10)
+    body = {"day": MONDAY.isoformat(), "done": 3}
+    with _just_before_lock(lambda: client.put(f"/week-tasks/{task_id}/volume", json=body)):
+        assert _shift(client, task_id).json()["volume_done"] == 3
+    assert _days(sessions) == [MONDAY, *SHIFTED]
+
+
+def test_opening_the_week_uses_the_day_moved_meanwhile(parallel):
+    client, sessions, user_id = parallel
+    task_id = _add_week_task(sessions, user_id, end_date=MONDAY, task_type="recurring", repeat_days=[0])
+    body = {"from_day": "2025-06-02", "to_day": "2025-06-05"}
+    with _just_before_lock(lambda: client.put(f"/week-tasks/{task_id}/move-day", json=body)):
+        response = client.get("/week-tasks", params={"week_start": MONDAY.isoformat()})
+    assert response.json()[0]["day_status"] == {"2025-06-05": 0}
+    assert _days(sessions) == [date(2025, 6, 5)]
 
 
 def test_two_volume_logs_on_a_day_without_an_instance(parallel):

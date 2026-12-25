@@ -16,6 +16,7 @@ export default function WeekVolumePopover({
   isDone,
   onSave,
   onToggleDone,
+  onLateFailure,
   onClose,
 }) {
   const [value, setValue] = useState(initialValue);
@@ -70,7 +71,8 @@ export default function WeekVolumePopover({
       await onSave(amount);
       closeAndRestoreFocus();
     } catch (err) {
-      setError(errorText(err, "Не сохранилось"));
+      if (boxRef.current) setError(errorText(err, "Не сохранилось"));
+      else onLateFailure(err); // окошко закрыли, не дождавшись ответа
     } finally {
       setSaving(false);
     }

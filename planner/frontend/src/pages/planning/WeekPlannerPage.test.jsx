@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WeekPlannerPage from "./WeekPlannerPage";
+import { clearChangeFailures } from "../../components/planning/week/changeFailures";
 import * as api from "../../api/tasks";
 import { fetchGoalsWeekGrid } from "../../api/goals";
 import { fetchScheduleSubscription } from "../../api/schedule";
@@ -20,6 +21,10 @@ vi.mock("../../api/tasks", () => ({
   deleteWeekTask: vi.fn(),
   reorderWeekTasks: vi.fn(),
   setWeekTaskWeekStatus: vi.fn(),
+  setWeekTaskDayStatus: vi.fn(),
+  setWeekTaskStatus: vi.fn(),
+  setWeekTaskDates: vi.fn(),
+  moveWeekTaskDay: vi.fn(),
   logWeekTaskVolume: vi.fn(),
 }));
 vi.mock("../../api/goals", () => ({
@@ -44,6 +49,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("confirm", vi.fn(() => true));
   vi.resetAllMocks();
+  clearChangeFailures();
   vi.spyOn(console, "error").mockImplementation(() => {});
   api.fetchCategories.mockResolvedValue([]);
   api.fetchWeekTasks.mockResolvedValue([]);
@@ -176,9 +182,9 @@ describe("switching the view while requests are in flight", () => {
   });
 
   it.each([
-    ["ticking a task", "updateWeekTask", ".week-row-title"],
+    ["ticking a task", "setWeekTaskStatus", ".week-row-title"],
     ["deleting a task", "deleteWeekTask", '[aria-label="Удалить «Бег»"]'],
-  ])("does not report a failure of %s over another week", async (_name, method, selector) => {
+  ])("names the task when %s fails over another week", async (_name, method, selector) => {
     let fail;
     api[method].mockImplementation(() => new Promise((_resolve, reject) => {
       fail = () => reject(new TypeError("Failed to fetch"));
@@ -190,7 +196,7 @@ describe("switching the view while requests are in flight", () => {
     await nextWeek();
     await settle("2026-10-12", []);
     await act(async () => fail());
-    expect(q('[role="alert"]')).toBeNull();
+    expect(q('[role="alert"]').textContent).toContain("«Бег»: Не удалось");
   });
 
   it("keeps the template being edited when the real week arrives", async () => {
@@ -251,7 +257,8 @@ describe("a failed load", () => {
 
 describe("a failed action", () => {
   const down = new TypeError("Failed to fetch");
-  const alerts = () => [...container.querySelectorAll('[role="alert"]')].map((el) => el.textContent);
+  const alerts = () => [...container.querySelectorAll('[role="alert"]')].flatMap((el) =>
+    (el.querySelector("div") ? [...el.querySelectorAll("div")] : [el]).map((line) => line.textContent));
   const template = { id: 5, name: "Шаблон", color: "#9B7BE8", tasks: [] };
 
   it("keeps the task form open with the reason", async () => {
@@ -270,14 +277,14 @@ describe("a failed action", () => {
 
   it("is reported for ticking and deleting a task", async () => {
     api.fetchWeekTasks.mockResolvedValue([makeTask()]);
-    api.updateWeekTask.mockRejectedValue(new Error("Неделя закрыта"));
+    api.setWeekTaskStatus.mockRejectedValue(new Error("Неделя закрыта"));
     api.deleteWeekTask.mockRejectedValue(down);
     await render();
     await click(q(".week-row-title"));
-    expect(alerts()).toEqual(["Неделя закрыта"]);
+    expect(alerts()).toEqual(["«Бег»: Неделя закрыта"]);
     await click(button("Редактирование"));
     await click(q('[aria-label="Удалить «Бег»"]'));
-    expect(alerts()).toEqual(["Не удалось удалить задачу"]);
+    expect(alerts()).toEqual(["«Бег»: Неделя закрыта", "«Бег»: Не удалось удалить задачу"]);
     expect(container.textContent).toContain("Бег");
   });
 

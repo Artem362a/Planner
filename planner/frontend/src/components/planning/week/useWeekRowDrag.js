@@ -1,36 +1,44 @@
-import { useRef, useState } from "react";
-import { orderAfterDrag } from "./weekTasks";
+import { useMemo, useRef, useState } from "react";
+import { orderAfterDrag, sortWeekTasks, withTaskOrder } from "./weekTasks";
 
-/** Перетаскивание строк: порядок меняется сразу и возвращается, если не сохранился. */
-export default function useWeekRowDrag({ tasks, setTasks, weekDays }, sortedTasks, saveOrder) {
-  const [dragTaskId, setDragTaskId] = useState(null);
-  const orderBeforeDragRef = useRef(new Map());
+/** Порядок строк и его правка перетаскиванием: пока строку не отпустили, он только на экране. */
+export default function useWeekRowDrag({ tasks, weekDays }, categories, saveOrder) {
+  // { taskId, order } или null; order — order_index по id, null до первого сдвига.
+  const [rowDrag, setRowDrag] = useState(null);
+  const isBlockedRef = useRef(false);
 
-  function setOrder(orderById) {
-    setTasks((prev) => prev.map((task) => (
-      orderById.has(task.id) ? { ...task, order_index: orderById.get(task.id) } : task
-    )));
+  const order = rowDrag?.order;
+  const sortedTasks = useMemo(
+    () => sortWeekTasks(order ? withTaskOrder(tasks, order) : tasks, categories, weekDays),
+    [tasks, order, categories, weekDays]
+  );
+
+  // Полоска тянется сама по себе. Пальцем строку берут только за ручку:
+  // долгое касание названия открывает правку.
+  function notePress({ target, pointerType }) {
+    isBlockedRef.current =
+      !!target.closest("[data-grip]") || (pointerType === "touch" && !target.closest(".week-row-drag"));
   }
 
-  function startDrag(taskId) {
-    orderBeforeDragRef.current = new Map(tasks.map((task) => [task.id, task.order_index]));
-    setDragTaskId(taskId);
+  function startDrag(event, taskId) {
+    if (isBlockedRef.current) event.preventDefault();
+    else setRowDrag({ taskId, order: null });
   }
 
   function dragOver(event, overTaskId) {
+    if (!rowDrag) return;
     event.preventDefault();
-    if (dragTaskId === null || dragTaskId === overTaskId) return;
+    if (rowDrag.taskId === overTaskId) return;
 
-    const nextOrder = orderAfterDrag(sortedTasks, dragTaskId, overTaskId, weekDays);
-    if (nextOrder) setOrder(nextOrder);
+    const nextOrder = orderAfterDrag(sortedTasks, rowDrag.taskId, overTaskId, weekDays);
+    if (nextOrder) setRowDrag({ ...rowDrag, order: nextOrder });
   }
 
-  async function endDrag() {
-    setDragTaskId(null);
-    const previousOrder = orderBeforeDragRef.current;
-    const saved = await saveOrder(sortedTasks.map((task) => task.id));
-    if (!saved) setOrder(previousOrder);
+  function endDrag() {
+    if (!rowDrag) return;
+    setRowDrag(null);
+    saveOrder(sortedTasks.map((task) => task.id));
   }
 
-  return { dragTaskId, startDrag, dragOver, endDrag };
+  return { sortedTasks, dragTaskId: rowDrag?.taskId ?? null, notePress, startDrag, dragOver, endDrag };
 }

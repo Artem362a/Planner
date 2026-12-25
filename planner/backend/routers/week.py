@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from db import User
 from dependencies import get_current_user, get_db
 from schemas import *
-from services import week_tasks
+from services import week_moves, week_tasks
 
 router = APIRouter()
 
@@ -43,6 +43,61 @@ def api_set_week_task_week_status(
     дни в пределах недели. Статус самой WeekTask не трогаем — для recurring
     он означает «повтор остановлен», а не «неделя закрыта»."""
     return week_tasks.set_week_status(db, current_user, task_id, body.week_start, body.status)
+
+
+@router.put("/week-tasks/{task_id}/day-status", response_model=WeekTaskOut)
+def api_set_week_task_day_status(
+    task_id: int,
+    body: WeekTaskDayStatusIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Выполнить/снять один день повторяющейся задачи."""
+    return week_tasks.set_day_status(db, current_user, task_id, body.day, body.status)
+
+
+@router.put("/week-tasks/{task_id}/status", response_model=WeekTaskOut)
+def api_set_week_task_status(
+    task_id: int,
+    body: WeekTaskStatusIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """То же, что PATCH с новым статусом, но без остальных полей клиента."""
+    return week_tasks.set_status(db, current_user, task_id, body.status, body.week_start)
+
+
+@router.put("/week-tasks/{task_id}/dates", response_model=WeekTaskOut)
+def api_move_week_task(
+    task_id: int,
+    body: WeekTaskDatesIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Сдвинуть обычную или объёмную задачу либо потянуть её за край."""
+    return week_moves.move_dates(db, current_user, task_id, body)
+
+
+@router.put("/week-tasks/{task_id}/move-day", response_model=WeekTaskOut)
+def api_move_week_task_day(
+    task_id: int,
+    body: WeekTaskMoveDayIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Перенести один день повторяющейся задачи внутри её недели."""
+    return week_moves.move_day(db, current_user, task_id, body)
+
+
+@router.put("/week-tasks/{task_id}/repeat-days", response_model=WeekTaskOut)
+def api_change_week_task_repeat_days(
+    task_id: int,
+    body: WeekTaskRepeatDaysIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Добавить и убрать дни повтора внутри недели задачи (полосу потянули за край)."""
+    return week_moves.change_repeat_days(db, current_user, task_id, body)
 
 
 @router.post("/week-tasks/reorder")

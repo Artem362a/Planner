@@ -1222,6 +1222,15 @@
   opacity: 0.45;
 }
 
+:root[data-theme="dark"] .week-side-day {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface-secondary));
+  color: var(--text-main);
+}
+
+:root[data-theme="dark"] .week-side-day.is-target .week-side-day-mark {
+  color: var(--text-on-accent);
+}
+
 :root[data-theme="dark"] .week-grid-cell--goals-sep-label {
   background: var(--surface-hover);
   border-bottom-color: var(--line);

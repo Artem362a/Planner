@@ -140,6 +140,23 @@ def _complete_inbox_item(db: Session, user_id: int, source_inbox_id: int | None)
         ).update({"completed_at": datetime.utcnow()}, synchronize_session=False)
 
 
+def _is_left_day(week_task: Any, row: Any) -> bool:
+    """Скрытый день вне расписания: план увела смена дат. Внутри — «Игнорировать»."""
+    weekdays = {str(day) for day in week_task.repeat_days or []}
+    in_schedule = week_task.start_date <= row.day <= week_task.end_date and (
+        not weekdays or str(row.day.weekday()) in weekdays
+    )
+    return bool(row.dismissed) and not in_schedule
+
+
+def _current_days(week_task: Any, days: list[Any]) -> list[Any]:
+    """Дни без фактов, оставшихся на прежних датах; если других дней нет — все."""
+    return [
+        row for row in days
+        if not _is_left_day(week_task, row) or (row.status != 1 and row.volume_done is None)
+    ] or days
+
+
 def complete_week_task_days(db: Session, user_id: int, week_task_id: int) -> None:
     """Недельную задачу (не recurring) выполнили целиком: закрываем её дни.
 
@@ -150,7 +167,8 @@ def complete_week_task_days(db: Session, user_id: int, week_task_id: int) -> Non
         return
     pending = [row for row in days if row.status == 0]
     _complete_inbox_item(db, user_id, _inbox_source_id(days))
-    _close_pending_days(db, user_id, pending, max(date.today(), days[0].day))
+    first = _current_days(db.get(WeekTask, week_task_id), days)[0]
+    _close_pending_days(db, user_id, pending, max(date.today(), first.day))
 
 
 def _reopen_inbox_item(db: Session, user_id: int, task: Any, *, whole_week_task: bool) -> None:
@@ -253,6 +271,10 @@ def sync_task_progress(
                         pending = [row for row in siblings if row.day != d and row.status == 0]
                         _close_pending_days(db, user_id, pending, d)
                     elif task.status == 0:
+                        if _is_left_day(week_task_row, task):
+                            # Пользователь сам вернул этот день в работу: он снова обычный.
+                            task.dismissed = False
+                            task.volume_done = task.volume_done or None
                         raw_rd = cast(list[Any] | None, getattr(week_task_row, "repeat_days", None)) or []
                         restore_repeat_days: set[int] = set()
                         for rd in raw_rd:

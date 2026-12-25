@@ -5,6 +5,10 @@ export function getDefaultCategoryKey(categories) {
   return Object.keys(categories)[0] || "";
 }
 
+export function isRecurring(task) {
+  return (task.task_type || "").trim() === "recurring";
+}
+
 // Дни повтора по порядку (0 — понедельник), без повторов.
 export function getRepeatDays(task) {
   return [...new Set((task.repeat_days || []).map(Number))]
@@ -12,9 +16,17 @@ export function getRepeatDays(task) {
     .sort((a, b) => a - b);
 }
 
+// Дни повтора этой недели, входящие в даты задачи: в остальные её в плане нет.
+export function getRepeatDaysInDates(task, weekDays) {
+  return getRepeatDays(task).filter((day) => {
+    const date = weekDays[day]?.str;
+    return date >= task.start_date && date <= task.end_date;
+  });
+}
+
 export function isTaskOverdue(task) {
   if (Number(task.status) === 1) return false;
-  if ((task.task_type || "").trim() === "recurring") return false;
+  if (isRecurring(task)) return false;
   if (!task.end_date) return false;
 
   const today = new Date();
@@ -27,14 +39,13 @@ export function isTaskOverdue(task) {
 // самой recurring-задачи означает «повтор остановлен», а не «неделя выполнена».
 export function isWeekTaskDone(task, weekDays) {
   if (Number(task.status) === 1) return true;
-  if ((task.task_type || "").trim() !== "recurring") return false;
+  if (!isRecurring(task)) return false;
 
   const dayStatus = task.day_status || {};
-  // Дни вне диапазона задачи в day_status не попадают — считаем только те,
-  // по которым реально созданы дневные задачи.
-  const trackedDays = getRepeatDays(task)
-    .map((i) => weekDays[i]?.str)
-    .filter((str) => str && str in dayStatus);
+  // Считаем только те дни, по которым реально созданы дневные задачи.
+  const trackedDays = getRepeatDaysInDates(task, weekDays)
+    .map((day) => weekDays[day].str)
+    .filter((str) => str in dayStatus);
 
   return (
     trackedDays.length > 0 && trackedDays.every((str) => dayStatus[str] === 1)
@@ -56,6 +67,23 @@ export function mergeSavedWeekTask(prevTask, saved) {
     merged.volume_done = prevTask.volume_done || 0;
   }
   return merged;
+}
+
+// Ответ на отметку объёма, наоборот, несёт прогресс той самой недели.
+export function mergeSavedVolume(prevTask, saved) {
+  return {
+    ...mergeSavedWeekTask(prevTask, saved),
+    day_volume: saved.day_volume || {},
+    volume_done: saved.volume_done || 0,
+  };
+}
+
+export function replaceTask(tasks, taskId, change) {
+  return tasks.map((task) => (task.id === taskId ? change(task) : task));
+}
+
+export function withTaskOrder(tasks, order) {
+  return tasks.map((task) => (order.has(task.id) ? { ...task, order_index: order.get(task.id) } : task));
 }
 
 // Выполненные вниз, важные вверх, затем категория и сохранённый порядок.
@@ -105,8 +133,8 @@ export function hasVolumeGoal(task) {
   return !!task.volume_value && (task.task_type === "volume" || task.task_type === "recurring");
 }
 
-// Дни этой недели, в которые можно отметить объём задачи.
-export function volumeDayIndexes(task, weekDays) {
+// Дни этой недели, в которые задача стоит в плане.
+export function scheduledDayIndexes(task, weekDays) {
   const repeatDays = task.task_type === "recurring" ? getRepeatDays(task) : [];
   return weekDays
     .map(({ str }, index) => ({ str, index }))

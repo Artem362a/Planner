@@ -47,6 +47,11 @@
   margin-bottom: 12px;
 }
 
+/* Колонка соседней недели выступает за правый край сетки. */
+.week-planner-page .day-tasks-page:has(.week-grid-frame.is-moving) {
+  overflow-x: visible;
+}
+
 .week-planner-page .day-templates-buttons {
   margin-bottom: 0;
 }

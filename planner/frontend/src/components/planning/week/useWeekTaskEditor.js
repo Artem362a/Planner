@@ -41,13 +41,13 @@ export default function useWeekTaskEditor({ weekStart, categories, status, creat
 
   async function save() {
     if (!form.name.trim()) return;
-    const body = formToTaskBody(form, weekStart, editingTask);
 
-    await status.runSaving(async () => {
-      if (editingTask) await updateTask(editingTask, body);
-      else await createTask(body);
-      close();
-    }, "Не удалось сохранить задачу");
+    await status.runSaving(async (isStillOpen) => {
+      // Пока окно открыто, прежние изменения задачи могли сохраниться или сорваться.
+      if (editingTask) await updateTask(editingTask, (task) => formToTaskBody(form, weekStart, task));
+      else await createTask(formToTaskBody(form, weekStart, null));
+      if (isStillOpen()) close();
+    }, "Не удалось сохранить задачу", form.name.trim());
   }
 
   return { isOpen, isNew: !editingTask, form, setForm, openCreate, openEdit, close, save, keepKnownCategory };

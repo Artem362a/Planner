@@ -4,7 +4,7 @@ import { categoriesArrayToMap } from "../../../utils/categories";
 import { getWeekDays } from "./weekDates";
 import {
   getDefaultCategoryKey, isTaskOverdue, isWeekTaskDone, mergeSavedWeekTask, orderAfterDrag,
-  sortWeekTasks, volumeDayIndexes,
+  sortWeekTasks, scheduledDayIndexes,
 } from "./weekTasks";
 
 const weekDays = getWeekDays(parseLocalDate("2026-10-05"));
@@ -30,13 +30,17 @@ it("calls only unfinished non-recurring tasks of past days overdue", () => {
 });
 
 describe("isWeekTaskDone", () => {
-  const recurring = { status: 0, task_type: "recurring", repeat_days: [0, 2] };
+  const recurring = {
+    status: 0, task_type: "recurring", repeat_days: [0, 2], start_date: "2026-10-05", end_date: "2026-10-18",
+  };
 
   it("needs every created day of a recurring task", () => {
     expect(isWeekTaskDone({ ...recurring, day_status: { "2026-10-05": 1, "2026-10-07": 0 } }, weekDays)).toBe(false);
     expect(isWeekTaskDone({ ...recurring, day_status: { "2026-10-05": 1, "2026-10-07": 1 } }, weekDays)).toBe(true);
     expect(isWeekTaskDone({ ...recurring, day_status: { "2026-10-07": 1 } }, weekDays)).toBe(true);
     expect(isWeekTaskDone(recurring, weekDays)).toBe(false);
+    const day_status = { "2026-10-05": 0, "2026-10-07": 1 };
+    expect(isWeekTaskDone({ ...recurring, start_date: "2026-10-06", day_status }, weekDays)).toBe(true);
   });
 
   it("uses the status of a normal or stopped task", () => {
@@ -81,7 +85,7 @@ describe("row order", () => {
 
 it("offers volume days inside the task and on its repeat days", () => {
   const task = { task_type: "volume", start_date: "2026-10-07", end_date: "2026-10-20", repeat_days: [0] };
-  expect(volumeDayIndexes(task, weekDays)).toEqual([2, 3, 4, 5, 6]);
-  expect(volumeDayIndexes({ ...task, task_type: "recurring", repeat_days: [6, 0, 3] }, weekDays)).toEqual([3, 6]);
-  expect(volumeDayIndexes({ ...task, task_type: "recurring", repeat_days: [] }, weekDays)).toEqual([2, 3, 4, 5, 6]);
+  expect(scheduledDayIndexes(task, weekDays)).toEqual([2, 3, 4, 5, 6]);
+  expect(scheduledDayIndexes({ ...task, task_type: "recurring", repeat_days: [6, 0, 3] }, weekDays)).toEqual([3, 6]);
+  expect(scheduledDayIndexes({ ...task, task_type: "recurring", repeat_days: [] }, weekDays)).toEqual([2, 3, 4, 5, 6]);
 });
